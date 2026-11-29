@@ -55,4 +55,53 @@ class LedgerLinesTest {
         LineRemoval.remove(m, listOf(staff), 2.0, found)
         assertEquals(2, found.size)
     }
+
+    /**
+     * An eighth rest's slanted stroke across a staff line (Hallelujah's scan, measure 3): each
+     * column was kept only where the stroke touched the line from above or from below, the line
+     * erased between them, the rest cut in two pieces the model did not know.
+     */
+    @Test
+    fun aSlantedStrokeAcrossALineStaysWhole() {
+        val m = InkMask(300, 300)
+        for (k in 0 until 5) for (x in 0..299) for (y in 100 + 20 * k..103 + 20 * k) m[x, y] = true
+        // the rest as the scan has it, its stroke over and under the line at rows 120..123
+        val rest = listOf(
+            106 to ".....####..............",
+            107 to "...########............",
+            108 to "..#########............",
+            109 to ".###########...........",
+            110 to ".###########........##.",
+            111 to ".###########......####.",
+            112 to "..#########.....######.",
+            113 to "..#########..########..",
+            114 to "...##################..",
+            115 to ".....#########....###..",
+            116 to ".................###...",
+            117 to ".................###...",
+            118 to "................###....",
+            119 to "...............####....",
+            124 to "..............###......",
+            125 to ".............####......",
+            126 to ".............###.......",
+            127 to ".............###.......",
+            128 to "............####.......",
+            129 to "............###........",
+            130 to "...........####........",
+            131 to "..........####.........",
+            132 to "..........###..........",
+            133 to ".........####..........",
+            134 to ".........####..........",
+            135 to "........####...........",
+            136 to "........####...........",
+            137 to ".......#####...........",
+            138 to ".......####............",
+        )
+        for ((y, row) in rest) row.forEachIndexed { x, c -> if (c == '#') m[150 + x, y] = true }
+        val staff = BitmapStaff(doubleArrayOf(101.5, 121.5, 141.5, 161.5, 181.5), 0, 299, 300, intArrayOf(0))
+        val free = LineRemoval.remove(m, listOf(staff), 4.0)
+        val window = InkMask(30, 36)
+        for (y in 0 until 36) for (x in 0 until 30) window[x, y] = free[147 + x, 104 + y]
+        assertEquals(1, Components.of(window).count)
+    }
 }

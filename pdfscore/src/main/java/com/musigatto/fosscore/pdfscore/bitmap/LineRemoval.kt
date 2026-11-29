@@ -24,6 +24,7 @@ object LineRemoval {
             for (k in 0 until 5) {
                 for (x in staff.left..staff.right) erase(img, x, staff.lineRow(k, x), maxLength)
             }
+            for (k in 0 until 5) bridgeSlants(db, img, staff, k, thickness, maxLength)
         }
         for (staff in staves) {
             val d = staff.space
@@ -89,6 +90,75 @@ object LineRemoval {
         if (up + down + 1 > maxLength) return false
         for (i in y - up..y + down) img[x, i] = false
         return true
+    }
+
+    /**
+     * A thin stroke slanting across line [k] of [staff] (an eighth rest's, a flag's): in each
+     * column it meets the line from one side only, so where it crosses, a few columns hold a run
+     * short enough to erase, stroke and line together, between a column kept for the stroke over
+     * the line and one kept for the stroke under it; the symbol was cut in two. Such a gap, at most
+     * a line's thickness wide, between kept columns, each of its columns erased of more ink than
+     * the line's own, is given its ink back ([db] into [img]) when the ink either side of it is
+     * no longer joined within two spaces: inside one symbol (a sharp's bars, a half note's rims
+     * across the line) nothing is cut, and the line stays out of it.
+     */
+    private fun bridgeSlants(db: InkMask, img: InkMask, staff: BitmapStaff, k: Int, thickness: Double, maxLength: Int) {
+        val reach = maxLength + 1
+        fun rows(x: Int) = (staff.lineRow(k, x) - reach..staff.lineRow(k, x) + reach).filter { it >= 0 && it < img.height }
+        fun kept(x: Int) = intArrayOf(0, -1, 1).any { val y = staff.lineRow(k, x) + it; y >= 0 && y < img.height && img[x, y] }
+        fun lost(x: Int) = rows(x).count { db[x, it] && !img[x, it] }
+        val line = rnd(thickness) + 1
+        val widest = maxOf(2, rnd(thickness))
+        var x = staff.left + 1
+        while (x < staff.right) {
+            if (kept(x) || lost(x) <= line) {
+                x++
+                continue
+            }
+            var end = x
+            while (end + 1 < staff.right && !kept(end + 1) && lost(end + 1) > line) end++
+            if (kept(x - 1) && kept(end + 1) && end - x + 1 <= widest && !joined(img, x - 1, end + 1, staff.lineRow(k, x), rnd(2 * staff.space))) {
+                for (c in x..end) for (y in rows(c)) if (db[c, y]) img[c, y] = true
+            }
+            x = end + 1
+        }
+    }
+
+    /**
+     * Whether the ink of column [a] and that of column [b] at [row] (or a row off it) are joined
+     * within [reach] of them (8-connected).
+     */
+    private fun joined(img: InkMask, a: Int, b: Int, row: Int, reach: Int): Boolean {
+        val x0 = maxOf(0, a - reach)
+        val x1 = minOf(img.width - 1, b + reach)
+        val y0 = maxOf(0, row - reach)
+        val y1 = minOf(img.height - 1, row + reach)
+        fun seed(x: Int) = intArrayOf(0, -1, 1).map { row + it }.firstOrNull { it in y0..y1 && img[x, it] }
+        val from = seed(a) ?: return false
+        val to = seed(b) ?: return false
+        val w = x1 - x0 + 1
+        val seen = BooleanArray(w * (y1 - y0 + 1))
+        val stack = ArrayDeque<Int>()
+        stack.addLast((from - y0) * w + a - x0)
+        seen[(from - y0) * w + a - x0] = true
+        val target = (to - y0) * w + b - x0
+        while (stack.isNotEmpty()) {
+            val p = stack.removeLast()
+            if (p == target) return true
+            val px = p % w
+            val py = p / w
+            for (dy in -1..1) for (dx in -1..1) {
+                val nx = px + dx
+                val ny = py + dy
+                if (nx < 0 || nx >= w || ny < 0 || ny > y1 - y0) continue
+                val q = ny * w + nx
+                if (!seen[q] && img[x0 + nx, y0 + ny]) {
+                    seen[q] = true
+                    stack.addLast(q)
+                }
+            }
+        }
+        return false
     }
 
     /**

@@ -677,6 +677,8 @@ class PlaybackViewModel(app: Application, private val score: String) : AndroidVi
     private fun playFrom(p: LivePlayer, from: Double) {
         val c = metronome?.let { CountIn(it.countIn, it.meter, it.subdivision, it.accent, from) }?.takeIf { it.length > 0 }
         countIn = c
+        // the offset of the sound may have changed in the preferences since the last time
+        p.offsetMs = Settings.soundOffsetMs(context)
         if (c == null) p.play(from) else p.play(from, c.length, c.at, IntArray(c.kinds.size) { c.kinds[it].ordinal })
     }
 

@@ -281,6 +281,9 @@
     <string name="prefs_midi">MIDI</string>
     <string name="prefs_midi_summary">Sound banks for playback</string>
     <string name="sound_banks_hint">SoundFont banks (SF2 or SF3) give playback its instruments. The default bank plays every part that has no sound of its own. A bank in SF3 is prepared once when it is added (a few minutes on an old tablet), by itself: it can be chosen once its sounds are ready, and they then play at once.</string>
+    <string name="sound_offset">Sound offset</string>
+    <string name="sound_offset_hint">The playback bar follows the sound: the delay of the output (a Bluetooth speaker, for one) is taken into account by itself. If the bar is still ahead of the sound or behind it, move it here.</string>
+    <string name="sound_offset_value">%1$d ms</string>
     <string name="sound_bank_default">Default bank</string>
     <string name="sound_bank_built_in">Comes with the app</string>
     <string name="sound_bank_add">Add a sound bank…</string>

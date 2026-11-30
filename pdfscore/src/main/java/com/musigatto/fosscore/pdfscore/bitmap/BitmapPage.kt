@@ -90,14 +90,18 @@ object BitmapPage {
 
     /**
      * The symbols to read: a head named with less confidence than [MIN_HEAD_CONFIDENCE] is left
-     * out (junk read as a half note made its measure two beats long). Benchmark: 0.3 changed
+     * out (junk read as a half note made its measure two beats long), and so is a head over much
+     * of a surer or, as sure, bigger one (a second reading of it: a head's edge a staff line cut
+     * off a chord's stack and the stack's head itself). Benchmark: 0.3 changed
      * nothing, 0.45 the best (699 -> 701 measures right), 0.6 lost real heads (678).
      */
     internal fun trusted(symbols: List<BitmapSymbol>): List<BitmapSymbol> {
         val heads = symbols.filter { it.name in HEADS && it.confidence >= MIN_HEAD_CONFIDENCE }
-        // a head over most of a surer one at its height is a second reading of it
+        // a head over most of a surer one at its height is a second reading of it; of two as sure, the smaller
+        fun surer(g: BitmapSymbol, h: BitmapSymbol) =
+            g.confidence > h.confidence || g.confidence == h.confidence && (area(g) > area(h) || area(g) == area(h) && g.blob < h.blob)
         fun doubled(h: BitmapSymbol) = heads.any { g ->
-            g !== h && g.confidence > h.confidence && overlap(g, h) >= DOUBLE_OVERLAP * minOf(area(g), area(h))
+            g !== h && surer(g, h) && overlap(g, h) >= DOUBLE_OVERLAP * minOf(area(g), area(h))
         }
         return symbols.filter { it.name !in HEADS || (it.confidence >= MIN_HEAD_CONFIDENCE && !doubled(it)) }
     }

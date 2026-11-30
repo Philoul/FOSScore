@@ -119,7 +119,13 @@ object Blobs {
             if (thin.isEmpty()) continue
             val rest = removeStems(mask, thin)
             val pieces = Components.of(rest)
-            for ((piece, px0, py0) in hollowStacks(rest, pieces, thin, minArea, space)) {
+            // small stemless components over the component's box, each with its corner in [rest]'s frame
+            val near = (1..comps.count).filter { m ->
+                m != n && comps.inks[m - 1] >= minArea && segmentsOf[m].isNullOrEmpty() &&
+                    comps.x1(m) - comps.x0(m) + 1 <= CUT_OFF * space && comps.y1(m) - comps.y0(m) + 1 <= CUT_OFF * space &&
+                    comps.x0(m) <= comps.x1(n) && x0 <= comps.x1(m) && comps.y0(m) <= comps.y1(n) && y0 <= comps.y1(m)
+            }.map { m -> Triple(comps.mask(m, img.width), comps.x0(m) - x0, comps.y0(m) - y0) }
+            for ((piece, px0, py0) in hollowStacks(rest, pieces, thin, minArea, space, near)) {
                 for ((m, box) in splitStack(piece, x0 + px0, y0 + py0, space).flatMap { (m, box) -> splitHead(m, box, space) }) {
                     blobs += Blob(2, box[0], box[1], box[2], box[3], m, parent = index)
                 }
@@ -136,28 +142,36 @@ object Blobs {
      * next head, fall apart in slanted bands no head (Mistral gagnant's rolled chords of half
      * notes), and their stack is cut into heads. Only beside the one stem of a chord, and dense
      * as a stack: a sharp's pieces, between its two strokes, and an eighth's head and the flag
-     * curling up to it stay as they are.
+     * curling up to it stay as they are. A staff line through the stack may have cut a head's
+     * edge off it, a component of its own ([near], small and stemless, its corner in [rest]'s
+     * frame): one overlapping the stack is part of it, else the stack looks a space short and its
+     * heads are cut between them (Mistral gagnant, measures 48 and 79). It stays a blob of its own
+     * too, and is no piece of this component when no stack takes it.
      */
-    private fun hollowStacks(rest: InkMask, pieces: Components, stems: List<Segment>, minArea: Int, space: Double): List<Triple<InkMask, Int, Int>> {
-        val kept = (1..pieces.count).filter { pieces.inks[it - 1] >= minArea }
-        val group = kept.associateWith { it }.toMutableMap()
-        fun root(j: Int): Int = if (group.getValue(j) == j) j else root(group.getValue(j))
-        for (a in kept) for (b in kept) {
-            if (a < b && pieces.x0(a) <= pieces.x1(b) && pieces.x0(b) <= pieces.x1(a) && pieces.y0(a) <= pieces.y1(b) && pieces.y0(b) <= pieces.y1(a)) {
+    private fun hollowStacks(rest: InkMask, pieces: Components, stems: List<Segment>, minArea: Int, space: Double, near: List<Triple<InkMask, Int, Int>> = emptyList()): List<Triple<InkMask, Int, Int>> {
+        // the component's own pieces, then the pieces near it
+        val all = (1..pieces.count).filter { pieces.inks[it - 1] >= minArea }.map { j -> Triple(pieces.mask(j, rest.width), pieces.x0(j), pieces.y0(j)) } + near
+        val own = all.size - near.size
+        fun x1(j: Int) = all[j].second + all[j].first.width - 1
+        fun y1(j: Int) = all[j].third + all[j].first.height - 1
+        val group = IntArray(all.size) { it }
+        fun root(j: Int): Int = if (group[j] == j) j else root(group[j])
+        for (a in all.indices) for (b in all.indices) {
+            if (a < b && all[a].second <= x1(b) && all[b].second <= x1(a) && all[a].third <= y1(b) && all[b].third <= y1(a)) {
                 group[root(b)] = root(a)
             }
         }
         val out = mutableListOf<Triple<InkMask, Int, Int>>()
-        for ((_, members) in kept.groupBy { root(it) }) {
-            val single = members.map { j -> Triple(pieces.mask(j, rest.width), pieces.x0(j), pieces.y0(j)) }
-            if (members.size == 1) {
+        for ((_, members) in all.indices.groupBy { root(it) }) {
+            val single = members.filter { it < own }.map { all[it] }
+            if (members.size == 1 || single.isEmpty()) {
                 out += single
                 continue
             }
-            val gx0 = members.minOf { pieces.x0(it) }
-            val gy0 = members.minOf { pieces.y0(it) }
-            val w = members.maxOf { pieces.x1(it) } - gx0 + 1
-            val h = members.maxOf { pieces.y1(it) } - gy0 + 1
+            val gx0 = members.minOf { all[it].second }
+            val gy0 = members.minOf { all[it].third }
+            val w = members.maxOf { x1(it) } - gx0 + 1
+            val h = members.maxOf { y1(it) } - gy0 + 1
             // a chord's one stem runs along its heads' side; a sharp's two strokes cross its middle
             val side = stems.singleOrNull()?.let { (it.x0 + it.x1) / 2.0 }?.let { x -> minOf(kotlin.math.abs(x - gx0), kotlin.math.abs(x - (gx0 + w - 1))) <= 0.3 * space } == true
             if (!side || w < space || w > 1.9 * space || h < 1.6 * space) {
@@ -165,12 +179,15 @@ object Blobs {
                 continue
             }
             val union = InkMask(w, h)
-            for ((m, mx0, my0) in single) for (y in 0 until m.height) for (x in 0 until m.width) if (m[x, y]) union[mx0 - gx0 + x, my0 - gy0 + y] = true
+            for ((m, mx0, my0) in members.map { all[it] }) for (y in 0 until m.height) for (x in 0 until m.width) if (m[x, y]) union[mx0 - gx0 + x, my0 - gy0 + y] = true
             // a stack dense enough to cut into heads (a head and the flag curling up to it are not)
             if (splitStack(union, 0, 0, space).size < 2) out += single else out += Triple(union, gx0, gy0)
         }
         return out
     }
+
+    /** A head's edge a staff line cut off a stack is at most this wide and tall, in spaces. */
+    private const val CUT_OFF = 1.5
 
     /**
      * A component's stems erased (local coordinates): on each row of a thin segment, the ink run

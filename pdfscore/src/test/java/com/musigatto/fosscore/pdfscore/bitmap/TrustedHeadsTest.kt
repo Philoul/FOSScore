@@ -32,4 +32,18 @@ class TrustedHeadsTest {
         )
         assertEquals(listOf(1, 3), BitmapPage.trusted(symbols).map { it.blob })
     }
+
+    /**
+     * A head's edge a staff line cut off a chord's stack, read as a head as sure as the stack's
+     * head over it (Mistral gagnant, measure 48): both were kept, the note read twice. The
+     * bigger one is the head.
+     */
+    @Test
+    fun ofTwoEquallySureReadingsTheBiggerIsTheHead() {
+        val symbols = listOf(
+            BitmapSymbol("noteheadHalf", 13, 2, 29, 25, 1.0, 1),
+            BitmapSymbol("noteheadHalf", 0, 0, 25, 21, 1.0, 2),
+        )
+        assertEquals(listOf(2), BitmapPage.trusted(symbols).map { it.blob })
+    }
 }

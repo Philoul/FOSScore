@@ -99,9 +99,14 @@ object LineRemoval {
      * A thin stroke slanting across line [k] of [staff] (an eighth rest's, a flag's): in each
      * column it meets the line from one side only, so where it crosses, a few columns hold a run
      * short enough to erase, stroke and line together, between a column kept for the stroke over
-     * the line and one kept for the stroke under it; the symbol was cut in two. Such a gap, at most
-     * a line's thickness wide, between kept columns, each of its columns erased of more ink than
-     * the line's own, is given its ink back ([db] into [img]) when the ink either side of it is
+     * the line and one kept for the stroke under it; the symbol was cut in two. A tie or a slur
+     * lying along the line is cut the same way, over a few spaces, between the columns its legs
+     * are kept in (Mistral gagnant, a tie whose flat top lay on a line). Such a gap between kept
+     * columns, each of its columns erased of more ink than the line's own, is given its ink back
+     * ([db] into [img]) when it is a slant's (at most a line's thickness wide) or a stroke's along
+     * the line (a space to [GAP_SPACES] wide, the ink erased reaching a line's thickness past the
+     * line in each column: a thicker stretch of the line itself joined a barline to a stem; a whole
+     * note's rim, cut over less than a space, read worse whole), and the ink either side of it is
      * no longer joined within two spaces: inside one symbol (a sharp's bars, a half note's rims
      * across the line) nothing is cut, and the line stays out of it.
      */
@@ -110,8 +115,11 @@ object LineRemoval {
         fun rows(x: Int) = (staff.lineRow(k, x) - reach..staff.lineRow(k, x) + reach).filter { it >= 0 && it < img.height }
         fun kept(x: Int) = intArrayOf(0, -1, 1).any { val y = staff.lineRow(k, x) + it; y >= 0 && y < img.height && img[x, y] }
         fun lost(x: Int) = rows(x).count { db[x, it] && !img[x, it] }
+        // the erased ink's height: a stroke along the line reaches past it, a thick stretch of line does not
+        fun span(x: Int) = rows(x).filter { db[x, it] && !img[x, it] }.let { if (it.isEmpty()) 0 else it.max() - it.min() + 1 }
         val line = rnd(thickness) + 1
-        val widest = maxOf(2, rnd(thickness))
+        val slant = maxOf(2, rnd(thickness))
+        val widest = rnd(GAP_SPACES * staff.space)
         var x = staff.left + 1
         while (x < staff.right) {
             if (kept(x) || lost(x) <= line) {
@@ -120,7 +128,7 @@ object LineRemoval {
             }
             var end = x
             while (end + 1 < staff.right && !kept(end + 1) && lost(end + 1) > line) end++
-            if (kept(x - 1) && kept(end + 1) && end - x + 1 <= widest && !joined(img, x - 1, end + 1, staff.lineRow(k, x), rnd(2 * staff.space))) {
+            if (kept(x - 1) && kept(end + 1) && (end - x + 1 <= slant || end - x + 1 in rnd(staff.space)..widest && (x..end).all { span(it) >= line + rnd(thickness) }) && !joined(img, x - 1, end + 1, staff.lineRow(k, x), rnd(2 * staff.space))) {
                 for (c in x..end) for (y in rows(c)) if (db[c, y]) img[c, y] = true
             }
             x = end + 1
@@ -173,18 +181,30 @@ object LineRemoval {
      * lies a space off the staff is no ledger line: only its thin ends dip from it, and erasing it
      * cut the tie in pieces nothing read (Mistral gagnant's ties over the staff). Heads between it
      * and the staff need no ledger line either: a tie under two notes in the space under the
-     * staff was erased (Mistral gagnant's left hand).
+     * staff was erased (Mistral gagnant's left hand). The ink is counted from the line on through
+     * gaps no wider than a hollow head's: two ties one over the other, between the staves of a
+     * system, spanned a head's height together and were erased as the next staff's ledger lines
+     * (Mistral gagnant, the ties after the fermata of measure 80).
      */
     internal fun holdsHead(img: InkMask, run: IntRange, row: Int, space: Double, side: Int): Boolean {
         val far = rnd(space)
         val span = HEAD_SPAN * space
-        fun extent(x: Int, rows: IntProgression): Int {
-            val ink = rows.filter { it >= 0 && it < img.height && img[x, it] }
-            return if (ink.isEmpty()) 0 else ink.max() - ink.min() + 1
+        val gap = rnd(HOLLOW * space)
+        // the ink from the line on, [step] -1 up or 1 down, through gaps no wider than a hollow head's
+        fun extent(x: Int, step: Int): Int {
+            var start = (0..2).flatMap { listOf(row + it * step, row - it * step) }.firstOrNull { it >= 0 && it < img.height && img[x, it] } ?: return 0
+            if ((start - row) * step < 0) start = row
+            var end = start
+            var y = start
+            while ((y + step - row) * step <= far && y + step >= 0 && y + step < img.height && (y + step - end) * step <= gap + 1) {
+                y += step
+                if (img[x, y]) end = y
+            }
+            return (end - start) * step + 1
         }
         val columns = run.count { x ->
-            val over = extent(x, row - far..row)
-            val under = extent(x, row..row + far)
+            val over = extent(x, -1)
+            val under = extent(x, 1)
             maxOf(over, under) >= span && (if (side < 0) over else under) >= FAR_SPAN * space
         }
         return columns >= 0.5 * space
@@ -195,6 +215,12 @@ object LineRemoval {
 
     /** A head on or beyond a ledger line spans at least this much of a space on its far side; a tie, its thickness. */
     private const val FAR_SPAN = 0.3
+
+    /** The widest gap, in spaces, a stroke along or across a staff line is bridged over. */
+    private const val GAP_SPACES = 4.0
+
+    /** A hollow head's hole, over or under the line through it, is at most this tall, in spaces. */
+    private const val HOLLOW = 0.5
 
     /** Sorted columns grouped into runs of neighbours. */
     private fun runs(columns: List<Int>): List<IntRange> {

@@ -138,4 +138,55 @@ class LedgerLinesTest {
         val free = LineRemoval.remove(m, listOf(over, under), 2.0)
         assertFalse((190..195).any { x -> free[x, 260] || free[x, 240] || free[x, 220] })
     }
+
+    /**
+     * Two ties one over the other between the staves of a system, their flat bottoms where the
+     * staff under has its fourth and fifth ledger lines (Mistral gagnant, after the fermata of
+     * measure 80): together they spanned a head's height over the line, and both were erased.
+     */
+    @Test
+    fun twoTiesOneOverTheOtherAreNoLedgerLines() {
+        val m = InkMask(300, 420)
+        for (top in intArrayOf(100, 316)) for (k in 0 until 5) for (x in 0..299) for (y in top + 20 * k..top + 1 + 20 * k) m[x, y] = true
+        for (bottom in intArrayOf(218, 238)) for (x in 110..190) {
+            val y = (bottom - 0.006 * (x - 150) * (x - 150)).toInt() // flat bottom at the next staff's ledger lines
+            for (t in 0..2) m[x, y - t] = true
+        }
+        val over = BitmapStaff(doubleArrayOf(100.0, 120.0, 140.0, 160.0, 180.0), 0, 299, 300, intArrayOf(0))
+        val under = BitmapStaff(doubleArrayOf(316.0, 336.0, 356.0, 376.0, 396.0), 0, 299, 300, intArrayOf(0))
+        val free = LineRemoval.remove(m, listOf(over, under), 2.0)
+        assertTrue((112..188).all { x -> (200..220).any { free[x, it] } && (221..240).any { free[x, it] } })
+    }
+
+    /**
+     * A tie whose flat top lies on a staff line (Mistral gagnant, the chord after the fermata of
+     * measure 80): stroke and line together were short enough to erase, and the tie was cut in
+     * two at its legs, read as no tie.
+     */
+    @Test
+    fun aTieAlongAStaffLineStaysWhole() {
+        val m = InkMask(300, 300)
+        for (k in 0 until 5) for (x in 0..299) for (y in 100 + 20 * k..101 + 20 * k) m[x, y] = true
+        // the tie as the scan has it (each character two columns), the line at rows 120..121
+        val tie = listOf(
+            119 to "......................#####.........................",
+            122 to "..........#############################.............",
+            123 to ".......##################################...........",
+            124 to "......####################################..........",
+            125 to "....########........................########........",
+            126 to "..#########...........................########......",
+            127 to ".#######................................######......",
+            128 to "######....................................######....",
+            129 to "#####.......................................####....",
+            130 to "#####.........................................###...",
+            131 to "#####..........................................###..",
+            132 to "#####...........................................###.",
+            133 to "#####...........................................###.",
+        )
+        for ((y, row) in tie) row.forEachIndexed { i, c -> if (c == '#') for (d in 0..1) m[100 + 2 * i + d, y] = true }
+        val free = LineRemoval.remove(m, listOf(staff), 2.2)
+        val window = InkMask(110, 20)
+        for (y in 0 until 20) for (x in 0 until 110) window[x, y] = free[98 + x, 117 + y]
+        assertEquals(1, Components.of(window).count)
+    }
 }

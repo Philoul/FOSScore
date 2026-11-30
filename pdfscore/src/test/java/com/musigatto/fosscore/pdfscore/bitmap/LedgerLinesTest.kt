@@ -104,4 +104,38 @@ class LedgerLinesTest {
         for (y in 0 until 36) for (x in 0 until 30) window[x, y] = free[147 + x, 104 + y]
         assertEquals(1, Components.of(window).count)
     }
+
+    /**
+     * A tie under the staff between two heads in the space under its last line, its flat bottom
+     * where the first ledger line would be: the heads over it need no ledger line, and the tie was
+     * erased as one (Mistral gagnant, the left hand's ties of measures 14, 17 and 21).
+     */
+    @Test
+    fun aTieUnderHeadsNeedingNoLedgerLineIsKept() {
+        val m = page()
+        for (x0 in intArrayOf(50, 90)) for (x in x0..x0 + 23) for (y in 182..194) m[x, y] = true // the heads
+        for (x in 52..112) {
+            val y = (200 - 0.006 * (x - 82) * (x - 82)).toInt() // flat bottom at row 200, under the heads
+            for (t in 0..2) m[x, y + t] = true
+        }
+        val free = LineRemoval.remove(m, listOf(staff), 2.0)
+        assertTrue((56..108).all { x -> (195..215).any { free[x, it] } })
+    }
+
+    /**
+     * A note three ledger lines over a staff close under another one (Hallelujah's left hand,
+     * measure 62): the staff over erased the outer ledger lines first, from its side, and the inner
+     * one, no longer led to from the head, stayed and the note was lost.
+     */
+    @Test
+    fun anInnerLedgerLineTheStaffOverErasedLeadsToTheHead() {
+        val m = InkMask(300, 400)
+        for (top in intArrayOf(100, 280)) for (k in 0 until 5) for (x in 0..299) for (y in top + 20 * k..top + 1 + 20 * k) m[x, y] = true
+        for (y in intArrayOf(220, 240, 260)) for (x in 190..225) for (t in 0..1) m[x, y + t] = true // the ledger lines
+        for (x in 196..219) for (y in 211..229) m[x, y] = true // the head on the outer one
+        val over = BitmapStaff(doubleArrayOf(100.0, 120.0, 140.0, 160.0, 180.0), 0, 299, 300, intArrayOf(0))
+        val under = BitmapStaff(doubleArrayOf(280.0, 300.0, 320.0, 340.0, 360.0), 0, 299, 300, intArrayOf(0))
+        val free = LineRemoval.remove(m, listOf(over, under), 2.0)
+        assertFalse((190..195).any { x -> free[x, 260] || free[x, 240] || free[x, 220] })
+    }
 }

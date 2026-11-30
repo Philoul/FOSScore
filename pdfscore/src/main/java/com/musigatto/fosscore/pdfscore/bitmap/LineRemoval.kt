@@ -40,15 +40,18 @@ object LineRemoval {
                         outer = emptyList()
                         continue
                     }
-                    val runs = runs(ledgerColumns(img, floorInt(y), x0, x1, length)).filter { run ->
-                        outer.any { it.first <= run.last && run.first <= it.last } ||
-                            holdsHead(img, run, rnd(y) + staff.off((run.first + run.last) / 2), d)
-                    }
+                    fun leads(run: IntRange) = outer.any { it.first <= run.last && run.first <= it.last }
+                    val left = runs(ledgerColumns(img, floorInt(y), x0, x1, length))
+                    val runs = left.filter { run -> leads(run) || holdsHead(img, run, rnd(y) + staff.off((run.first + run.last) / 2), d, side) }
                     for (run in runs) {
                         val erased = run.filter { x -> erase(img, x, rnd(y) + staff.off(x), maxLength) }
                         if (erased.isNotEmpty()) found?.add(Ledger(run.first, run.last, rnd(y) + staff.off((run.first + run.last) / 2)))
                     }
-                    outer = runs
+                    // a ledger line the staff over or under erased already, from its side, still leads to the head
+                    val gone = runs(ledgerColumns(db, floorInt(y), x0, x1, length)).filter { run ->
+                        leads(run) && left.none { it.first <= run.last && run.first <= it.last }
+                    }
+                    outer = runs + gone
                 }
             }
         }
@@ -162,25 +165,36 @@ object LineRemoval {
     }
 
     /**
-     * Whether a head lies on the ledger line at [row] over columns [run], or hangs from it: at
-     * least half a space of its columns hold ink spanning [HEAD_SPAN] of a space on one side of
-     * the line, within a space of it (a hollow head spans it with its rims). A tie or slur whose
-     * flat top lies a space off the staff is no ledger line: only its thin ends dip from it, and
-     * erasing it cut the tie in pieces nothing read (Mistral gagnant's ties over the staff).
+     * Whether a head lies on the ledger line at [row] over columns [run], or hangs from it away
+     * from the staff ([side] -1 over it, 1 under it): at least half a space of its columns hold
+     * ink spanning [HEAD_SPAN] of a space on one side of the line, within a space of it, and
+     * [FAR_SPAN] on its far side (a head on the line spans half of it there, a hollow one with its
+     * rim; a tilted head's half a little less). A tie or slur whose flat top
+     * lies a space off the staff is no ledger line: only its thin ends dip from it, and erasing it
+     * cut the tie in pieces nothing read (Mistral gagnant's ties over the staff). Heads between it
+     * and the staff need no ledger line either: a tie under two notes in the space under the
+     * staff was erased (Mistral gagnant's left hand).
      */
-    internal fun holdsHead(img: InkMask, run: IntRange, row: Int, space: Double): Boolean {
+    internal fun holdsHead(img: InkMask, run: IntRange, row: Int, space: Double, side: Int): Boolean {
         val far = rnd(space)
         val span = HEAD_SPAN * space
-        fun spans(x: Int, rows: IntProgression): Boolean {
+        fun extent(x: Int, rows: IntProgression): Int {
             val ink = rows.filter { it >= 0 && it < img.height && img[x, it] }
-            return ink.isNotEmpty() && ink.max() - ink.min() + 1 >= span
+            return if (ink.isEmpty()) 0 else ink.max() - ink.min() + 1
         }
-        val columns = run.count { x -> spans(x, row - far..row) || spans(x, row..row + far) }
+        val columns = run.count { x ->
+            val over = extent(x, row - far..row)
+            val under = extent(x, row..row + far)
+            maxOf(over, under) >= span && (if (side < 0) over else under) >= FAR_SPAN * space
+        }
         return columns >= 0.5 * space
     }
 
     /** A head on or beside a ledger line spans at least this much of a space in its columns. */
     private const val HEAD_SPAN = 0.4
+
+    /** A head on or beyond a ledger line spans at least this much of a space on its far side; a tie, its thickness. */
+    private const val FAR_SPAN = 0.3
 
     /** Sorted columns grouped into runs of neighbours. */
     private fun runs(columns: List<Int>): List<IntRange> {

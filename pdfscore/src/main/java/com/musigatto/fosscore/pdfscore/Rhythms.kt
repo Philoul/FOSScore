@@ -39,6 +39,12 @@ object Rhythms {
     /** How high a tie may bulge for its length. */
     private const val TIE_BULGE = 0.12
 
+    /** A tie starts this far (in spaces) from its head's middle, towards the side it bulges to. */
+    private const val TIE_SIDE = 0.25
+
+    /** What leaving a tie of a chord out costs, against giving it a head farther off (in points). */
+    private const val LEFT_OUT = 1000.0
+
     /** How much (in spaces) a stemless head overlaps a stemmed one in width to be stacked with it, in its chord. */
     private const val STACKED = 0.3
 
@@ -106,46 +112,110 @@ object Rhythms {
      * The notes a tie starts from. A tie is a curve from beside a head (past its middle, at its
      * height) to beside the next head on its line or space; or on to the staff's end, when the tie
      * goes on over the line break (its other half starts the next system, before the note it ends
-     * on). A curve to a note on another line or space is a slur.
+     * on). A curve to a note on another line or space is a slur. Ties bulging one way from one
+     * chord keep the order of its heads, one tie a head: when two are taken for one head, they are
+     * given the chord's heads in their order (Mistral gagnant, after the fermata of measure 80:
+     * three ties under a chord of thirds, a scan's, each begun nearer the head under its own).
      */
     private fun ties(page: PageDrawing, reading: StaffReading, space: Double, chords: List<Draft>): Map<StaffNote, StaffNote?> {
         val staff = reading.staff
         val notes = reading.notes
-        // each tie's first note, and the note it ends on (null: over the line break)
-        val starts = java.util.IdentityHashMap<StaffNote, StaffNote?>()
         val besideHead = { p: Point, head: Box -> abs(p.y - head.centerY) <= 1.5 * space }
         val dots = page.glyphs.filter { it.name == "augmentationDot" }.map { it.box }
+        fun chordOf(note: StaffNote) = chords.firstOrNull { chord -> chord.notes.any { it === note } }?.notes.orEmpty()
+        // whether a curve from [left] may start from [note], and how far from it it begins
+        fun begins(left: Point, note: StaffNote): Boolean {
+            val head = note.head.box
+            // after its dot, when it has one (a dotted note's tie starts past the dot; a chord's dots
+            // line up after its head set off right, by a second)
+            // or right of its chord, past the head set off by a second
+            val chordRight = chordOf(note).maxOfOrNull { it.head.box.right } ?: head.right
+            val reach = dots.filter { it.left >= head.right - 0.2 * space && it.left <= head.right + 3.0 * space && abs(it.centerY - head.centerY) <= space }.maxOfOrNull { it.right } ?: chordRight
+            return left.x >= head.left + 0.2 * head.width && left.x <= reach + 1.0 * space && besideHead(left, head)
+        }
+        // the head at its height first: in a chord with a second, the head set off right is not it;
+        // its height on the side the tie bulges to (ties under a chord of thirds begin halfway
+        // between two heads)
+        fun cost(left: Point, bulge: Double, note: StaffNote) =
+            abs(left.y - note.head.box.centerY - bulge * TIE_SIDE * space) + 0.25 * abs(left.x - note.head.box.right)
+        // the note a curve to [right] from [start] ends on, when it is a tie (null: over the line break)
+        fun ending(right: Point, start: StaffNote): Pair<Boolean, StaffNote?> {
+            // the next note on its line, in a later column: not the head set beside it (two voices
+            // on one note, Pas de boogie woogie's choirs, one chord), however close the next note is
+            // (two tied sixteenths, Lucie measure 126)
+            val chord = chordOf(start)
+            val next = notes.filter { note -> note.step == start.step && note.head.box.left > start.head.box.right && chord.none { it === note } }.minByOrNull { it.head.box.left }
+            val ends = next?.let { note ->
+                val head = note.head.box
+                // from before it, or from the barline before it (over the barline); before its
+                // chord, for a head set off right by a second (Né en 17 à Leidenstadt, 18-20)
+                val chordLeft = chordOf(note).minOfOrNull { it.head.box.left } ?: head.left
+                right.x >= minOf(head.left, chordLeft) - 1.5 * space && right.x <= head.right + 0.5 * space && besideHead(right, head)
+            // over the line break: to the staff's end, or to the barline before a key or clef
+            // announcing the next line, with no head after it (Né en 17 à Leidenstadt, 49)
+            } ?: (right.x >= staff.right - 1.5 * space || (right.x > start.head.box.right + 0.5 * space && notes.none { it.head.box.left > right.x }))
+            return ends to next
+        }
+        class Tie(val left: Point, val right: Point, val bulge: Double, val start: StaffNote)
+        val ties = mutableListOf<Tie>()
         for (curve in page.shapes) {
             val box = curve.box
             // a long tie bulges more (a whole note's to the next measure: Pas de boogie woogie's choirs)
             if (!curve.curved || box.width < 0.8 * space || box.height > maxOf(1.5 * space, TIE_BULGE * box.width)) continue
             val left = curve.points.minBy { it.x }
             val right = curve.points.maxBy { it.x }
-            val start = notes.filter { note ->
-                val head = note.head.box
-                // after its dot, when it has one (a dotted note's tie starts past the dot; a chord's dots
-                // line up after its head set off right, by a second)
-                // or right of its chord, past the head set off by a second
-                val chordRight = chords.firstOrNull { chord -> chord.notes.any { it === note } }?.notes?.maxOfOrNull { it.head.box.right } ?: head.right
-                val reach = dots.filter { it.left >= head.right - 0.2 * space && it.left <= head.right + 3.0 * space && abs(it.centerY - head.centerY) <= space }.maxOfOrNull { it.right } ?: chordRight
-                left.x >= head.left + 0.2 * head.width && left.x <= reach + 1.0 * space && besideHead(left, head)
-            // the head at its height first: in a chord with a second, the head set off right is not it
-            }.minByOrNull { abs(left.y - it.head.box.centerY) + 0.25 * abs(left.x - it.head.box.right) } ?: continue
-            // the next note on its line, in a later column: not the head set beside it (two voices
-            // on one note, Pas de boogie woogie's choirs, one chord), however close the next note is
-            // (two tied sixteenths, Lucie measure 126)
-            val chordOf = chords.firstOrNull { chord -> chord.notes.any { it === start } }?.notes.orEmpty()
-            val next = notes.filter { note -> note.step == start.step && note.head.box.left > start.head.box.right && chordOf.none { it === note } }.minByOrNull { it.head.box.left }
-            val ends = next?.let { note ->
-                val head = note.head.box
-                // from before it, or from the barline before it (over the barline); before its
-                // chord, for a head set off right by a second (Né en 17 à Leidenstadt, 18-20)
-                val chordLeft = chords.firstOrNull { chord -> chord.notes.any { it === note } }?.notes?.minOfOrNull { it.head.box.left } ?: head.left
-                right.x >= minOf(head.left, chordLeft) - 1.5 * space && right.x <= head.right + 0.5 * space && besideHead(right, head)
-            // over the line break: to the staff's end, or to the barline before a key or clef
-            // announcing the next line, with no head after it (Né en 17 à Leidenstadt, 49)
-            } ?: (right.x >= staff.right - 1.5 * space || (right.x > start.head.box.right + 0.5 * space && notes.none { it.head.box.left > right.x }))
-            if (ends) starts[start] = next
+            // 1 bulging down, -1 up: a tie bulging down starts from its head's lower half, one up from its upper half
+            val middle = curve.points.minBy { abs(it.x - (left.x + right.x) / 2) }
+            val bulge = Math.signum(middle.y - (left.y + right.y) / 2)
+            val start = notes.filter { begins(left, it) }.minByOrNull { cost(left, bulge, it) } ?: continue
+            ties += Tie(left, right, bulge, start)
+        }
+        // each tie's first note, and the note it ends on (null: over the line break)
+        val starts = java.util.IdentityHashMap<StaffNote, StaffNote?>()
+        // the chord a tie starts from, and the way it bulges
+        fun side(tie: Tie) = chordOf(tie.start).ifEmpty { listOf(tie.start) }.first() to tie.bulge
+        val crowded = ties.filter { tie -> ties.any { it !== tie && it.start === tie.start && it.bulge == tie.bulge } }.map { side(it) }.toSet()
+        for (tie in ties.filter { side(it) !in crowded }) {
+            val (ends, next) = ending(tie.right, tie.start)
+            if (ends) starts[tie.start] = next
+        }
+        // the ties of one chord bulging one way, given its heads in their order
+        for (group in ties.filter { side(it) in crowded }.groupBy { side(it) }.values) {
+            val heads = chordOf(group.first().start).ifEmpty { listOf(group.first().start) }.sortedBy { it.head.box.centerY }
+            val order = group.sortedBy { it.left.y }
+            val ending = order.map { tie -> heads.map { head -> if (begins(tie.left, head)) ending(tie.right, head) else false to null } }
+            // fewest ties left out, then least cost: dp[i][j] for the first i ties on the first j heads
+            val n = order.size
+            val m = heads.size
+            val dp = Array(n + 1) { DoubleArray(m + 1) { Double.MAX_VALUE } }
+            val taken = Array(n + 1) { IntArray(m + 1) } // 0 head skipped, 1 tie on head, 2 tie left out
+            for (j in 0..m) dp[0][j] = 0.0
+            for (i in 1..n) for (j in 0..m) {
+                dp[i][j] = dp[i - 1][j] + LEFT_OUT
+                taken[i][j] = 2
+                if (j > 0 && dp[i][j - 1] < dp[i][j]) {
+                    dp[i][j] = dp[i][j - 1]
+                    taken[i][j] = 0
+                }
+                if (j > 0 && ending[i - 1][j - 1].first) {
+                    val c = dp[i - 1][j - 1] + cost(order[i - 1].left, order[i - 1].bulge, heads[j - 1])
+                    if (c < dp[i][j]) {
+                        dp[i][j] = c
+                        taken[i][j] = 1
+                    }
+                }
+            }
+            var i = n
+            var j = m
+            while (i > 0) when (taken[i][j]) {
+                0 -> j--
+                2 -> i--
+                else -> {
+                    starts[heads[j - 1]] = ending[i - 1][j - 1].second
+                    i--
+                    j--
+                }
+            }
         }
         return starts
     }

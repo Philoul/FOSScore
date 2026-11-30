@@ -358,6 +358,24 @@ class RhythmsTest {
     }
 
     /**
+     * Ties under a chord of thirds, each from under its head (Mistral gagnant, the chord after the
+     * fermata of measure 80, a scan's: the upper ties begin at the height of the head under their
+     * own): each was taken for the next head's, the lowest two for one head, and the chord's
+     * middle note lost its tie. They keep the order of the heads, one tie a head.
+     */
+    @Test
+    fun tiesUnderAChordOfThirdsStartFromTheHeadsOverThem() {
+        val ys = listOf(c5, c5 + space, c5 + 2 * space)
+        val first = ys.map { head(100.0, it) }
+        val second = ys.map { head(140.0, it) }
+        val begins = listOf(1.0, 1.0, 0.4).zip(ys) { off, y -> y + off * space }
+        val ties = begins.map { y -> arc(first[0].box.right + 0.2 * space, y, second[0].box.left - 0.2 * space, y, 0.5 * space) }
+        val stems = listOf(first, second).map { chord -> DrawnLine(chord[0].box.right, chord.last().box.centerY, chord[0].box.right, c5 - stemLength, 0.5) }
+        val measure = read(first + second, stems, ties).single()
+        assertEquals(listOf(setOf(0, 1, 2), emptySet<Int>()), tied(measure))
+    }
+
+    /**
      * A tie from a head shared by two stems is the voice's of the note it ends on (Lettre à France,
      * measures 9-12: the stem down's half started a tie too, which ended a measure later, a long
      * arc over the staff).

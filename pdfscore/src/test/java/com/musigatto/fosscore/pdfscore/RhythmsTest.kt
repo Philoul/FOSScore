@@ -67,6 +67,22 @@ class RhythmsTest {
         assertEquals(quarter.box, measure.events[0].box)
     }
 
+    /**
+     * A chord of half notes stem down whose lowest head a scan read shifted right, off its stem
+     * (a piece a staff line cut off): a half head always has a stem, so it joins the chord it is
+     * stacked with instead of being played after it (Mistral gagnant's rolled chords).
+     */
+    @Test
+    fun aStemlessHalfHeadStackedWithAChordJoinsIt() {
+        val upper = head(100.0, c5, "noteheadHalf")
+        val lower = head(100.0 + 0.7 * space, g4, "noteheadHalf")
+        val stem = DrawnLine(upper.box.left, upper.box.centerY, upper.box.left, upper.box.centerY + 4 * space, 0.5)
+        val measure = read(listOf(upper, lower), listOf(stem)).single()
+        val chord = measure.events.single().event as Chord
+        assertEquals(listOf("G4", "C5"), chord.pitches.map { it.toString() })
+        assertEquals(NoteType.HALF, chord.duration.type)
+    }
+
     @Test
     fun aStemDownStartsAtTheHeadsLeftSide() {
         val note = head(100.0, c5)

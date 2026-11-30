@@ -39,6 +39,9 @@ object Rhythms {
     /** How high a tie may bulge for its length. */
     private const val TIE_BULGE = 0.12
 
+    /** How much (in spaces) a stemless head overlaps a stemmed one in width to be stacked with it, in its chord. */
+    private const val STACKED = 0.3
+
 
     /** How far (in spaces) a grace note may be from the note it leads to, or from the next grace note. */
     private const val GRACE_LEAD = 2.5
@@ -193,6 +196,23 @@ object Rhythms {
             val chosen = if (up != null && down != null && up !== down) listOf(up, down)
             else listOfNotNull(touching.minByOrNull { minOf(abs(it.x1 - head.right), abs(it.x1 - head.left)) })
             if (chosen.isEmpty()) stemless.add(note) else chosen.forEach { byStem.getOrPut(it) { mutableListOf() } += note }
+        }
+        // A black or half head has a stem: one too far from it (a scan's head read from a piece a
+        // staff line cut off, its box shifted) joins the stem whose heads it is stacked with, in its
+        // span (Mistral gagnant, the rolled chords of half notes: the lowest note played after)
+        for (note in stemless.toList()) {
+            val value = headValue(note.head.name)
+            if (value == NoteType.WHOLE || value == NoteType.BREVE) continue
+            val head = note.head.box
+            val line = byStem.entries.firstOrNull { (line, onLine) ->
+                head.centerY >= minOf(line.y1, line.y2) - 0.6 * space && head.centerY <= maxOf(line.y1, line.y2) + 0.6 * space &&
+                    onLine.any { other ->
+                        headValue(other.head.name) == value && other.measure == note.measure &&
+                            minOf(head.right, other.head.box.right) - maxOf(head.left, other.head.box.left) >= STACKED * space
+                    }
+            }?.key ?: continue
+            byStem.getValue(line) += note
+            stemless.remove(note)
         }
         // A stem holds notes of one value: black and half heads on one line are two voices' stems
         // drawn end to end (chords whose stem runs up to the melody's half note).

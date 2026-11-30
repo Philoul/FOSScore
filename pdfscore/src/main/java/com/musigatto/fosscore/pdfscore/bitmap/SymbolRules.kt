@@ -57,7 +57,29 @@ class SymbolRules(
                 names[j] = "other"
             }
         }
+        undottedFermatas(names)
         return Prediction(names, confidences)
+    }
+
+    /**
+     * A fermata's dot is a blob of its own, under its arc (over it, a fermata below): an arc read
+     * as a fermata with no dot between its legs is a tie or a slur (Mistral gagnant, a tie over
+     * two heads whose ends sat on a staff line kept stubs of the line, as legs).
+     */
+    private fun undottedFermatas(names: MutableList<String>) {
+        blobs.forEachIndexed { i, arc ->
+            if (!names[i].startsWith("fermata")) return@forEachIndexed
+            val below = names[i].contains("Below")
+            val quarter = (arc.x1 - arc.x0 + 1) / 4.0
+            val dotted = blobs.withIndex().any { (j, dot) ->
+                val cx = (dot.x0 + dot.x1) / 2.0
+                val cy = (dot.y0 + dot.y1) / 2.0
+                j != i && dot.pass != 3 && dot.x1 - dot.x0 + 1 <= DOT_SIZE * space && dot.y1 - dot.y0 + 1 <= DOT_SIZE * space &&
+                    cx >= arc.x0 + quarter && cx <= arc.x1 - quarter &&
+                    if (below) cy >= arc.y0 - 0.5 * space && cy <= arc.y1 else cy >= arc.y0 && cy <= arc.y1 + 0.5 * space
+            }
+            if (!dotted) names[i] = "slur"
+        }
     }
 
     /**
@@ -389,6 +411,9 @@ class SymbolRules(
 
         /** A system's opening clef starts within this many spaces of its staff's left end. */
         private const val OPENING_CLEF_REACH = 4.0
+
+        /** A fermata's dot is at most this wide and tall, in spaces. */
+        private const val DOT_SIZE = 0.7
 
         /** An arpeggio stands this close (in spaces) before its chord's heads. */
         private const val ARPEGGIO_GAP = 1.5

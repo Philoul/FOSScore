@@ -110,6 +110,7 @@ object Settings {
     private const val KEY_MUSIC_OFF = "music_off_"
     private const val KEY_SOUND_BANK = "sound_bank"
     private const val KEY_BANK_FOLDER = "sound_bank_folder"
+    private const val KEY_SOUND_OFFSET = "sound_offset_ms"
     private const val KEY_PART_SOUNDS = "part_sounds_"
     // between the fields of a part's sound in its saved text: never in a part id
     private const val SOUND_FIELDS = '\t'
@@ -369,6 +370,16 @@ object Settings {
 
     fun setSoundBank(context: Context, id: String) {
         context.prefs().edit { putString(KEY_SOUND_BANK, id) }
+    }
+
+    /**
+     * How much later the sound is heard than the output says, in ms (negative: earlier): the
+     * playback bar waits for it. 0 by default, the output's own latency being taken into account.
+     */
+    fun soundOffsetMs(context: Context): Int = context.prefs().getInt(KEY_SOUND_OFFSET, 0)
+
+    fun setSoundOffsetMs(context: Context, ms: Int) {
+        context.prefs().edit { putInt(KEY_SOUND_OFFSET, ms) }
     }
 
     /** The folder the sound banks were last added from (a folder picker's uri), or null. */

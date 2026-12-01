@@ -10,12 +10,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import com.musigatto.fosscore.R
 import com.musigatto.fosscore.musicxml.LayoutSpec
+import com.musigatto.fosscore.ocr.GrayCrop
+import com.musigatto.fosscore.ocr.OcrText
+import com.musigatto.fosscore.ocr.TesseractReader
+import com.musigatto.fosscore.ocr.TextReader
 import com.musigatto.fosscore.pdf.MuPdfDoc
 import com.musigatto.fosscore.pdfscore.CommonSymbols
 import com.musigatto.fosscore.pdfscore.MuPdfSvg
 import com.musigatto.fosscore.pdfscore.MusicFont
 import com.musigatto.fosscore.pdfscore.MusicXmlWriter
 import com.musigatto.fosscore.pdfscore.OutlineSymbols
+import com.musigatto.fosscore.pdfscore.OutlineText
 import com.musigatto.fosscore.pdfscore.PageDrawing
 import com.musigatto.fosscore.pdfscore.ScoreReader
 import com.musigatto.fosscore.pdfscore.SmuflCodes
@@ -183,6 +188,87 @@ private object SmuflIndex {
         .also { codes = it }
 }
 
+/**
+ * The reader of the text a page draws as outlines or pixels (Tesseract, in :ocr): started the first
+ * time a reading needs it, let go when the readings end ([held]). Kept for the life of the app, its
+ * language data left a Galaxy Tab 3 short of memory and the music crackled from the first note.
+ */
+private object Ocr {
+    @Volatile
+    private var context: Context? = null
+
+    /** Held by each reading of a PDF: the reader is closed when the last one ends. */
+    val held = HeldResource<TextReader> { context?.let { TesseractReader.open(it) } }
+
+    fun get(context: Context): TextReader? {
+        this.context = context.applicationContext
+        return held.get()
+    }
+}
+
+/** The resolution the text of a page is drawn at to be read. */
+private const val OCR_DPI = 300.0
+
+/** Around a piece of text, the white kept when it is drawn to be read, in its heights. */
+private const val OCR_MARGIN = 0.3
+
+/**
+ * [page] (page [index] of [doc], printed without its fonts) with what the music needs of its text
+ * drawn as outlines, read from its pixels ([OutlineText]): the number of each metronome mark, the
+ * numbers of the endings, the words over the systems ("To Coda", "D.S. al Coda", "Rall.").
+ */
+private suspend fun readOutlineText(
+    context: Context,
+    doc: MuPdfDoc,
+    index: Int,
+    page: PageDrawing,
+    lock: suspend (suspend () -> Any?) -> Any?,
+    work: () -> CoroutineDispatcher,
+): PageDrawing {
+    val (lines, spots) = OutlineText.spots(page).partition { it.kind == OutlineText.Kind.LYRICS }
+    if (spots.isEmpty() && lines.isEmpty()) return page
+    val reader = withContext(Dispatchers.IO) { Ocr.get(context) } ?: return page
+    // the lines of lyrics: each drawn once, its syllables set apart in one picture, read word by
+    // word, each word given back to its syllable's place
+    val scale = OCR_DPI / POINTS_PER_INCH
+    val lyrics = lines.mapNotNull { spot ->
+        val box = spot.box
+        val margin = OCR_MARGIN * box.height
+        val crop = lock {
+            withContext(work()) { doc.cropGray(index, OCR_DPI, box.left - margin, box.top - margin, box.right + margin, box.bottom + margin) }
+        } as? MuPdfDoc.GrayPage ?: return@mapNotNull null
+        val words = withContext(work()) {
+            val picture = spreadPicture(GrayCrop(crop.width, crop.height, crop.pixels), box.left - margin, scale, spot, margin)
+            reader.readWords(picture, OCR_DPI.toInt())
+        }
+        val placed = OutlineText.spreadWords(spot, words.map { Triple(it.left / scale - margin, it.right / scale - margin, it.text) })
+        if (Log.isLoggable(LOG_TAG, Log.DEBUG)) Log.d(LOG_TAG, "page $index: lyrics read \"${placed.joinToString(" ") { it.second }}\"")
+        box to placed
+    }.toMap()
+    val read = spots.mapNotNull { spot ->
+        val box = spot.box
+        val margin = OCR_MARGIN * box.height
+        val crop = lock {
+            withContext(work()) { doc.cropGray(index, OCR_DPI, box.left - margin, box.top - margin, box.right + margin, box.bottom + margin) }
+        } as? MuPdfDoc.GrayPage ?: return@mapNotNull null
+        val text = withContext(work()) { reader.readLine(GrayCrop(crop.width, crop.height, crop.pixels), OCR_DPI.toInt()) }
+        // what the music needs of it, written as a PDF with fonts would
+        val meant = text?.let { read ->
+            when (spot.kind) {
+                OutlineText.Kind.METRONOME -> OcrText.perMinute(read)?.let { "= $it" }
+                OutlineText.Kind.ENDING -> OcrText.endingNumbers(read)
+                OutlineText.Kind.WORDS -> read
+                OutlineText.Kind.LYRICS -> null
+            }
+        }
+        // each text read, on demand only (adb shell setprop log.tag.<tag> DEBUG): a page of lyrics
+        // flooded the log, and Android dropped the live player's lines with them
+        if (Log.isLoggable(LOG_TAG, Log.DEBUG)) Log.d(LOG_TAG, "page $index: ${spot.kind} read \"$text\" -> $meant")
+        meant?.let { box to it }
+    }.toMap()
+    return OutlineText.withLyrics(OutlineText.withTexts(page, read), lyrics)
+}
+
 /** The model that names a scan's symbols, shipped in :pdfscore's resources. */
 private object ScanModel {
     @Volatile
@@ -263,9 +349,10 @@ private fun containsImage(svg: ByteArray): Boolean {
 /**
  * The reader's version: a PDF in which an older reader found no music is read again by a newer
  * one, and a companion an older reader wrote is read again. Bumped when the reader learns to read
- * pages it could not, or more of them (2: pages printed without their fonts, and scans).
+ * pages it could not, or more of them (2: pages printed without their fonts, and scans; 3: the
+ * text of PDFs printed without their fonts, read by OCR: tempos, endings, words, lyrics).
  */
-internal const val READER_VERSION = 2
+internal const val READER_VERSION = 3
 
 /**
  * Reads [doc] page by page under the viewer's lock ([lock]), so the pages keep being drawn between
@@ -284,8 +371,8 @@ internal suspend fun convertPdfToMusicXml(
     /** Where the reading works: anywhere for ▶, a thread at a low priority in the background. */
     work: () -> CoroutineDispatcher = { Dispatchers.Default },
     onProgress: (Conversion) -> Unit,
-): Conversion {
-    return try {
+): Conversion = Ocr.held.hold {
+    try {
         val smufl = withContext(Dispatchers.IO) { SmuflIndex.get(context) }
         val start = SystemClock.elapsedRealtime()
         val pages = mutableListOf<PageDrawing>()
@@ -323,7 +410,9 @@ internal suspend fun convertPdfToMusicXml(
                     // shapes are built the first time a page needs them)
                     val outlines = withContext(Dispatchers.IO) { Outlines.get(context) }
                     Log.i(LOG_TAG, "page $index: references ready in ${SystemClock.elapsedRealtime() - t2} ms")
-                    withContext(work()) { outlines.name(raw) }
+                    val named = withContext(work()) { outlines.name(raw) }
+                    // its text drawn as outlines too: what the music needs of it is read from the pixels
+                    readOutlineText(context, doc, index, named, lock, work)
                 }
             }
             Log.i(LOG_TAG, "page $index: svg ${t1 - t0} ms (${svg.size} bytes), parsed ${t2 - t1} ms, named ${SystemClock.elapsedRealtime() - t2} ms")
@@ -412,3 +501,33 @@ internal fun ConversionDialog(state: Conversion, onDismiss: () -> Unit) {
 
 /** What a PDF's companion is attached to playback with: it is laid out once, always the same way. */
 internal const val COMPANION_LOADED = "companion"
+
+/** Points in an inch: a PDF's unit. */
+private const val POINTS_PER_INCH = 72.0
+
+/**
+ * The picture of a line of lyrics with its syllables set apart ([OutlineText.spread]), so the
+ * reader takes each for a word of its own: each syllable's columns of [line] (drawn from
+ * [lineLeft] points, at [scale] pixels a point) copied to its place, [margin] points from the
+ * left, on white.
+ */
+internal fun spreadPicture(line: GrayCrop, lineLeft: Double, scale: Double, spot: OutlineText.Spot, margin: Double): GrayCrop {
+    val (lefts, width) = OutlineText.spread(spot)
+    val out = kotlin.math.ceil((width + 2 * margin) * scale).toInt() + 1
+    val pixels = ByteArray(out * line.height) { WHITE }
+    val origin = kotlin.math.floor(lineLeft * scale).toInt()
+    spot.parts.forEachIndexed { i, part ->
+        val from = (kotlin.math.floor(part.left * scale).toInt() - origin).coerceIn(0, line.width)
+        val to = (kotlin.math.ceil(part.right * scale).toInt() - origin).coerceIn(from, line.width)
+        val at = ((margin + lefts[i]) * scale).toInt()
+        for (row in 0 until line.height) {
+            for (column in from until to) {
+                val x = at + column - from
+                if (x in 0 until out) pixels[row * out + x] = line.pixels[row * line.width + column]
+            }
+        }
+    }
+    return GrayCrop(out, line.height, pixels)
+}
+
+private const val WHITE: Byte = -1

@@ -188,13 +188,22 @@ private object SmuflIndex {
         .also { codes = it }
 }
 
-/** The reader of the text a page draws as outlines or pixels (Tesseract, in :ocr), started the first time it is needed. */
+/**
+ * The reader of the text a page draws as outlines or pixels (Tesseract, in :ocr): started the first
+ * time a reading needs it, let go when the readings end ([held]). Kept for the life of the app, its
+ * language data left a Galaxy Tab 3 short of memory and the music crackled from the first note.
+ */
 private object Ocr {
     @Volatile
-    private var reader: TextReader? = null
+    private var context: Context? = null
 
-    @Synchronized
-    fun get(context: Context): TextReader? = reader ?: TesseractReader.open(context)?.also { reader = it }
+    /** Held by each reading of a PDF: the reader is closed when the last one ends. */
+    val held = HeldResource<TextReader> { context?.let { TesseractReader.open(it) } }
+
+    fun get(context: Context): TextReader? {
+        this.context = context.applicationContext
+        return held.get()
+    }
 }
 
 /** The resolution the text of a page is drawn at to be read. */
@@ -362,8 +371,8 @@ internal suspend fun convertPdfToMusicXml(
     /** Where the reading works: anywhere for ▶, a thread at a low priority in the background. */
     work: () -> CoroutineDispatcher = { Dispatchers.Default },
     onProgress: (Conversion) -> Unit,
-): Conversion {
-    return try {
+): Conversion = Ocr.held.hold {
+    try {
         val smufl = withContext(Dispatchers.IO) { SmuflIndex.get(context) }
         val start = SystemClock.elapsedRealtime()
         val pages = mutableListOf<PageDrawing>()

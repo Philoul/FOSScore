@@ -41,6 +41,12 @@ internal fun companionToOpen(opened: Boolean, openedAfter: Int, readings: Int, e
     !opened || openedAfter != readings || ended.key == key
 
 /**
+ * Whether a new companion waits before it takes the place of the one [opened]: the music of the
+ * old one is heard or paused ([state]), and a new score stops it. It opens once the music stops.
+ */
+internal fun companionSwapWaits(opened: Boolean, state: PlayState): Boolean = opened && state != PlayState.STOPPED
+
+/**
  * Whether a PDF opened is read again at once: its companion was [kept][companionKept] by an older
  * reader (not [current]). The reading in the background takes the library in turn and waits for
  * the tablet to be left alone; the PDF on screen comes first.

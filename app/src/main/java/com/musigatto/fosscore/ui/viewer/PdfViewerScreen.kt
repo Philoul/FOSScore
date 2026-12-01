@@ -114,6 +114,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
@@ -417,7 +418,9 @@ fun PdfViewerScreen(
     // the reading [companionScore] was opened after
     var companionOpenedAt by remember { mutableIntStateOf(-1) }
     // the music of the library's PDFs is read in the background: one of them may be this one
-    val readsEnded by PdfMusicReading.finished.collectAsState()
+    // (its own only: another PDF's must not cancel a new reading of this one waiting to open)
+    val readsEnded by remember(companionKey) { PdfMusicReading.finished.filter { it.key == companionKey } }
+        .collectAsState(ReadingEnded(0, null))
     // ▶ was pressed before the music was read: it is being read, and plays once read
     var readingMusic by remember { mutableStateOf(false) }
     var playOnceRead by remember { mutableStateOf(false) }
@@ -425,6 +428,8 @@ fun PdfViewerScreen(
         if (format.isMusicXml) return@LaunchedEffect
         // a reading of another PDF ended: the companion already open stays
         if (!companionToOpen(companionScore != null, companionOpenedAt, companionRead, readsEnded, companionKey)) return@LaunchedEffect
+        // the old reading's music goes on: the new one opens once it stops
+        playbackVm.state.first { !companionSwapWaits(companionScore != null, it) }
         companionOpenedAt = companionRead
         val opened = PdfCompanion.open(context, companionKey)
         val former = companionScore

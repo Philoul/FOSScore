@@ -475,6 +475,7 @@
     <string name="pdf_to_musicxml_failed">The conversion failed: %1$s</string>
     <string name="pdf_to_musicxml_no_music">no note was found: the metronome plays instead</string>
     <string name="pdf_to_musicxml_kept">Kept with the PDF: ▶ plays it.</string>
+    <string name="pdf_to_musicxml_scanned">Scanned pages read: %1$d</string>
     <string name="pdf_reading_music">Reading the music…</string>
     <string name="pdf_to_musicxml_close">Close</string>
 </resources>

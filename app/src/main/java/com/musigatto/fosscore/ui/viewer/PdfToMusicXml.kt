@@ -11,11 +11,19 @@ import androidx.compose.ui.res.stringResource
 import com.musigatto.fosscore.R
 import com.musigatto.fosscore.musicxml.LayoutSpec
 import com.musigatto.fosscore.pdf.MuPdfDoc
+import com.musigatto.fosscore.pdfscore.CommonSymbols
 import com.musigatto.fosscore.pdfscore.MuPdfSvg
+import com.musigatto.fosscore.pdfscore.MusicFont
 import com.musigatto.fosscore.pdfscore.MusicXmlWriter
+import com.musigatto.fosscore.pdfscore.OutlineSymbols
 import com.musigatto.fosscore.pdfscore.PageDrawing
 import com.musigatto.fosscore.pdfscore.ScoreReader
 import com.musigatto.fosscore.pdfscore.SmuflCodes
+import com.musigatto.fosscore.pdfscore.Staves
+import com.musigatto.fosscore.pdfscore.SymbolClassifier
+import com.musigatto.fosscore.pdfscore.bitmap.BitmapPage
+import com.musigatto.fosscore.pdfscore.bitmap.GrayImage
+import com.musigatto.fosscore.pdfscore.bitmap.OmrModel
 import com.musigatto.fosscore.pdfscore.music.Chord
 import com.musigatto.fosscore.score.MusicXmlPages
 import kotlinx.coroutines.CoroutineDispatcher
@@ -28,7 +36,8 @@ import java.util.Locale
  * Prototype: a PDF score read into MusicXML, kept beside the PDF as its companion ([PdfCompanion]):
  * the PDF stays the page shown, the companion is what ▶ plays. Each stage is timed, to try the
  * recognition (:pdfscore) on a device. The PDF's music glyphs are named by their SMuFL code points
- * (what MuseScore's PDFs carry): a page printed without its music font is left out.
+ * (what MuseScore's PDFs carry), or, printed without fonts, by their look; a scanned page is drawn
+ * in gray and read by its pixels.
  */
 internal sealed interface Conversion {
     data class Reading(val page: Int, val pages: Int) : Conversion
@@ -39,6 +48,8 @@ internal sealed interface Conversion {
 
 internal data class ConversionReport(
     val pages: Int,
+    /** The pages read as scans (by their pixels). */
+    val scanned: Int,
     val measures: Int,
     val parts: Int,
     val notes: Int,
@@ -172,17 +183,95 @@ private object SmuflIndex {
         .also { codes = it }
 }
 
+/** The model that names a scan's symbols, shipped in :pdfscore's resources. */
+private object ScanModel {
+    @Volatile
+    private var model: OmrModel? = null
+
+    fun get(): OmrModel? = model ?: OmrModel.load()?.also { model = it }
+}
+
+/**
+ * Names the symbols of a PDF printed without its fonts by their look, compared with the music fonts
+ * Verovio's data ships in the assets (Bravura, Leipzig): only the symbols the recognition knows.
+ */
+private object Outlines {
+    private val FONTS = listOf("Bravura", "Leipzig")
+
+    @Volatile
+    private var outlines: OutlineSymbols? = null
+
+    fun get(context: Context): OutlineSymbols = outlines ?: OutlineSymbols(cached(context) ?: built(context)).also { outlines = it }
+
+    /** The references kept by a former build: named after the fonts and the symbols they cover, so a change builds them again. */
+    private fun file(context: Context) =
+        File(context.cacheDir, "pdfscore-references-${(FONTS + CommonSymbols.NAMES).hashCode().toUInt().toString(16)}.bin")
+
+    private fun cached(context: Context): SymbolClassifier? = file(context).takeIf { it.isFile }?.let { f ->
+        runCatching { java.io.DataInputStream(f.inputStream().buffered()).use { SymbolClassifier.load(it) } }.getOrNull()
+    }
+
+    /** Built from the fonts' glyph files (several seconds on a slow tablet), then kept for the next time. */
+    private fun built(context: Context): SymbolClassifier = SymbolClassifier(
+        FONTS.mapNotNull { font ->
+            MusicFont.readVerovio(font, CommonSymbols.NAMES.toSet()) { path ->
+                runCatching { context.assets.open("verovio/data/$path").use { it.readBytes().toString(Charsets.UTF_8) } }.getOrNull()
+            }
+        }.flatMap { it.symbols },
+    ).also { classifier ->
+        runCatching { java.io.DataOutputStream(file(context).outputStream().buffered()).use { classifier.save(it) } }
+            .onFailure { Log.w(LOG_TAG, "references not kept: ${it.message}") }
+    }
+}
+
+/** The resolution a scanned page is drawn at to be read (the scans the reader is made for). */
+private const val SCAN_DPI = 300.0
+
+// an A4 page at [SCAN_DPI], in pixels
+private const val SCAN_MAX_WIDTH = 2480.0
+
+/** The resolution a page [width] points wide is drawn at to be read as a scan. */
+internal fun scanDpi(width: Double): Double = if (width > 0) minOf(SCAN_DPI, SCAN_MAX_WIDTH * 72 / width) else SCAN_DPI
+
+/**
+ * Whether a page is a picture of music (a scan), read by its pixels: it holds an image, and no
+ * staff is drawn by its lines (a scan may carry a few: a frame, a text layer, a stamp).
+ */
+internal fun isScan(svg: ByteArray, page: PageDrawing): Boolean =
+    containsImage(svg) && Staves.find(page.withLines(page.lines.filter { it.width <= MAX_STAFF_LINE })).isEmpty()
+
+private fun PageDrawing.withLines(lines: List<com.musigatto.fosscore.pdfscore.DrawnLine>) =
+    PageDrawing(width, height, glyphs, lines, shapes, texts)
+
+/**
+ * The thickest a staff line is drawn, in points (a staff space is 5 to 9): a scan stored as strips
+ * of picture may lay a band of paper under each, evenly spaced like staff lines, far thicker.
+ */
+private const val MAX_STAFF_LINE = 2.0
+
+private val IMAGE_TAG = "<image".toByteArray(Charsets.US_ASCII)
+
+private fun containsImage(svg: ByteArray): Boolean {
+    val first = IMAGE_TAG[0]
+    for (i in 0..svg.size - IMAGE_TAG.size) {
+        if (svg[i] != first) continue
+        if (IMAGE_TAG.indices.all { svg[i + it] == IMAGE_TAG[it] }) return true
+    }
+    return false
+}
+
 /**
  * The reader's version: a PDF in which an older reader found no music is read again by a newer
  * one, and a companion an older reader wrote is read again. Bumped when the reader learns to read
- * pages it could not, or more of them.
+ * pages it could not, or more of them (2: pages printed without their fonts, and scans).
  */
-internal const val READER_VERSION = 1
+internal const val READER_VERSION = 2
 
 /**
  * Reads [doc] page by page under the viewer's lock ([lock]), so the pages keep being drawn between
- * two (MuPDF writes each as SVG, [MuPdfSvg] reads it), then recognises the score, writes it as
- * MusicXML and keeps it as the PDF's companion under [key] ([PdfCompanion]). [onProgress] follows the stages.
+ * two (MuPDF writes each as SVG, [MuPdfSvg] reads it; a scanned page is drawn in gray and read by
+ * [BitmapPage]), then recognises the score, writes it as MusicXML and keeps it as the PDF's
+ * companion under [key] ([PdfCompanion]). [onProgress] follows the stages.
  */
 internal suspend fun convertPdfToMusicXml(
     context: Context,
@@ -202,6 +291,7 @@ internal suspend fun convertPdfToMusicXml(
         val pages = mutableListOf<PageDrawing>()
         // the PDF page each of [pages] is (a page that cannot be read is left out)
         val pdfPages = mutableListOf<Int>()
+        var scanned = 0
         for (index in 0 until doc.pageCount) {
             pause()
             onProgress(Conversion.Reading(index + 1, doc.pageCount))
@@ -211,9 +301,32 @@ internal suspend fun convertPdfToMusicXml(
             val t1 = SystemClock.elapsedRealtime()
             val raw = withContext(work()) { MuPdfSvg.read(svg, smufl) }
             val t2 = SystemClock.elapsedRealtime()
-            // a page with no music font (printed without its fonts, scanned) is left out
-            val page = raw.takeIf { it.glyphs.any { glyph -> glyph.name != null } } ?: continue
-            Log.i(LOG_TAG, "page $index: svg ${t1 - t0} ms (${svg.size} bytes), parsed ${t2 - t1} ms")
+            val page = when {
+                raw.glyphs.any { it.name != null } -> raw
+                isScan(svg, raw) -> {
+                    // a picture: drawn in gray and read by its pixels
+                    val model = withContext(Dispatchers.IO) { ScanModel.get() } ?: continue
+                    // a page larger than A4 (a scan saved on A3) is drawn as wide as an A4 one: the staves
+                    // come out the size the reader is made for, in half the pixels
+                    val dpi = scanDpi(raw.width)
+                    val gray = lock { withContext(work()) { doc.pageGray(index, dpi) } } as? MuPdfDoc.GrayPage ?: continue
+                    val t3 = SystemClock.elapsedRealtime()
+                    scanned++
+                    withContext(work()) {
+                        BitmapPage.read(GrayImage(gray.width, gray.height, gray.pixels), dpi, model)
+                    }.also {
+                        Log.i(LOG_TAG, "page $index: scan ${gray.width}x${gray.height} drawn in ${t3 - t2} ms, read in ${SystemClock.elapsedRealtime() - t3} ms")
+                    }
+                }
+                else -> {
+                    // printed without its fonts: the symbols named by their look (the reference
+                    // shapes are built the first time a page needs them)
+                    val outlines = withContext(Dispatchers.IO) { Outlines.get(context) }
+                    Log.i(LOG_TAG, "page $index: references ready in ${SystemClock.elapsedRealtime() - t2} ms")
+                    withContext(work()) { outlines.name(raw) }
+                }
+            }
+            Log.i(LOG_TAG, "page $index: svg ${t1 - t0} ms (${svg.size} bytes), parsed ${t2 - t1} ms, named ${SystemClock.elapsedRealtime() - t2} ms")
             pages += page
             pdfPages += index
         }
@@ -241,6 +354,7 @@ internal suspend fun convertPdfToMusicXml(
         val glyphs = pages.flatMap { it.glyphs }
         val report = ConversionReport(
             pages = pages.size,
+            scanned = scanned,
             measures = score.measures.size,
             parts = score.parts.size,
             notes = notes,
@@ -256,7 +370,7 @@ internal suspend fun convertPdfToMusicXml(
         Log.e(LOG_TAG, "conversion failed: ${e.message}", e)
         Conversion.Failed(e.message ?: e.javaClass.simpleName)
     } catch (e: OutOfMemoryError) {
-        // a long score on a small device: say so rather than close the app
+        // a scan drawn at 300 dpi is the biggest thing read: say so rather than close the app
         Log.e(LOG_TAG, "conversion out of memory", e)
         Conversion.Failed(e.javaClass.simpleName)
     }
@@ -284,7 +398,7 @@ internal fun ConversionDialog(state: Conversion, onDismiss: () -> Unit) {
                             R.string.pdf_to_musicxml_report,
                             pages, measures, parts, notes, named, glyphs,
                             seconds(traceMs), seconds(readMs), seconds(writeMs), seconds(traceMs + readMs + writeMs),
-                        ) +
+                        ) + (if (scanned > 0) "\n" + stringResource(R.string.pdf_to_musicxml_scanned, scanned) else "") +
                             "\n\n" + stringResource(R.string.pdf_to_musicxml_kept)
                     }
                 },

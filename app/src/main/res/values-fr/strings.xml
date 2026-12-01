@@ -480,6 +480,7 @@
     <string name="pdf_to_musicxml_failed">La conversion a échoué : %1$s</string>
     <string name="pdf_to_musicxml_no_music">aucune note n’a été trouvée : le métronome joue à la place</string>
     <string name="pdf_to_musicxml_kept">Gardée avec le PDF : ▶ la joue.</string>
+    <string name="pdf_to_musicxml_scanned">Pages scannées lues : %1$d</string>
     <string name="pdf_reading_music">Lecture de la musique…</string>
     <string name="pdf_to_musicxml_close">Fermer</string>
 </resources>

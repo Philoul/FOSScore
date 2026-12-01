@@ -478,6 +478,7 @@
     <string name="pdf_to_musicxml_failed">La conversión falló: %1$s</string>
     <string name="pdf_to_musicxml_no_music">no se encontró ninguna nota: suena el metrónomo en su lugar</string>
     <string name="pdf_to_musicxml_kept">Guardada con el PDF: ▶ la reproduce.</string>
+    <string name="pdf_to_musicxml_scanned">Páginas escaneadas leídas: %1$d</string>
     <string name="pdf_reading_music">Leyendo la música…</string>
     <string name="pdf_to_musicxml_close">Cerrar</string>
 </resources>

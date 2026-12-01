@@ -51,6 +51,9 @@ class MxlNotes(document: org.w3c.dom.Document) {
     /** Measure (0 up) → the syllables sung in it, all parts together, sorted. */
     val sung: List<List<String>>
 
+    /** Measure (0 up) → the sustain pedal pressed and let go in it, all parts together: "start 0.0", "stop 2.0" (in quarters). */
+    val pedaled: List<List<String>>
+
     init {
         val shownParts = mutableMapOf<String, Map<Int, List<List<String>>>>()
         val tiedParts = mutableMapOf<String, Map<Int, List<List<String>>>>()
@@ -136,6 +139,28 @@ class MxlNotes(document: org.w3c.dom.Document) {
             }
         }
         sung = syllables.map { it.sorted() }
+        // the pedal of every part, measure by measure: "start 2" (pressed on the third quarter)
+        val pedals = List(measureCount) { mutableListOf<String>() }
+        document.getElementsByTagName("part").elements().forEach { part ->
+            var divisions = 1
+            part.getElementsByTagName("measure").elements().forEachIndexed { index, measure ->
+                var t = 0
+                (0 until measure.childNodes.length).mapNotNull { measure.childNodes.item(it) as? Element }.forEach { el ->
+                    fun duration() = el.child("duration")?.textContent?.trim()?.toInt() ?: 0
+                    when (el.tagName) {
+                        "attributes" -> el.child("divisions")?.let { divisions = it.textContent.trim().toInt() }
+                        "note" -> if (el.child("chord") == null && el.child("grace") == null) t += duration()
+                        "backup" -> t -= duration()
+                        "forward" -> t += duration()
+                        "direction" -> el.getElementsByTagName("pedal").elements().forEach { pedal ->
+                            val at = t + (el.child("offset")?.textContent?.trim()?.toInt() ?: 0)
+                            pedals[index] += "${pedal.getAttribute("type")} ${Math.round(at * 4.0 / divisions) / 4.0}"
+                        }
+                    }
+                }
+            }
+        }
+        pedaled = pedals.map { it.sorted() }
     }
 
 

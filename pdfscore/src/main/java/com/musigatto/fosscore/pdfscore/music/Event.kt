@@ -23,7 +23,7 @@ sealed interface Event {
  * indexes in [pitches] of the notes tied on to the next note of their pitch (held, not struck again).
  * [accidentals] are the ones drawn, by index in [pitches]: their alter (1 a sharp, 0 a natural...).
  * An [arpeggiate] chord is rolled (a wavy line before it); a [fermata] note is held longer. Its
- * [lyric] is the syllable sung on it, if any.
+ * [lyrics] are the syllables sung on it, a line of lyrics each (none when it is not sung).
  */
 data class Chord(
     val pitches: List<Pitch?>,
@@ -39,7 +39,7 @@ data class Chord(
     val accidentals: Map<Int, Int> = emptyMap(),
     val arpeggiate: Boolean = false,
     val fermata: Boolean = false,
-    val lyric: Lyric? = null,
+    val lyrics: List<Lyric> = emptyList(),
     /** The notes (by index) drawn with an x head: a drum's, with no pitch. */
     val crossHeads: Set<Int> = emptySet(),
     /**

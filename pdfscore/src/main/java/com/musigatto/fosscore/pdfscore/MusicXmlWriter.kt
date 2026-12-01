@@ -8,6 +8,7 @@ import com.musigatto.fosscore.pdfscore.music.Duration
 import com.musigatto.fosscore.pdfscore.music.Event
 import com.musigatto.fosscore.pdfscore.music.Fraction
 import com.musigatto.fosscore.pdfscore.music.Key
+import com.musigatto.fosscore.pdfscore.music.Lyric
 import com.musigatto.fosscore.pdfscore.music.NoteType
 import com.musigatto.fosscore.pdfscore.music.Pitch
 import com.musigatto.fosscore.pdfscore.music.Rest
@@ -153,6 +154,42 @@ object MusicXmlWriter {
                 out.append("</note>\n")
                 cursor = length
             }
+            // the syllables sung where no note is drawn: on hidden, silent notes of a voice of their
+            // own, when their place says (between the notes around them), on the sixteenth
+            val carried = carriers(staff, length)
+            if (carried.isNotEmpty()) {
+                val used = staff.events.map { it.event.voice }.toSet()
+                val voice = (1..4).firstOrNull { it !in used }
+                // a pitch no note of the measure has (its silent note may not end a note heard), on
+                // the staff's middle line or near it: the lyrics are drawn under the staff
+                val middle = staff.clef?.diatonicAt(4) ?: Pitch(6, 4).diatonic
+                val taken = staff.events.flatMap { (it.event as? Chord)?.pitches.orEmpty() }.mapNotNull { it?.diatonic }.toSet()
+                val pitch = listOf(0, 1, -1, 2, -2, 3, -3).map { middle + it }.firstOrNull { it !in taken }?.let { Pitch.ofDiatonic(it) }
+                if (voice != null && pitch != null) {
+                    if (cursor > Fraction.ZERO) out.append("      <backup><duration>${units(cursor, divisions)}</duration></backup>\n")
+                    cursor = Fraction.ZERO
+                    val on = if (staffCount > 1) "<staff>${s + 1}</staff>" else ""
+                    for ((at, lyrics) in carried) {
+                        if (at > cursor) out.append("      <forward><duration>${units(at - cursor, divisions)}</duration></forward>\n")
+                        out.append("      <note print-object=\"no\" dynamics=\"0\">").append(pitchElement(pitch, staff.clef))
+                            .append("<duration>${units(CARRIER, divisions)}</duration><voice>${s * 4 + voice}</voice><type>16th</type>$on")
+                        lyrics.forEach { out.append("<lyric number=\"${it.number}\"><syllabic>${it.syllabic.musicXml}</syllabic><text>${escape(it.text)}</text></lyric>") }
+                        out.append("</note>\n")
+                        cursor = at + CARRIER
+                    }
+                }
+            }
+            // the sustain pedal, when the first note it is under (any voice) is struck; after the
+            // last note, at the measure's end
+            for (pedal in staff.pedals) {
+                val at = staff.events.filter { (it.event as? Chord)?.grace != true && it.box.left + DIRECTION_REACH >= pedal.x }
+                    .minOfOrNull { it.event.onset }?.coerceAtMost(length) ?: length
+                if (at < cursor) out.append("      <backup><duration>${units(cursor - at, divisions)}</duration></backup>\n")
+                if (at > cursor) out.append("      <forward><duration>${units(at - cursor, divisions)}</duration></forward>\n")
+                cursor = at
+                val on = if (staffCount > 1) "<staff>${s + 1}</staff>" else ""
+                out.append("      <direction placement=\"below\"><direction-type><pedal type=\"${if (pedal.down) "start" else "stop"}\" line=\"no\" sign=\"yes\"/></direction-type>$on</direction>\n")
+            }
             // a line still running at the score's end stops there
             if (last && running[s].ottava != 0) {
                 out.append(octaveShift("stop", running[s].ottava, s + 1, staffCount))
@@ -256,8 +293,8 @@ object MusicXmlWriter {
                     val notations = ties.joinToString("") { "<tied type=\"$it\"/>" } + (if (k == 0) tuplet + articulations else "") +
                         (if (event.arpeggiate) "<arpeggiate/>" else "") + (if (event.fermata && k == 0) FERMATA else "")
                     if (notations.isNotEmpty()) out.append("<notations>").append(notations).append("</notations>")
-                    // the syllable once, on the chord's first note
-                    event.lyric?.takeIf { k == 0 }?.let { out.append("<lyric number=\"1\"><syllabic>${it.syllabic.musicXml}</syllabic><text>${escape(it.text)}</text></lyric>") }
+                    // the syllables once, on the chord's first note
+                    if (k == 0) event.lyrics.forEach { out.append("<lyric number=\"${it.number}\"><syllabic>${it.syllabic.musicXml}</syllabic><text>${escape(it.text)}</text></lyric>") }
                     out.append("</note>\n")
                 }
             }
@@ -317,6 +354,49 @@ object MusicXmlWriter {
     }
 
     private const val FERMATA = "<fermata type=\"upright\"/>"
+
+    /** The length of a hidden note carrying a syllable sung where no note is drawn. */
+    private val CARRIER = Fraction.of(1, 16)
+
+    /**
+     * When the [staff]'s syllables with no note under them are sung, in a measure [length] long:
+     * where they are written between the notes around them (by x, from the measure's start to its
+     * end), on the sixteenth, one after the other; the syllables of several lines at one time together.
+     */
+    private fun carriers(staff: MeasureStaff, length: Fraction): List<Pair<Fraction, List<Lyric>>> {
+        if (staff.lyrics.isEmpty() || length <= Fraction.ZERO) return emptyList()
+        // the measure's time against its x: its start, its notes (time going right), its end
+        val anchors = mutableListOf(staff.box.left to 0.0)
+        staff.events.filter { (it.event as? Chord)?.grace != true }.sortedBy { it.box.centerX }.forEach { placed ->
+            val t = placed.event.onset.let { it.numerator.toDouble() / it.denominator }
+            when {
+                t > anchors.last().second && placed.box.centerX > anchors.last().first -> anchors += placed.box.centerX to t
+                // the measure's first note is its start (not the clef and key before it)
+                t == 0.0 && anchors.size == 1 && placed.box.centerX > anchors[0].first -> anchors[0] = placed.box.centerX to 0.0
+            }
+        }
+        val end = length.numerator.toDouble() / length.denominator
+        if (staff.box.right > anchors.last().first && end > anchors.last().second) anchors += staff.box.right to end
+        fun timeAt(x: Double): Double {
+            val after = anchors.indexOfFirst { it.first > x }
+            if (after <= 0) return if (after == 0) 0.0 else anchors.last().second
+            val (x0, t0) = anchors[after - 1]
+            val (x1, t1) = anchors[after]
+            return t0 + (x - x0) / (x1 - x0) * (t1 - t0)
+        }
+        val sixteenths = (length.numerator * 16 / length.denominator).toInt()
+        val at = mutableMapOf<Int, MutableList<Lyric>>()
+        staff.lyrics.groupBy { it.lyric.number }.values.forEach { line ->
+            var last = -1
+            for (placed in line.sortedBy { it.x }) {
+                val n = maxOf(Math.round(timeAt(placed.x) * 16).toInt(), last + 1)
+                if (n >= sixteenths) break
+                at.getOrPut(n) { mutableListOf() } += placed.lyric
+                last = n
+            }
+        }
+        return at.toSortedMap().map { (n, lyrics) -> Fraction.of(n.toLong(), 16) to lyrics.sortedBy { it.number } }
+    }
 
     /** How far right of a note (in points) a direction may start and still stand over it. */
     private const val DIRECTION_REACH = 5.0
@@ -434,6 +514,8 @@ object MusicXmlWriter {
             measure.staves.forEach { staff ->
                 staff.time?.let { need(it.measureLength) }
                 staff.events.forEach { need(it.event.duration.length); need(it.event.onset) }
+                // the hidden notes of the lyrics sung with no note drawn, on sixteenths
+                if (staff.lyrics.isNotEmpty()) need(CARRIER)
             }
         }
         return divisions

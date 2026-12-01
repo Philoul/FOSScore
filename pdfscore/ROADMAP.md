@@ -25,10 +25,11 @@ Music symbols are font glyphs, named by their SMuFL code points.
 | Double and final barlines | done |
 | Arpeggios, fermatas | done |
 | Metronome marks (tempo used by playback), tempo/expression words | done |
-| Lyrics | done: 92–94 % of sung measures, syllables and hyphens; lyrics written over an accompaniment staff (not under a voice) still poor |
+| Lyrics | done: 92–97 % of sung measures (Lucie, every font), syllables and hyphens; 2026-12-01: each line of lyrics a verse (verse 1 nearest the staff), a syllable with no note under it kept where it is written (sung on a hidden, silent note of its own voice, timed by its place in the measure), nothing under a keyboard's left hand: Je suis malade 37 -> 100 / 102, a third score 2 -> 26 / 29 |
 | Part names, title, composer and lyricist | done: read on every SMuFL-font score of the corpus |
 | Repeat barlines (played twice) | done: as the references, with and without fonts |
 | Endings (1st/2nd time), segno/coda, D.C./D.S./Fine/To Coda (MusicXML sound jumps) | done on synthetic pages (the private corpus has none with fonts); without fonts: segno/coda read, ending numbers wait for OCR; one false segno on one score |
+| Sustain pedal ("Ped." and star, pedal lines), played | done 2026-12-01: Lucie 9 / 11 pedal measures right in every font; also without fonts (Pas de boogie woogie) |
 | Slurs, dynamics, tuplet brackets | later |
 
 ## Track 2: vector PDFs without fonts ("printed to PDF")
@@ -39,7 +40,7 @@ symbols (Bravura and Leipzig, shipped with the app) at the staff's scale.
 | Feature | State |
 |---|---|
 | Music symbols by their look | done: pitches 96–100 %, durations 90–99 %; a head far from the staff counts only on ledger lines (chord symbols drawn as outlines are no notes) |
-| Text drawn as outlines (lyrics, titles, tempo numbers) | planned: OCR with Tesseract (Tesseract4Android, Apache-2.0), not a home-made OCR |
+| Text drawn as outlines (lyrics, titles, tempo numbers) | OCR with Tesseract (Tesseract4Android, Apache-2.0): tempo numbers, endings, words over the music; lyrics 2026-12-01: the lines of lyrics under each staff and over the top one, each syllable (one fill) set apart in one picture a line and read at once, each word read given back to its syllable's place. Measured on the PC with Tesseract 5 and the app's fast data: Un homme heureux 0 -> 31 / 48 sung measures, J'te l'dis 0 -> 19 / 39, Lettre à France 0 -> 13 / 24, nearly every syllable read and placed; what is left is mostly the OCR (apostrophes lost, "ç" read "c") |
 | Speed on the Tab 3 (3 pages) | 23.9 s → 9.1 s: MuPDF SVG read by a tag scanner (5 s → 0.8 s a page), reference shapes kept in the cache (6.4 s → 0.1 s) |
 
 ## Track 3: scanned scores (bitmap, 300 dpi and more)
@@ -97,6 +98,34 @@ Maintainer, 2026-11-20, what the PR to musigatto waits for (reading quality is n
    Tab 3.
 2. A clean PDF user interface: the playback band first (sounds and playback settings usable at
    once), then the layout menu, shown but greyed until the PDF is fully read.
+
+Maintainer, 2026-12-01 (Halleluya still has many reading errors, fewer than at first; comparing
+the PDF with the MusicXML is hard today):
+
+Now, in this order:
+1. Piano sustain pedal: read its start and end (the "Ped." mark and its release star, or the
+   pedal line and its notches) and play it (MIDI controller 64 on the part's channel).
+2. Lyrics on every kind of PDF: today they reach the MusicXML only when the PDF draws them with a
+   font. Without fonts and on scans they are outlines or ink, to read with the OCR; what matters
+   is their place against the notes, on the measure's horizontal scale (each syllable under its
+   note).
+3. Then the branch's history folded into a few commits in an order a reviewer can follow: a PR
+   cannot hold hundreds of commits, most of them fixes of the implementation itself.
+
+Next stage:
+- A "Compare / Correct" view of the PDF and the MusicXML read from it. Today the comparison means
+  switching views, the score starting again from its first page, turning pages by hand. The view
+  puts each system of the PDF (one or more staves: two singers and a piano's two staves give four
+  lines, with their lyrics) above the same system laid out from the MusicXML, measures aligned
+  one above the other.
+- In a second step that view corrects the reading: notes added or removed, ties, sharps and flats,
+  tempo changes missing or wrong. The annotation tools (only graphic today) can be reused to edit
+  the MusicXML.
+
+Later, more to read and to play:
+- Accents (the horizontal V over or under a note): played louder than the notes around it.
+- Crescendo and decrescendo (hairpins and their words) and the dynamics they lead between.
+- Tempo words such as "Rall." or "rit." (the music slows down) and "a tempo".
 
 Steps: (1) companion file and playback from it, (2) red bar on the PDF, (3) streaming decode while
 playing, (4) the MusicXML view on demand (transposition, zoom), (5) instruments, (6) annotations.
@@ -166,7 +195,7 @@ the benchmark before it is installed.
 | 39 | Pas de boogie woogie, Lettre à France, Né en 17 à Leidenstadt (ties) | whole notes played again (choirs 3-4, 7-8), long arcs over the staff (Lettre 9-12), tied chords played again (Leidenstadt 15-19) | ties found by their start only, closed on the next note of their pitch written; shared heads tied in both voices; ties after a dot or from a chord with a second missed | fixed 2026-11-21/22 (readers 29-30): a tie ends on the note it was read to; several ties of one pitch may be open; the start measured from the dot or the chord's right; Leidenstadt 214 -> 234 ties, Lettre's as MuseScore's but one (18) |
 | 40 | Pas de boogie woogie (8va) | the right hand an octave low under 8va | "8va" drawn as outlines (its 8 named a tuplet's number, its dashes small rectangles), and the "(8)" of a new line given to the staff above | fixed 2026-11-22: a digit 8 with dashes after it is an octave line, of the staff closest to it |
 | 41 | Pas de boogie woogie (fermatas) | no fermata read | fermatas not among the symbols named in a PDF printed without fonts | fixed 2026-11-22: named when they look like one well (>= 0.8): 15 read |
-| 42 | Pas de boogie woogie (pedal) | pedal marks not read | not read at all | to do |
+| 42 | Pas de boogie woogie (pedal) | pedal marks not read | not read at all | done 2026-12-01 (`Pedals`): "Ped." and its star (font glyphs, or outlines named by their look at 0.8 and more under a staff), pedal lines under a grand staff's lower staff (thin, hooked: the end hook lets go, a notch lets go and presses again), the pedal kept down over line ends ("(Ped.)" opening a system only says so); written as MusicXML pedal directions on the staff, when the first note under the mark is struck, and played by Verovio's MIDI (controller 64). Boogie measures 1-17 as printed; Lucie 9 / 11 measures in every font (10 / 10 on lucie3); no false pedal in the corpus; scans not yet (the scan model has no pedal class) |
 | 43 | Pas de boogie woogie (repeats) | expected 1-54, 19-32, 55-72, 19-52, 73-90 | read: the segno of 19 (0.785, under the 0.8 a jump sign needed), "3° fois al Coda" and its sign (a To Coda, not the coda), the segno ending 72 (a D.S.), the "2." (named a tuplet 2); page 6 two systems side by side (72 | coda) were six one-staff systems. Order expected 1-54, 19-52, 55-72, 19-52, 73-90 (the report said 19-32: to confirm) | done (19-52 confirmed by the maintainer, 2026-11-25) |
 | 44 | every score (playback) | the red bar stops while the next page or half page is being prepared; manual page turns and taps on the bottom bar sometimes ignored while playing | the viewer composed again at every note and beat (20-35 ms each on the Tab 3): now only the bar and the flash; pages drawn below the main thread. Missed vsyncs 123 -> 17 in 60 s. Left: the GPU redraws the whole page each frame (10-15 ms) | done, to check |
 | 45 | Je suis malade (RH, measure 40) | the natural of the D stood between the grace note and its note: 2.7 spaces, over the 2.5 a grace note may lead by; the accidental no longer counts (reader 35) | done, to hear |
@@ -184,9 +213,12 @@ the benchmark before it is installed.
 | 57 | La groupie du pianiste (repeats) | the PDF has |: at 11 and 50, one :| at 54: by the usual rule the :| goes back to 50 and the |: of 11 is left alone. Question parked: what should be played? | done: a backward repeat goes back to each forward repeat before it in turn, to hear |
 | 58 | Hallelujah (scan) | many wrong notes; the treble clef's loop read as a note; arpeggio waves missed; eighth rests of the first line's LH missed | the eighth rests are cut by the staff lines into pieces the classifier does not know (named a double flat with no confidence, an accent) | in progress 2026-11-28: staves with unevenly spaced lines found (113 -> 124 measures, 65 with a voice not filling them). Reader 40 (2026-11-30): a thin stroke slanting across a staff line kept its ink there (the eighth rests were cut in two): 59 -> 48 not filling; a note three ledger lines over a staff close under another one kept its inner ledger lines erased. Left: overlong measures 105, 106, 109, a dot read on the last G5 of 89 |
 | 59 | Aux champs Elysées, Quelques mots d'amour, Mad World | playback (PDF and MusicXML) and even the metronome alone do not start, an error at the bottom | gone with reader 31 (re-tested 2026-11-25) | done |
-| 60 | Quelques mots d'amour (lyrics) | lyrics very partial in MusicXML; shown between the piano staves, the PDF has them over the music (not tied to a melody) | | to do |
+| 60 | Quelques mots d'amour (lyrics) | lyrics very partial in MusicXML; shown between the piano staves, the PDF has them over the music (not tied to a melody) | lyrics written over a piano part that does not play the melody: most syllables have no note under them, and were lost | 2026-12-01: a syllable with no note under it is sung on a hidden, silent note (`print-object="no"`, `dynamics="0"`: Verovio draws its syllable and plays it at velocity 0) of a voice of its own, when its place in the measure says (between the notes around it, on the sixteenth); to see on the Tab 3 |
+| 65 | every PDF printed without fonts (lyrics) | lyrics not in the MusicXML | their letters are outlines: never read | 2026-12-01: read by the OCR (see track 2), placed as with fonts; scans not yet (the scan's text is not read) |
 | 61 | Né en 17 à Leidenstadt (voice 27, 29, 35, 37...) | the sixteenth after a dotted eighth rest played short, the notes after it early | its flag named a 32nd's (the looks are close, and no height tells them apart in every font: MuseJazz's 32nd flags are as tall as its 16th's); a voice short of its measure by the value of its one flagged note has that note a flag less (reader 36) | done, to hear |
 | 62 | Né en 17 à Leidenstadt (voice 49-50) | the E tied over the line break played again | the tie stops before the double barline and the natural announcing the next line, far from the staff's end: a tie with no head after it goes on over the line break (reader 36) | done, to hear |
+| 63 | Halleluya (scan, Tab 3, reader 41) | the music stops by itself in the middle of a playback, not on every playback | the PDF's music, read by an older reader, is read again when the PDF opens; when that reading ended while playing, the new MusicXML took the old one's place and a new score stops the player | fixed 2026-12-01 (proto, app): the new reading opens once the music is stopped (paused counts as playing) |
+| 64 | Halleluya (scan, Bluetooth speaker) | the sound late against the bar (right on the tablet's speakers) | the bar followed the frames handed to the output, not the frames heard: a Bluetooth output holds a few hundred ms more | fixed 2026-11-30 (feature/output-latency): the output's latency taken off the bar, and a manual offset in Preferences › MIDI; to hear |
 | 31 | Pas de boogie woogie (MusicXML view) | the arpeggios of the start, across several voices, read wrong | the right hand of an arpeggio going on from the left hand started with it (13/16 of a measure); small choir notes read as grace notes; an eighth rest in a whole note's voice; two whole notes side by side played one after the other | fixed 2026-11-21 (reader 28): time runs left to right on a piano's two staves; every voice fills its measure (an event moves to the voice it makes fit); small notes leading to no normal note are a voice; whole notes side by side are struck together; rests beside both stems tell the voices. Overflowing measures 9 -> 4 (14, 17, 47, 87 left) |
 
 Speed requirement (maintainer, 2026-11-18): reading must go faster than the music at the

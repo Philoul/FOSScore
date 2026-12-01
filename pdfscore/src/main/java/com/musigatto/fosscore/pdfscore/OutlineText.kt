@@ -13,11 +13,15 @@ import kotlin.math.min
  * was read back as the page's text, from which the directions are read as from a PDF with fonts.
  */
 object OutlineText {
-    /** What a spot holds, so its reader knows what to expect. */
-    enum class Kind { METRONOME, ENDING, WORDS }
+    /** What a spot holds, so its reader knows what to expect: a line of [LYRICS] is read word by word, with their places. */
+    enum class Kind { METRONOME, ENDING, WORDS, LYRICS }
 
-    /** A piece of text to read: where it is, and what it is. */
-    data class Spot(val box: Box, val kind: Kind)
+    /**
+     * A piece of text to read: where it is, and what it is. A line of lyrics has its [parts], left to
+     * right: its syllables (a PDF printed without fonts draws each text it was given as one fill),
+     * read apart ([spread]) so that no two are read as one word.
+     */
+    data class Spot(val box: Box, val kind: Kind, val parts: List<Box> = emptyList())
 
     /** Where the text to read is on [page] (its outlines named), left to right within each kind. */
     fun spots(page: PageDrawing): List<Spot> {
@@ -66,7 +70,94 @@ object OutlineText {
             withNamedLetters(lines(letters, space), named, space).groupBy { run -> Math.round(run.bottom / (0.5 * space)) }.values
                 .flatMap { row -> if (row.size < LYRICS_ROW) row else row.filter { it.width >= WIDE_WORDS * space } }
         }.map { Spot(it, Kind.WORDS) }
-        return metronome + endings + words
+        // the lines of lyrics under each staff: letters (and hyphens) on one line, whatever the
+        // gaps between the syllables, down to the staff under it
+        // the lines of lyrics: under each staff, and over the top one (a song's words written over
+        // its piano part); a word over the music may be read twice, as words and as a lyric
+        val lyrics = systems.flatMap { system ->
+            system.staves.flatMapIndexed { s, staff ->
+                val space = staff.space
+                val floor = minOf(staff.bottom + LYRICS_REACH * space, (system.staves.getOrNull(s + 1)?.top ?: Double.MAX_VALUE) - space)
+                fun letter(i: Int, box: Box) = box.left >= staff.left - space && (box.width <= LETTER * space || outlines[i] >= 2) &&
+                    box.height <= TALLEST * space && taken.none { overlaps(it, box) }
+                val under = boxes.filterIndexed { i, box -> letter(i, box) && box.top >= staff.bottom + LYRICS_FROM * space && box.bottom <= floor }
+                val over = if (s > 0) emptyList() else boxes.filterIndexed { i, box -> letter(i, box) && box.bottom <= staff.top && box.top >= staff.top - REACH * space }
+                // the letters named as music symbols (an "o" as a whole note) are part of their syllable
+                val named = page.glyphs.map { it.box }.filter { it.left >= staff.left - space && it.height <= TALLEST * space }
+                lyricLines(under, named, space) + lyricLines(over, named, space)
+            }
+        }
+        // a line between two systems is found under the one and over the other: read once
+        // (its syllables the same: two verses close together may overlap, and are two lines)
+        val distinct = lyrics.fold(mutableListOf<Spot>()) { kept, spot -> kept.apply { if (none { it.parts.any { part -> part in spot.parts } }) add(spot) } }
+        return metronome + endings + words + distinct
+    }
+
+    /**
+     * Where each part of a line of lyrics is drawn in a picture of its parts set apart (by the
+     * line's height, so a reader takes each for a word of its own): its left there, in points from
+     * the picture's left; and the picture's width.
+     */
+    fun spread(spot: Spot): Pair<List<Double>, Double> {
+        val gap = spot.box.height
+        val lefts = spot.parts.runningFold(0.0) { left, part -> left + part.width + gap }
+        return lefts.dropLast(1) to (lefts.lastOrNull()?.minus(gap) ?: 0.0).coerceAtLeast(0.0)
+    }
+
+    /**
+     * The words read in the [spread] picture of [spot] (each its left and right there, in points,
+     * and its text) given back to the parts they fall in: each part read, its box and its text (the
+     * words in it, joined: a reader may cut "S'aiment" in two).
+     */
+    fun spreadWords(spot: Spot, words: List<Triple<Double, Double, String>>): List<Pair<Box, String>> {
+        val (lefts, _) = spread(spot)
+        return spot.parts.indices.mapNotNull { i ->
+            val from = lefts[i]
+            val to = from + spot.parts[i].width
+            val gap = spot.box.height / 2
+            words.filter { (l, r, _) -> (l + r) / 2 in from - gap..to + gap }.sortedBy { it.first }
+                .joinToString("") { it.third.trim() }.takeIf { it.isNotEmpty() }?.let { spot.parts[i] to it }
+        }
+    }
+
+    /**
+     * [page] with the words read in each line of lyrics ([read]: a line's box, its words' boxes and
+     * texts), each a text of its own on its line's bottom, with its width: a lyric is placed by its middle.
+     */
+    fun withLyrics(page: PageDrawing, read: Map<Box, List<Pair<Box, String>>>): PageDrawing = PageDrawing(
+        page.width, page.height, page.glyphs, page.lines, page.shapes,
+        page.texts + read.flatMap { (line, words) ->
+            words.filter { it.second.isNotBlank() }.map { (box, text) -> DrawnText(text.trim(), LYRICS_FONT, box.left, line.bottom, line.height, box.width) }
+        },
+    )
+
+    /** The font of a word of the lyrics read from the pixels. */
+    const val LYRICS_FONT = "ocr-lyrics"
+
+    // [letters] in lines of lyrics: at one height, the syllables of a line however far apart; each
+    // line with its syllables, the [named] symbols among its letters joined to theirs
+    private fun lyricLines(letters: List<Box>, named: List<Box>, space: Double): List<Spot> {
+        val runs = mutableListOf<MutableList<Box>>()
+        for (box in letters.sortedBy { it.left }) {
+            // at the height of the run's letters (not of the box they make: two verses close
+            // together would grow into one), not too far after its last
+            val run = runs.firstOrNull { run ->
+                val middle = run.sumOf { it.centerY } / run.size
+                abs(box.centerY - middle) <= 0.5 * max(box.height, run.maxOf { it.height }) && box.left - run.maxOf { it.right } <= LYRICS_GAP * space
+            }
+            if (run != null) run += box else runs += mutableListOf(box)
+        }
+        return runs.mapNotNull { run ->
+            val line = run.reduce(::union)
+            // a lone dash, a tie under a note: no line of lyrics
+            if (line.height < FLAT * space || line.width < space) return@mapNotNull null
+            val inside = named.filter { it.left >= line.left && it.right <= line.right && it.top >= line.top - 0.2 * space && it.bottom <= line.bottom + 0.2 * space }
+            // syllables touching (a letter named apart from its word) are one
+            val parts = (run + inside).sortedBy { it.left }.fold(mutableListOf<Box>()) { parts, box ->
+                parts.apply { if (isNotEmpty() && box.left - last().right <= TOUCH * space) this[lastIndex] = union(last(), box) else add(box) }
+            }
+            Spot(line, Kind.LYRICS, parts)
+        }
     }
 
     /** [page] with the [read] text of each of its [spots] as text, written on the spot's bottom line. */
@@ -154,6 +245,15 @@ object OutlineText {
     private const val TALLEST = 4.0
     private const val LETTER = 3.0
     private const val REACH = 6.0
+
+    // where lyrics are under a staff (spaces under its bottom line, as Lyrics reads them), and the
+    // widest gap between two syllables of one line (a long melisma)
+    private const val LYRICS_FROM = 0.5
+    private const val LYRICS_REACH = 5.5
+    private const val LYRICS_GAP = 12.0
+
+    // two outlines of a line of lyrics this close (spaces) are one syllable
+    private const val TOUCH = 0.05
 
     // this many runs of text on one line over a system are a line of lyrics
     private const val LYRICS_ROW = 4

@@ -80,11 +80,16 @@ data class DrawnShape(
 
 data class Point(val x: Double, val y: Double)
 
-/** A run of text (a title, a lyric syllable, an instrument's name, "D.S. al Coda"). */
+/**
+ * A run of text (a title, a lyric syllable, an instrument's name, "D.S. al Coda"). Its [width] is
+ * known for a word read from the pixels (its box); a font's text has none, its words' places are
+ * estimated from its characters.
+ */
 data class DrawnText(
     val text: String,
     val font: String,
     val x: Double,
     val y: Double,
     val size: Double,
+    val width: Double? = null,
 )

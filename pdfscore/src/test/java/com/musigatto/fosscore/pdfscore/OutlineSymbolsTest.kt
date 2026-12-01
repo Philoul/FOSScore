@@ -61,6 +61,19 @@ class OutlineSymbolsTest {
         assertEquals(emptyList<String?>(), OutlineSymbols(fermata).name(page(listOf(flat))).glyphs.map { it.name })
     }
 
+    /**
+     * A pedal's "Ped." drawn as outlines is named under its staff (Pas de boogie woogie, printed
+     * without its fonts: none of its pedals was read); the same shape over the staff is not.
+     */
+    @Test
+    fun aPedSignUnderTheStaffIsNamed() {
+        val ped = SymbolClassifier(listOf(FontSymbol("A", "keyboardPedalPed", listOf(ellipse(0.0, 0.0, 1.6, 1.0)))))
+        val under = listOf(ellipse(100.0, top + 7 * space, 1.6 * space, 1.0 * space))
+        val over = listOf(ellipse(200.0, top - 3 * space, 1.6 * space, 1.0 * space))
+        val named = OutlineSymbols(ped).name(page(under, over))
+        assertEquals(listOf(100.0), named.glyphs.filter { it.name == "keyboardPedalPed" }.map { it.box.centerX })
+    }
+
     /** The outlines of one fill are one symbol: a half note's head is its outline and its hole. */
     @Test
     fun theSubpathsOfOneFillAreOneSymbol() {

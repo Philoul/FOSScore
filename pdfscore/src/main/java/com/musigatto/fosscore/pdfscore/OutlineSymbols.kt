@@ -38,6 +38,9 @@ class OutlineSymbols(private val classifier: SymbolClassifier) {
                     ?.takeIf { !(it.name == "segno" || it.name.startsWith("coda")) || it.score >= JUMP_SIGN || (it.score >= DRAWN_SIGN && fill.size >= SIGN_OUTLINES) }
                     // and a fermata: a tie's arc looks a little like one (0.6, a fermata 0.96 and over)
                     ?.takeIf { !it.name.startsWith("fermata") || it.score >= JUMP_SIGN }
+                    // and a pedal's sign, under its staff: a false one holds every note after it
+                    // (Pas de boogie woogie's "Ped." 0.86-0.87, the next guess 0.74)
+                    ?.takeIf { !it.name.startsWith("keyboardPedal") || it.score >= JUMP_SIGN && box.top > staff.bottom }
                     // so must a clef: a false one changes the pitch of every note after it
                     ?.takeIf { !it.name.contains("Clef") || it.score >= CLEF_SIGN }
                     // a tuplet's number out of the staff only (inside, a digit is a time signature's)
@@ -143,7 +146,7 @@ class OutlineSymbols(private val classifier: SymbolClassifier) {
          * note and dot ("♩. = 60") over it only; a tuplet's number out of it only (it joins the
          * notes of a beam or a bracket, which a measure number or a fingering does not).
          */
-        private val NAMED = listOf("notehead", "accidental", "rest", "flag", "augmentationDot", "timeSig", "segno", "coda", "metNote", "metAugmentationDot", "tuplet", "fermata")
+        private val NAMED = listOf("notehead", "accidental", "rest", "flag", "augmentationDot", "timeSig", "segno", "coda", "metNote", "metAugmentationDot", "tuplet", "fermata", "keyboardPedal")
 
         fun named(name: String): Boolean = NAMED.any { name.startsWith(it) } || name.contains("Clef")
 

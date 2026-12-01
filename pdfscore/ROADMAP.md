@@ -98,6 +98,34 @@ Maintainer, 2026-11-20, what the PR to musigatto waits for (reading quality is n
 2. A clean PDF user interface: the playback band first (sounds and playback settings usable at
    once), then the layout menu, shown but greyed until the PDF is fully read.
 
+Maintainer, 2026-12-01 (Halleluya still has many reading errors, fewer than at first; comparing
+the PDF with the MusicXML is hard today):
+
+Now, in this order:
+1. Piano sustain pedal: read its start and end (the "Ped." mark and its release star, or the
+   pedal line and its notches) and play it (MIDI controller 64 on the part's channel).
+2. Lyrics on every kind of PDF: today they reach the MusicXML only when the PDF draws them with a
+   font. Without fonts and on scans they are outlines or ink, to read with the OCR; what matters
+   is their place against the notes, on the measure's horizontal scale (each syllable under its
+   note).
+3. Then the branch's history folded into a few commits in an order a reviewer can follow: a PR
+   cannot hold hundreds of commits, most of them fixes of the implementation itself.
+
+Next stage:
+- A "Compare / Correct" view of the PDF and the MusicXML read from it. Today the comparison means
+  switching views, the score starting again from its first page, turning pages by hand. The view
+  puts each system of the PDF (one or more staves: two singers and a piano's two staves give four
+  lines, with their lyrics) above the same system laid out from the MusicXML, measures aligned
+  one above the other.
+- In a second step that view corrects the reading: notes added or removed, ties, sharps and flats,
+  tempo changes missing or wrong. The annotation tools (only graphic today) can be reused to edit
+  the MusicXML.
+
+Later, more to read and to play:
+- Accents (the horizontal V over or under a note): played louder than the notes around it.
+- Crescendo and decrescendo (hairpins and their words) and the dynamics they lead between.
+- Tempo words such as "Rall." or "rit." (the music slows down) and "a tempo".
+
 Steps: (1) companion file and playback from it, (2) red bar on the PDF, (3) streaming decode while
 playing, (4) the MusicXML view on demand (transposition, zoom), (5) instruments, (6) annotations.
 
@@ -187,6 +215,8 @@ the benchmark before it is installed.
 | 60 | Quelques mots d'amour (lyrics) | lyrics very partial in MusicXML; shown between the piano staves, the PDF has them over the music (not tied to a melody) | | to do |
 | 61 | Né en 17 à Leidenstadt (voice 27, 29, 35, 37...) | the sixteenth after a dotted eighth rest played short, the notes after it early | its flag named a 32nd's (the looks are close, and no height tells them apart in every font: MuseJazz's 32nd flags are as tall as its 16th's); a voice short of its measure by the value of its one flagged note has that note a flag less (reader 36) | done, to hear |
 | 62 | Né en 17 à Leidenstadt (voice 49-50) | the E tied over the line break played again | the tie stops before the double barline and the natural announcing the next line, far from the staff's end: a tie with no head after it goes on over the line break (reader 36) | done, to hear |
+| 63 | Halleluya (scan, Tab 3, reader 41) | the music stops by itself in the middle of a playback, not on every playback | the PDF's music, read by an older reader, is read again when the PDF opens; when that reading ended while playing, the new MusicXML took the old one's place and a new score stops the player | fixed 2026-12-01 (proto, app): the new reading opens once the music is stopped (paused counts as playing) |
+| 64 | Halleluya (scan, Bluetooth speaker) | the sound late against the bar (right on the tablet's speakers) | the bar followed the frames handed to the output, not the frames heard: a Bluetooth output holds a few hundred ms more | fixed 2026-11-30 (feature/output-latency): the output's latency taken off the bar, and a manual offset in Preferences › MIDI; to hear |
 | 31 | Pas de boogie woogie (MusicXML view) | the arpeggios of the start, across several voices, read wrong | the right hand of an arpeggio going on from the left hand started with it (13/16 of a measure); small choir notes read as grace notes; an eighth rest in a whole note's voice; two whole notes side by side played one after the other | fixed 2026-11-21 (reader 28): time runs left to right on a piano's two staves; every voice fills its measure (an event moves to the voice it makes fit); small notes leading to no normal note are a voice; whole notes side by side are struck together; rests beside both stems tell the voices. Overflowing measures 9 -> 4 (14, 17, 47, 87 left) |
 
 Speed requirement (maintainer, 2026-11-18): reading must go faster than the music at the

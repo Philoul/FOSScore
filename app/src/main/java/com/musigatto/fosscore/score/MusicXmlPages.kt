@@ -66,7 +66,7 @@ class MusicXmlPages private constructor(
     private val cacheDir: File,
     // the pages made ahead by [prepare], which no viewer shows
     private val ahead: Boolean = false,
-) : PageSource {
+) : PageSource, MusicPlaces {
 
     @Volatile
     override var pageCount: Int = 0
@@ -205,16 +205,22 @@ class MusicXmlPages private constructor(
     fun blankBands(index: Int): List<Band> = blanks[index].orEmpty()
 
     /** Where the notes and the measures of page [index] are, once the page has been drawn. Positions in SVG units. */
-    fun geometry(index: Int): PageGeometry? = geometries[index]
+    override fun geometry(index: Int): PageGeometry? = geometries[index]
 
     /** Page (0-based) of the note [id] in the current layout, or -1. */
-    suspend fun pageOf(id: String): Int = engine.pageOf(id) - 1
+    override suspend fun pageOf(id: String): Int = engine.pageOf(id) - 1
 
     /** The MIDI and the timing maps for the current layout and [sound], null without a layout. */
     suspend fun playback(sound: SoundSpec): Playback? = engine.playback(sound)
 
     /** Makes the music ahead of the first ▶ (seconds on a slow tablet), so playing starts at once. */
     suspend fun preparePlayback() = engine.preparePlayback()
+
+    /**
+     * Plays as [spec] (transposition, parts) without being laid out: for a score played, never
+     * shown (a PDF's companion); its music does not depend on the layout.
+     */
+    fun playWithoutLayout(spec: LayoutSpec) = engine.playWithoutLayout(spec)
 
     override fun close() {
         scope.cancel()
@@ -262,16 +268,18 @@ class MusicXmlPages private constructor(
         /**
          * Reads the score in [file]. Nothing is laid out yet: call [layout] once the viewport is
          * known. When the score was opened before, this returns at once: the file is read behind.
+         * [soundFirst] for a score that is played, never shown (a PDF's companion): its music is
+         * made at once instead of after its first page is drawn.
          */
-        suspend fun open(context: Context, file: File): MusicXmlPages {
+        suspend fun open(context: Context, file: File, soundFirst: Boolean = false): MusicXmlPages {
             val engine = ScoreEngine(context, RASTER)
             val dir = cacheOf(context, file)
             val summaryFile = File(dir, SUMMARY)
             val summary = try {
                 val bytes = file.readBytes()
                 summaryFile.takeIf { it.isFile }?.let { ScoreSummary.fromJson(it.readText()) }
-                    ?.also { engine.openLater(bytes, dir) }
-                    ?: engine.open(bytes, dir).also { keepSummary(dir, it) }
+                    ?.also { engine.openLater(bytes, dir, soundFirst) }
+                    ?: engine.open(bytes, dir, soundFirst).also { keepSummary(dir, it) }
             } catch (e: Exception) {
                 engine.close()
                 throw e
@@ -318,6 +326,20 @@ class MusicXmlPages private constructor(
                     pages.settle()
                 }
                 pause()
+                engine.preparePlayback()
+            }
+        }
+
+        /**
+         * Makes and keeps what playing the score in [file], never shown, needs at its first
+         * opening (a PDF's companion, just read): its summary and its music, played as [spec]. In the background, on the engine's low-priority threads.
+         */
+        suspend fun preparePlay(context: Context, file: File, spec: LayoutSpec) {
+            val dir = cacheOf(context, file)
+            ScoreEngine(context, RASTER, background = true).use { engine ->
+                val summary = engine.open(file.readBytes(), dir, soundFirst = true)
+                keepSummary(dir, summary)
+                engine.playWithoutLayout(spec)
                 engine.preparePlayback()
             }
         }

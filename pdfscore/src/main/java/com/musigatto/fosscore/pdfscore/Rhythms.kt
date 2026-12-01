@@ -15,8 +15,8 @@ import kotlin.math.abs
 /** An event of the neutral model and where the page draws it (its heads, or its rest): what a player lights. */
 data class PlacedEvent(val event: Event, val box: Box)
 
-/** The events of one measure of a staff ([index] as [StaffNote.measure]), with where they are drawn. */
-data class MeasureReading(val index: Int, val events: List<PlacedEvent>) {
+/** The events of one measure of a staff ([index] as [StaffNote.measure]), with where they are drawn; its [lyrics] sung where no note is drawn. */
+data class MeasureReading(val index: Int, val events: List<PlacedEvent>, val lyrics: List<PlacedLyric> = emptyList()) {
     /** The measure without the page: what the rest of the app works with. */
     val measure: StaffMeasure get() = StaffMeasure(index, events.map { it.event })
 }

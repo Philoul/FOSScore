@@ -211,6 +211,36 @@ class MusicXmlWriterTest {
         assertEquals(listOf(listOf("start 1.0", "stop 3.0")), back.pedaled)
     }
 
+    /**
+     * A syllable sung where no note is drawn goes on a hidden, silent note (Verovio plays it at
+     * velocity 0, draws its syllable under the staff) of a voice of its own, when its place says:
+     * halfway between a note on the first beat and one on the third, the second beat. Its pitch is
+     * the middle line's, or the nearest no note of the measure has (its silent note ends no note heard).
+     */
+    @Test
+    fun aSyllableWithNoNoteIsSungOnAHiddenSilentNote() {
+        val events = listOf(
+            placed(chord(Pitch(6, 4), type = NoteType.HALF, onset = Fraction.ZERO), 70.0),
+            placed(chord(Pitch(2, 4), type = NoteType.HALF, onset = Fraction.of(1, 2)), 200.0),
+        )
+        val lyrics = listOf(PlacedLyric(138.0, Lyric("loin", Lyric.Syllabic.SINGLE)), PlacedLyric(139.0, Lyric("far", Lyric.Syllabic.SINGLE, 2)))
+        val score = ScoreReading(listOf(Part(1)), listOf(ScoreMeasure(1, 0, true, true, listOf(staff(1, events, time = TimeSignature(4, 4)).copy(lyrics = lyrics)))))
+        val xml = MusicXmlWriter.write(score)
+        val doc = parse(xml)
+        val hidden = doc.all("note").single { it.getAttribute("print-object") == "no" }
+        assertEquals("0", hidden.getAttribute("dynamics"))
+        assertEquals("16th", hidden.text("type"))
+        assertEquals(listOf("loin", "far"), hidden.all("text").map { it.textContent })
+        assertEquals(listOf("1", "2"), hidden.all("lyric").map { it.getAttribute("number") })
+        // B4 is played: the next line up, C5
+        assertEquals(listOf("C", "5"), listOf(hidden.text("step"), hidden.text("octave")))
+        assertEquals("2", hidden.text("voice"))
+        // on the second beat: after a backup to the measure's start, a forward of one quarter
+        val divisions = doc.all("divisions").single().textContent.toInt()
+        val before = Regex("""<backup><duration>\d+</duration></backup>\s*<forward><duration>(\d+)</duration></forward>\s*<note print-object="no"""").find(xml)
+        assertEquals(divisions, before?.groupValues?.get(1)?.toInt())
+    }
+
     /** The title read on the page wins over the one given; composer, lyricist and part names are written. */
     @Test
     fun theHeaderAndPartNamesAreWritten() {
@@ -229,8 +259,8 @@ class MusicXmlWriterTest {
     /** A note's syllable is its lyric, with how it goes on the word; once per chord. */
     @Test
     fun lyricsAreWrittenOnTheirNotes() {
-        val lu = Chord(listOf(Pitch(0, 5), Pitch(2, 5)), Duration(NoteType.HALF), Stem.UP, Fraction.ZERO, 1, lyric = Lyric("Lu", Lyric.Syllabic.BEGIN))
-        val cie = Chord(listOf(Pitch(0, 5)), Duration(NoteType.HALF), Stem.UP, Fraction.of(1, 2), 1, lyric = Lyric("cie & co", Lyric.Syllabic.END))
+        val lu = Chord(listOf(Pitch(0, 5), Pitch(2, 5)), Duration(NoteType.HALF), Stem.UP, Fraction.ZERO, 1, lyrics = listOf(Lyric("Lu", Lyric.Syllabic.BEGIN)))
+        val cie = Chord(listOf(Pitch(0, 5)), Duration(NoteType.HALF), Stem.UP, Fraction.of(1, 2), 1, lyrics = listOf(Lyric("cie & co", Lyric.Syllabic.END)))
         val score = ScoreReading(listOf(Part(1)), listOf(ScoreMeasure(1, 0, true, true, listOf(staff(1, listOf(placed(lu, 70.0), placed(cie, 150.0)), time = TimeSignature(4, 4))))))
         val lyrics = parse(MusicXmlWriter.write(score)).all("lyric")
         assertEquals(listOf("begin Lu", "end cie & co"), lyrics.map { "${it.text("syllabic")} ${it.text("text")}" })

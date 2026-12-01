@@ -136,6 +136,8 @@ data class MeasureStaff(
     val endingStop: Pair<String, Boolean>? = null,
     /** The sustain pedal pressed or let go under it, left to right. */
     val pedals: List<Pedal> = emptyList(),
+    /** Its syllables sung where no note is drawn (lyrics over a piano part), left to right. */
+    val lyrics: List<PlacedLyric> = emptyList(),
 )
 
 /**
@@ -166,7 +168,7 @@ object ScoreReader {
             val systems = Staves.find(page)
             val directions = Directions.read(page, systems).zip(Directions.endings(page, systems))
             // the lyrics go to their notes, system by system
-            Triple(systems, StaffNotes.read(page, systems).map { system -> Lyrics.attach(page, system.map { it to Rhythms.read(page, it) }) }, directions)
+            Triple(systems, StaffNotes.read(page, systems).zip(systems) { system, found -> Lyrics.attach(page, system.map { it to Rhythms.read(page, it) }, singers(systems), found.braces) }, directions)
         }
         val pedalMarks = pages.zip(read).flatMap { (page, r) -> Pedals.read(page, r.first) }
         val fullest = read.flatMap { it.first }.maxByOrNull { it.staves.size }
@@ -214,8 +216,9 @@ object ScoreReader {
                         val left = staff.barlines.getOrNull(m - 1) ?: staff.staff.left
                         val right = staff.barlines.getOrNull(m)?.takeIf { m < count - 1 } ?: Double.MAX_VALUE
                         val pedaled = systemPedals[s].orEmpty().filter { (m == 0 || it.x >= left) && it.x < right }
-                        measureStaff(place[s] + 1, staff, rhythms.firstOrNull { it.index == m }?.events.orEmpty(), m, times, if (s == 0) directions else emptyList(), if (s == 0) endings else emptyList())
-                            .copy(pedals = pedaled)
+                        val read = rhythms.firstOrNull { it.index == m }
+                        measureStaff(place[s] + 1, staff, read?.events.orEmpty(), m, times, if (s == 0) directions else emptyList(), if (s == 0) endings else emptyList())
+                            .copy(pedals = pedaled, lyrics = read?.lyrics.orEmpty())
                     }
                     drawn.forEach { staff -> (staff.clefChanges.lastOrNull()?.value ?: staff.clef)?.let { clefs[staff.box.n - 1] = it } }
                     // a staff the system leaves out (its part rests) is there, empty
@@ -232,6 +235,10 @@ object ScoreReader {
         val named = first?.takeIf { it.staves.size == parts.sumOf { p -> p.staves } }?.let { named(parts, pages[0], it) } ?: parts
         return ScoreReading(named, tiedAlterations(fitVoices(crossStaffStarts(measures, parts))), header)
     }
+
+    /** The staves of [systems] that may sing: all but a keyboard's left hand (the lower staff of a brace). */
+    private fun singers(systems: List<StaffSystem>): List<Staff> =
+        systems.flatMap { system -> system.staves.filterIndexed { s, _ -> system.braces.none { it.last == s && it.first < s } } }
 
     /**
      * Which staff of the score (0 up) each of the [count] staves of a system is, the score's staves
@@ -445,7 +452,7 @@ object ScoreReader {
             clefStart = staff.clef?.sign,
             clefEnd = (staff.clefs.lastOrNull()?.value ?: staff.clef)?.sign,
             pitch = pitches.getOrNull(pitches.size / 2)?.toDouble(),
-            lyrics = chords.any { it.lyric != null },
+            lyrics = chords.any { it.lyrics.isNotEmpty() },
             startsSounding = startsOnANote(ordered.firstOrNull()),
             endsSounding = endsOnANote(ordered.lastOrNull()),
             first = top(chords.firstOrNull()),

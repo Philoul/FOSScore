@@ -150,12 +150,57 @@ class OutlineTextTest {
         assertEquals(listOf("4"), Directions.endings(read, Staves.find(read)).single().map { it.numbers })
     }
 
-    /** A row of lyrics over the system (several runs on one line) is not read: only the words that may be directions. */
+    /**
+     * A row of lyrics over the system (several runs on one line) is no words for a direction: it is
+     * a line of lyrics, read syllable by syllable (each a fill), however far apart they are (the
+     * lyrics of J'te l'dis quand même, Un homme heureux, Lettre à France were never read).
+     */
     @Test
-    fun aRowOfLyricsIsNotRead() {
-        val lyrics = (0 until 5).flatMap { text(100.0 + 60 * it, top - 2 * space, 130.0 + 60 * it, top - space, fill = 20 + it) }
-        val spots = OutlineText.spots(PageDrawing(600.0, 800.0, emptyList(), staff, lyrics, emptyList()))
-        assertEquals(emptyList<OutlineText.Spot>(), spots)
+    fun aRowOfLyricsIsALineOfLyrics() {
+        val syllables = (0 until 5).map { text(100.0 + 60 * it, top - 2 * space, 130.0 + 60 * it, top - space, fill = 20 + it) }
+        val spots = OutlineText.spots(PageDrawing(600.0, 800.0, emptyList(), staff, syllables.flatten(), emptyList()))
+        assertEquals(emptyList<OutlineText.Spot>(), spots.filter { it.kind == OutlineText.Kind.WORDS })
+        val line = spots.single { it.kind == OutlineText.Kind.LYRICS }
+        assertEquals(syllables.map { boxOf(it) }, line.parts)
+    }
+
+    /**
+     * A line of lyrics under a staff is read too; each syllable read in the [OutlineText.spread]
+     * picture goes back to its place, where it is sung, even when the reader cut it ("S'" "aiment").
+     */
+    @Test
+    fun theSyllablesReadGoBackToTheirPlace() {
+        val syllables = listOf(text(100.0, top + 7 * space, 130.0, top + 8 * space, fill = 20), text(140.0, top + 7 * space, 160.0, top + 8 * space, fill = 21))
+        val line = OutlineText.spots(PageDrawing(600.0, 800.0, emptyList(), staff, syllables.flatten(), emptyList())).single { it.kind == OutlineText.Kind.LYRICS }
+        val (lefts, width) = OutlineText.spread(line)
+        // set apart by the line's height
+        assertEquals(listOf(0.0, 30.0 + line.box.height), lefts)
+        assertEquals(30.0 + line.box.height + 20.0, width, 1e-9)
+        val read = OutlineText.spreadWords(line, listOf(Triple(1.0, 8.0, "S'"), Triple(9.0, 29.0, "aiment"), Triple(lefts[1] + 2, lefts[1] + 18, "Sont")))
+        assertEquals(listOf(boxOf(syllables[0]) to "S'aiment", boxOf(syllables[1]) to "Sont"), read)
+    }
+
+    /**
+     * Two verses close together under the staff are two lines, even when a tall letter of the
+     * first (a "J", a "ç") reaches down to the second: grown into one box, they were read mixed
+     * (Lettre à France, measures 17-22).
+     */
+    @Test
+    fun twoVersesCloseTogetherAreTwoLines() {
+        val first = listOf(text(100.0, 125.0, 130.0, 133.0, fill = 50), text(140.0, 123.0, 160.0, 139.0, fill = 51), text(180.0, 125.0, 210.0, 133.0, fill = 52))
+        val second = listOf(text(100.0, 135.0, 130.0, 143.0, fill = 53), text(180.0, 135.0, 210.0, 143.0, fill = 54))
+        val lines = OutlineText.spots(PageDrawing(600.0, 800.0, emptyList(), staff, (first + second).flatten(), emptyList())).filter { it.kind == OutlineText.Kind.LYRICS }
+        assertEquals(listOf(first.map { boxOf(it) }, second.map { boxOf(it) }), lines.map { it.parts })
+    }
+
+    /** A line of lyrics between two systems (under the one, over the other) is read once. */
+    @Test
+    fun aLineBetweenTwoSystemsIsReadOnce() {
+        val next = (0..4).map { DrawnLine(50.0, 160.0 + it * space, 550.0, 160.0 + it * space, 0.5) }
+        val syllables = (0 until 3).map { text(100.0 + 60 * it, 138.0, 130.0 + 60 * it, 145.0, fill = 60 + it) }
+        val page = PageDrawing(600.0, 800.0, emptyList(), staff + next, syllables.flatten(), emptyList())
+        assertEquals(2, Staves.find(page).size)
+        assertEquals(1, OutlineText.spots(page).count { it.kind == OutlineText.Kind.LYRICS })
     }
 
     /**
@@ -168,7 +213,7 @@ class OutlineTextTest {
         val chords = (0 until 5).flatMap { text(100.0 + 60 * it, top - 2 * space, 120.0 + 60 * it, top - space, fill = 20 + it) }
         val toCoda = text(450.0, top - 2 * space, 500.0, top - space, fill = 30)
         val spots = OutlineText.spots(PageDrawing(600.0, 800.0, emptyList(), staff, chords + toCoda, emptyList()))
-        assertEquals(listOf(boxOf(toCoda)), spots.map { it.box })
+        assertEquals(listOf(boxOf(toCoda)), spots.filter { it.kind == OutlineText.Kind.WORDS }.map { it.box })
     }
 
     /**
@@ -186,7 +231,7 @@ class OutlineTextTest {
         // a tuplet's number alone over the staff is no word
         val tuplet = DrawnGlyph("tuplet3", Box(200.0, top - 2 * space, 203.0, top - space))
         val spots = OutlineText.spots(PageDrawing(600.0, 800.0, named + tuplet, staff, listOf(t, c), emptyList()))
-        assertEquals(listOf(Box(400.0, top - 2 * space, 429.0, top - space)), spots.map { it.box })
+        assertEquals(listOf(Box(400.0, top - 2 * space, 429.0, top - space)), spots.filter { it.kind == OutlineText.Kind.WORDS }.map { it.box })
     }
 
     /** Words over the music ("To Coda") read from the pixels are directions, not lyrics. */

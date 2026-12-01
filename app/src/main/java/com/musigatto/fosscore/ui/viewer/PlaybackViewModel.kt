@@ -230,7 +230,7 @@ class PlaybackViewModel(app: Application, private val score: String) : AndroidVi
                         val made = livePlayer()
                         it.playback(liveSound())?.let { pb ->
                             withContext(Dispatchers.Default) {
-                                val read = MidiSong.read(pb.midi)
+                                val read = MidiSong.read(pb.midi).holding(pb.holds)
                                 made.setSounds(channelSounds(pb, read))
                                 made.warm(read)
                             }
@@ -533,7 +533,7 @@ class PlaybackViewModel(app: Application, private val score: String) : AndroidVi
                     ?: loop.a?.takeIf { loop.on }
                     ?: pb.onsets.firstOrNull { o -> o.notes.any { it in onScreen } }?.quarters
                     ?: 0.0
-                val read = withContext(Dispatchers.Default) { MidiSong.read(pb.midi) }
+                val read = withContext(Dispatchers.Default) { MidiSong.read(pb.midi).holding(pb.holds) }
                 val next = livePlayer()
                 // the parts' sounds, and the samples read now, not by the first notes on the audio thread
                 withContext(Dispatchers.Default) {
@@ -587,7 +587,7 @@ class PlaybackViewModel(app: Application, private val score: String) : AndroidVi
                 val pb = pages.playback(liveSound()) ?: return@launch
                 // the samples first, then the new music with its sounds: nothing is decoded while it plays
                 val (read, sounds) = withContext(Dispatchers.Default) {
-                    val music = MidiSong.read(pb.midi)
+                    val music = MidiSong.read(pb.midi).holding(pb.holds)
                     val chosen = channelSounds(pb, music)
                     player?.warm(music, chosen)
                     music to chosen

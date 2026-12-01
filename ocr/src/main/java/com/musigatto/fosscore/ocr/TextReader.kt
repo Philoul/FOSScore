@@ -9,10 +9,16 @@ import java.io.IOException
 /** A gray picture: a byte per pixel (0 black, 255 white), rows top down. */
 class GrayCrop(val width: Int, val height: Int, val pixels: ByteArray)
 
+/** A word read in a picture: from [left] to [right] (pixels), its [text]. */
+class ReadWord(val left: Int, val right: Int, val text: String)
+
 /** Reads the text of a picture of one line: a tempo mark, a title, a measure number. */
 interface TextReader : AutoCloseable {
     /** The text [crop] shows (one line, drawn at [dpi]), cleaned for its [kind]; null when nothing is read. */
     fun readLine(crop: GrayCrop, dpi: Int, kind: TextKind = TextKind.LINE): String?
+
+    /** The words [crop] shows (one line, drawn at [dpi]), left to right, each where it is: a line of lyrics. */
+    fun readWords(crop: GrayCrop, dpi: Int): List<ReadWord>
 }
 
 /**
@@ -32,6 +38,36 @@ class TesseractReader private constructor(private val api: TessBaseAPI) : TextRe
     } catch (e: RuntimeException) {
         Log.w(LOG_TAG, "line not read: ${e.message}")
         null
+    } finally {
+        api.clear()
+    }
+
+    @Synchronized
+    override fun readWords(crop: GrayCrop, dpi: Int): List<ReadWord> = try {
+        api.setPageSegMode(TessBaseAPI.PageSegMode.PSM_SINGLE_LINE)
+        api.setVariable(TessBaseAPI.VAR_CHAR_WHITELIST, "")
+        api.setVariable("user_defined_dpi", dpi.toString())
+        api.setImage(crop.pixels, crop.width, crop.height, 1, crop.width)
+        // the recognition runs once, then its words are walked
+        api.utF8Text
+        val words = mutableListOf<ReadWord>()
+        val level = TessBaseAPI.PageIteratorLevel.RIL_WORD
+        api.resultIterator?.let { iterator ->
+            try {
+                iterator.begin()
+                do {
+                    val text = iterator.getUTF8Text(level)?.trim()
+                    val box = iterator.getBoundingBox(level)
+                    if (!text.isNullOrEmpty() && box != null && box.size >= 4) words += ReadWord(box[0], box[2], text)
+                } while (iterator.next(level))
+            } finally {
+                iterator.delete()
+            }
+        }
+        words
+    } catch (e: RuntimeException) {
+        Log.w(LOG_TAG, "words not read: ${e.message}")
+        emptyList()
     } finally {
         api.clear()
     }

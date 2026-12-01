@@ -216,9 +216,26 @@ private suspend fun readOutlineText(
     lock: suspend (suspend () -> Any?) -> Any?,
     work: () -> CoroutineDispatcher,
 ): PageDrawing {
-    val spots = OutlineText.spots(page)
-    if (spots.isEmpty()) return page
+    val (lines, spots) = OutlineText.spots(page).partition { it.kind == OutlineText.Kind.LYRICS }
+    if (spots.isEmpty() && lines.isEmpty()) return page
     val reader = withContext(Dispatchers.IO) { Ocr.get(context) } ?: return page
+    // the lines of lyrics: each drawn once, its syllables set apart in one picture, read word by
+    // word, each word given back to its syllable's place
+    val scale = OCR_DPI / POINTS_PER_INCH
+    val lyrics = lines.mapNotNull { spot ->
+        val box = spot.box
+        val margin = OCR_MARGIN * box.height
+        val crop = lock {
+            withContext(work()) { doc.cropGray(index, OCR_DPI, box.left - margin, box.top - margin, box.right + margin, box.bottom + margin) }
+        } as? MuPdfDoc.GrayPage ?: return@mapNotNull null
+        val words = withContext(work()) {
+            val picture = spreadPicture(GrayCrop(crop.width, crop.height, crop.pixels), box.left - margin, scale, spot, margin)
+            reader.readWords(picture, OCR_DPI.toInt())
+        }
+        val placed = OutlineText.spreadWords(spot, words.map { Triple(it.left / scale - margin, it.right / scale - margin, it.text) })
+        if (Log.isLoggable(LOG_TAG, Log.DEBUG)) Log.d(LOG_TAG, "page $index: lyrics read \"${placed.joinToString(" ") { it.second }}\"")
+        box to placed
+    }.toMap()
     val read = spots.mapNotNull { spot ->
         val box = spot.box
         val margin = OCR_MARGIN * box.height
@@ -232,6 +249,7 @@ private suspend fun readOutlineText(
                 OutlineText.Kind.METRONOME -> OcrText.perMinute(read)?.let { "= $it" }
                 OutlineText.Kind.ENDING -> OcrText.endingNumbers(read)
                 OutlineText.Kind.WORDS -> read
+                OutlineText.Kind.LYRICS -> null
             }
         }
         // each text read, on demand only (adb shell setprop log.tag.<tag> DEBUG): a page of lyrics
@@ -239,7 +257,7 @@ private suspend fun readOutlineText(
         if (Log.isLoggable(LOG_TAG, Log.DEBUG)) Log.d(LOG_TAG, "page $index: ${spot.kind} read \"$text\" -> $meant")
         meant?.let { box to it }
     }.toMap()
-    return OutlineText.withTexts(page, read)
+    return OutlineText.withLyrics(OutlineText.withTexts(page, read), lyrics)
 }
 
 /** The model that names a scan's symbols, shipped in :pdfscore's resources. */
@@ -323,9 +341,9 @@ private fun containsImage(svg: ByteArray): Boolean {
  * The reader's version: a PDF in which an older reader found no music is read again by a newer
  * one, and a companion an older reader wrote is read again. Bumped when the reader learns to read
  * pages it could not, or more of them (3: the tempo of PDFs without fonts, by OCR; 4: voices that
- * keep their measure's length, rests and beam hooks told apart; 5: companions prepared to play at once; 6: played in the order of their repeats and jumps; 7: heads with two stems, implied triplets; 8: endings and words read by OCR; 9: clefs of scans; 10: staves drawn in pieces, endings over lyrics; 11: no false segno; 21: the staves of a system with parts left out, by its brace; 22: no grace note from a small whole head on its own; 23: the staves of a system given to the parts whose music goes on; 24: notes tied over a barline keep their alteration; 25: grace notes alone slashed eighths, x heads with no pitch; 26: a coda in the margin left of a system; 27: a head shared by two stems says the stems tell the voices; 28: every voice fills its measure, small notes spaced as notes a voice; 29: ties to the note they end on, "To Coda" by the chord symbols; 30: ties of chords, of two voices on one note, over barlines; 31: octave lines and fermatas drawn as outlines; 32: one staccato per chord; 33: two systems side by side on one row; 34: segnos and codas drawn in parts, "Nth time al Coda", a segno ending a measure, endings numbers named as symbols; 35: ties to a chord with a second, a note with no room in its voices, a grace note past an accidental; 36: small whole chords, a whole rest beside a chord a voice of its own, a 16th flag read as a 32nd, ties to the barline before the next line's key; 37: scans, no barline from an arpeggio or a head before the clef, staves with unevenly spaced lines, time signatures whose digits touch; 38: scans, piano barlines across both staves, ties, eighths whose flag touches the head, a dotted note over an eighth on one stem, misread clefs, arpeggios; 39: scans, ties at a ledger line's height, rounded heads touching their flag, a dotted quarter's dot over the voice under it, a dot lost in its tie; 40: scans, eighth rests across a staff line, ties under heads in the space under the staff, along a staff line and between the staves, an arc with no dot no fermata, chords of stacked half notes; 41: scans, a head edge a staff line cut off a chord's stack, the ties of a chord in the order of its heads).
+ * keep their measure's length, rests and beam hooks told apart; 5: companions prepared to play at once; 6: played in the order of their repeats and jumps; 7: heads with two stems, implied triplets; 8: endings and words read by OCR; 9: clefs of scans; 10: staves drawn in pieces, endings over lyrics; 11: no false segno; 21: the staves of a system with parts left out, by its brace; 22: no grace note from a small whole head on its own; 23: the staves of a system given to the parts whose music goes on; 24: notes tied over a barline keep their alteration; 25: grace notes alone slashed eighths, x heads with no pitch; 26: a coda in the margin left of a system; 27: a head shared by two stems says the stems tell the voices; 28: every voice fills its measure, small notes spaced as notes a voice; 29: ties to the note they end on, "To Coda" by the chord symbols; 30: ties of chords, of two voices on one note, over barlines; 31: octave lines and fermatas drawn as outlines; 32: one staccato per chord; 33: two systems side by side on one row; 34: segnos and codas drawn in parts, "Nth time al Coda", a segno ending a measure, endings numbers named as symbols; 35: ties to a chord with a second, a note with no room in its voices, a grace note past an accidental; 36: small whole chords, a whole rest beside a chord a voice of its own, a 16th flag read as a 32nd, ties to the barline before the next line's key; 37: scans, no barline from an arpeggio or a head before the clef, staves with unevenly spaced lines, time signatures whose digits touch; 38: scans, piano barlines across both staves, ties, eighths whose flag touches the head, a dotted note over an eighth on one stem, misread clefs, arpeggios; 39: scans, ties at a ledger line's height, rounded heads touching their flag, a dotted quarter's dot over the voice under it, a dot lost in its tie; 40: scans, eighth rests across a staff line, ties under heads in the space under the staff, along a staff line and between the staves, an arc with no dot no fermata, chords of stacked half notes; 41: scans, a head edge a staff line cut off a chord's stack, the ties of a chord in the order of its heads; 42: the sustain pedal read and played, lyrics placed where written (a hidden silent note where no note is drawn), lyrics of PDFs without fonts read by the OCR).
  */
-internal const val READER_VERSION = 41
+internal const val READER_VERSION = 42
 
 /**
  * Reads [doc] page by page under the viewer's lock ([lock]), so the pages keep being drawn between
@@ -474,3 +492,33 @@ internal fun ConversionDialog(state: Conversion, onDismiss: () -> Unit) {
 
 /** What a PDF's companion is attached to playback with: it is laid out once, always the same way. */
 internal const val COMPANION_LOADED = "companion"
+
+/** Points in an inch: a PDF's unit. */
+private const val POINTS_PER_INCH = 72.0
+
+/**
+ * The picture of a line of lyrics with its syllables set apart ([OutlineText.spread]), so the
+ * reader takes each for a word of its own: each syllable's columns of [line] (drawn from
+ * [lineLeft] points, at [scale] pixels a point) copied to its place, [margin] points from the
+ * left, on white.
+ */
+internal fun spreadPicture(line: GrayCrop, lineLeft: Double, scale: Double, spot: OutlineText.Spot, margin: Double): GrayCrop {
+    val (lefts, width) = OutlineText.spread(spot)
+    val out = kotlin.math.ceil((width + 2 * margin) * scale).toInt() + 1
+    val pixels = ByteArray(out * line.height) { WHITE }
+    val origin = kotlin.math.floor(lineLeft * scale).toInt()
+    spot.parts.forEachIndexed { i, part ->
+        val from = (kotlin.math.floor(part.left * scale).toInt() - origin).coerceIn(0, line.width)
+        val to = (kotlin.math.ceil(part.right * scale).toInt() - origin).coerceIn(from, line.width)
+        val at = ((margin + lefts[i]) * scale).toInt()
+        for (row in 0 until line.height) {
+            for (column in from until to) {
+                val x = at + column - from
+                if (x in 0 until out) pixels[row * out + x] = line.pixels[row * line.width + column]
+            }
+        }
+    }
+    return GrayCrop(out, line.height, pixels)
+}
+
+private const val WHITE: Byte = -1

@@ -134,6 +134,8 @@ data class MeasureStaff(
     /** The ending (its numbers) that starts with it; the one that stops with it, and whether its bracket closes there. */
     val endingStart: String? = null,
     val endingStop: Pair<String, Boolean>? = null,
+    /** The sustain pedal pressed or let go under it, left to right. */
+    val pedals: List<Pedal> = emptyList(),
 )
 
 /**
@@ -166,6 +168,7 @@ object ScoreReader {
             // the lyrics go to their notes, system by system
             Triple(systems, StaffNotes.read(page, systems).map { system -> Lyrics.attach(page, system.map { it to Rhythms.read(page, it) }) }, directions)
         }
+        val pedalMarks = pages.zip(read).flatMap { (page, r) -> Pedals.read(page, r.first) }
         val fullest = read.flatMap { it.first }.maxByOrNull { it.staves.size }
         val parts = fullest?.let { system ->
             val braced = system.braces.sortedBy { it.first }
@@ -187,6 +190,8 @@ object ScoreReader {
         val looks = read.flatMap { (found, systems, _) -> found.zip(systems) { system, staves -> SystemLook(staves.map { (staff, rhythms) -> look(staff, rhythms) }, system.braces) } }
         val chosen = StaffParts.places(looks, parts).iterator()
         val places = read.map { (found, _, _) -> found.map { chosen.next() } }
+        // the pedal as played, system after system: it stays down over a line's end
+        val pedals = Pedals.played(pedalMarks, places.flatten()).iterator()
         // the clef of each staff of the score: the last one drawn, else (it is not drawn yet) the first
         val clefs = mutableMapOf<Int, Clef>()
         read.zip(places).forEach { (page, pagePlaces) ->
@@ -200,11 +205,17 @@ object ScoreReader {
                 val count = system.maxOfOrNull { (staff, rhythms) ->
                     maxOf(staff.barlines.size, (staff.notes.maxOfOrNull { it.measure } ?: -1) + 1, (rhythms.maxOfOrNull { it.index } ?: -1) + 1)
                 } ?: 0
+                val systemPedals = pedals.next()
                 for (m in 0 until count) {
                     val drawn = system.mapIndexed { s, (staff, rhythms) ->
                         // what is written over the system goes with its top staff
                         val (directions, endings) = signs.getOrNull(si) ?: (emptyList<Direction>() to emptyList())
+                        // the pedal under a staff goes with it: in the measure it is under, the last one up to the staff's end
+                        val left = staff.barlines.getOrNull(m - 1) ?: staff.staff.left
+                        val right = staff.barlines.getOrNull(m)?.takeIf { m < count - 1 } ?: Double.MAX_VALUE
+                        val pedaled = systemPedals[s].orEmpty().filter { (m == 0 || it.x >= left) && it.x < right }
                         measureStaff(place[s] + 1, staff, rhythms.firstOrNull { it.index == m }?.events.orEmpty(), m, times, if (s == 0) directions else emptyList(), if (s == 0) endings else emptyList())
+                            .copy(pedals = pedaled)
                     }
                     drawn.forEach { staff -> (staff.clefChanges.lastOrNull()?.value ?: staff.clef)?.let { clefs[staff.box.n - 1] = it } }
                     // a staff the system leaves out (its part rests) is there, empty

@@ -153,6 +153,17 @@ object MusicXmlWriter {
                 out.append("</note>\n")
                 cursor = length
             }
+            // the sustain pedal, when the first note it is under (any voice) is struck; after the
+            // last note, at the measure's end
+            for (pedal in staff.pedals) {
+                val at = staff.events.filter { (it.event as? Chord)?.grace != true && it.box.left + DIRECTION_REACH >= pedal.x }
+                    .minOfOrNull { it.event.onset }?.coerceAtMost(length) ?: length
+                if (at < cursor) out.append("      <backup><duration>${units(cursor - at, divisions)}</duration></backup>\n")
+                if (at > cursor) out.append("      <forward><duration>${units(at - cursor, divisions)}</duration></forward>\n")
+                cursor = at
+                val on = if (staffCount > 1) "<staff>${s + 1}</staff>" else ""
+                out.append("      <direction placement=\"below\"><direction-type><pedal type=\"${if (pedal.down) "start" else "stop"}\" line=\"no\" sign=\"yes\"/></direction-type>$on</direction>\n")
+            }
             // a line still running at the score's end stops there
             if (last && running[s].ottava != 0) {
                 out.append(octaveShift("stop", running[s].ottava, s + 1, staffCount))

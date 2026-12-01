@@ -89,6 +89,12 @@ class PrivateScoresProbeTest {
                 println("    lyrics: $sungRight / ${sungMeasures.size} sung measures right, ${back.sung.sumOf { it.size }} syllables read (MusicXML ${want.sung.sumOf { it.size }})")
                 sungMeasures.filter { back.sung.getOrNull(it) != want.sung[it] }.take(4)
                     .forEach { println("      measure ${it + 1}: read ${back.sung.getOrNull(it)} expected ${want.sung[it]}") }
+                // the sustain pedal: the measures where either presses or lets it go
+                val pedalMeasures = (want.pedaled.indices + back.pedaled.indices).distinct().filter { want.pedaled.getOrNull(it).orEmpty().isNotEmpty() || back.pedaled.getOrNull(it).orEmpty().isNotEmpty() }
+                val pedalRight = pedalMeasures.count { back.pedaled.getOrNull(it).orEmpty() == want.pedaled.getOrNull(it).orEmpty() }
+                println("    pedal: $pedalRight / ${pedalMeasures.size} measures right, ${back.pedaled.sumOf { it.size }} marks read (MusicXML ${want.pedaled.sumOf { it.size }})")
+                pedalMeasures.filter { back.pedaled.getOrNull(it).orEmpty() != want.pedaled.getOrNull(it).orEmpty() }.take(4)
+                    .forEach { println("      measure ${it + 1}: read ${back.pedaled.getOrNull(it)} expected ${want.pedaled.getOrNull(it)}") }
             }
         }
     }

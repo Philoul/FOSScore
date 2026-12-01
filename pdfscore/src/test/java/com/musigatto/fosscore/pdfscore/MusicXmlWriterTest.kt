@@ -193,6 +193,24 @@ class MusicXmlWriterTest {
         assertEquals(listOf("<metronome", "<note ", "<note ", "<words", "<note ", "<note>"), order)
     }
 
+    /**
+     * The sustain pedal is pressed when the first note it is under is struck, whatever its voice
+     * (here the second); after the last note it is let go at the measure's end.
+     */
+    @Test
+    fun thePedalIsWrittenWhenItsNoteIsStruck() {
+        val events = listOf(
+            placed(chord(Pitch(0, 4), type = NoteType.HALF, onset = Fraction.ZERO), 70.0),
+            placed(chord(Pitch(4, 3), type = NoteType.QUARTER, onset = Fraction.ZERO, voice = 2, stem = Stem.DOWN), 70.0),
+            placed(chord(Pitch(5, 3), type = NoteType.QUARTER, onset = Fraction.of(1, 4), voice = 2, stem = Stem.DOWN), 150.0),
+            placed(chord(Pitch(2, 4), type = NoteType.QUARTER, onset = Fraction.of(1, 2)), 220.0),
+        )
+        val pedals = listOf(Pedal(148.0, true), Pedal(260.0, false))
+        val score = ScoreReading(listOf(Part(1)), listOf(ScoreMeasure(1, 0, true, true, listOf(staff(1, events).copy(pedals = pedals)))))
+        val back = MxlNotes(MusicXmlWriter.write(score))
+        assertEquals(listOf(listOf("start 1.0", "stop 3.0")), back.pedaled)
+    }
+
     /** The title read on the page wins over the one given; composer, lyricist and part names are written. */
     @Test
     fun theHeaderAndPartNamesAreWritten() {

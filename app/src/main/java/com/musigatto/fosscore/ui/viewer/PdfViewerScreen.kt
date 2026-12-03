@@ -118,6 +118,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
@@ -423,6 +424,11 @@ fun PdfViewerScreen(
     var companionPlaces by remember { mutableStateOf<CompanionPlaces?>(null) }
     // the reading [companionScore] was opened after
     var companionOpenedAt by remember { mutableIntStateOf(-1) }
+    // [companionScore] is the music of the first pages only, the rest being read (partsRead)
+    var companionPart by remember { mutableStateOf(false) }
+    // the whole reading heard before the parts of a new one (an older reader's): the music goes
+    // back to it near the end of a part, so it stays open until the new reading is whole
+    var heldWhole by remember { mutableStateOf<MusicXmlPages?>(null) }
     // the music of the library's PDFs is read in the background: one of them may be this one
     // (its own only: another PDF's must not cancel a new reading of this one waiting to open)
     val readsEnded by remember(companionKey) { PdfMusicReading.finished.filter { it.key == companionKey } }
@@ -441,6 +447,7 @@ fun PdfViewerScreen(
         val former = companionScore
         companionPlaces = withContext(Dispatchers.IO) { PdfCompanion.places(context, companionKey) }
         companionScore = opened
+        companionPart = false
         former?.let { old -> withContext(Dispatchers.IO) { old.close() } }
         if (opened == null && playOnceRead && !PdfMusicReading.readings.isRunning(companionKey)) {
             // nothing to play after all: the band leaves its waiting
@@ -450,20 +457,70 @@ fun PdfViewerScreen(
         if (opened != null && playOnceRead) {
             playOnceRead = false
             readingMusic = false
-            playbackVm.attach(opened, opened.parts.map { it.id }.toSet(), COMPANION_LOADED)
+            playbackVm.attach(opened, opened.parts.map { it.id }.toSet(), COMPANION_LOADED, token = companionPlaces)
             metronomeVm.stop()
             playbackVm.playPause(emptySet())
         }
     }
+    // The music of the pages of this PDF read so far, the rest being read (PdfMusicReading.partsRead):
+    // ▶ waiting for the reading plays it at once; the music heard goes on in it without a gap when
+    // it has enough music ahead (PlaybackViewModel.offerPart), then in the whole reading once kept.
+    val partRead by remember(companionKey) { PdfMusicReading.partsRead.map { it[companionKey] } }.collectAsState(null)
+    LaunchedEffect(partRead) {
+        val pagesRead = partRead ?: return@LaunchedEffect
+        if (format.isMusicXml) return@LaunchedEffect
+        val starting = playOnceRead && companionScore == null
+        if (!starting && playbackVm.state.value == PlayState.STOPPED) return@LaunchedEffect
+        val opened = PdfCompanion.openPart(context, companionKey, pagesRead) ?: return@LaunchedEffect
+        val placesRead = withContext(Dispatchers.IO) { PdfCompanion.partPlaces(context, companionKey, pagesRead) }
+        val taken = if (starting) {
+            playbackVm.attach(opened, opened.parts.map { it.id }.toSet(), COMPANION_LOADED, token = placesRead, part = true)
+            true
+        } else {
+            playbackVm.offerPart(opened, placesRead)
+        }
+        if (!taken) {
+            withContext(Dispatchers.IO) { opened.close() }
+            return@LaunchedEffect
+        }
+        Log.i(LOG_TAG, "pages 1-$pagesRead of the music read: heard")
+        val former = companionScore
+        val formerWhole = former != null && !companionPart
+        companionScore = opened
+        companionPlaces = placesRead
+        companionPart = true
+        when {
+            former == null -> Unit
+            formerWhole && heldWhole == null -> heldWhole = former
+            else -> withContext(Dispatchers.IO) { former.close() }
+        }
+        if (starting) {
+            playOnceRead = false
+            readingMusic = false
+            metronomeVm.stop()
+            playbackVm.playPause(emptySet())
+        }
+    }
+    // what the music heard is drawn with: the bar follows the reading heard, a part or the whole
+    val heardToken by playbackVm.heardToken.collectAsState()
+    // the new reading whole and heard: the older one kept for it goes
+    LaunchedEffect(heardToken, heldWhole, companionPart) {
+        val held = heldWhole ?: return@LaunchedEffect
+        if (companionPart || heardToken !== companionPlaces) return@LaunchedEffect
+        heldWhole = null
+        withContext(Dispatchers.IO) { held.close() }
+    }
     DisposableEffect(companionKey) {
-        onDispose { companionScore?.let { c -> app.applicationScope.launch(Dispatchers.IO) { c.close() } } }
+        onDispose {
+            listOfNotNull(companionScore, heldWhole).forEach { c -> app.applicationScope.launch(Dispatchers.IO) { c.close() } }
+        }
     }
     // the score ▶ plays: a MusicXML score, or a PDF's companion
     val music: MusicXmlPages? = pageSource as? MusicXmlPages ?: companionScore
     // the PDF's music being read (in either of its views): its note, in the playback band
     val readingMark = rememberMusicMark(companionKey).takeIf { it is MusicMark.Reading }
     // where that music is drawn: the MusicXML score's layout, or the PDF the companion was read from
-    val places: MusicPlaces? = pageSource as? MusicXmlPages ?: companionPlaces
+    val places: MusicPlaces? = pageSource as? MusicXmlPages ?: (heardToken as? CompanionPlaces) ?: companionPlaces
     // opened from the other view of the PDF: on the page of the note it left from, once known
     var startNoteShown by remember { mutableStateOf(false) }
     LaunchedEffect(startNote, places, pageCount) {
@@ -1091,7 +1148,9 @@ fun PdfViewerScreen(
                 shownIds,
                 listOf(scoreLayout.semitones, shownIds, scoreLayout.lyrics, scoreLayout.keepHiddenLyrics),
             )
-            played != null -> playbackVm.attach(played, played.parts.map { it.id }.toSet(), COMPANION_LOADED, readAgain = true)
+            played != null -> playbackVm.attach(
+                played, played.parts.map { it.id }.toSet(), COMPANION_LOADED, readAgain = true, token = companionPlaces, part = companionPart,
+            )
             else -> playbackVm.attach(null, emptySet(), COMPANION_LOADED)
         }
     }

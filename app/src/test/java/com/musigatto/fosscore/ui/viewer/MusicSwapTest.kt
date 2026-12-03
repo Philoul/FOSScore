@@ -64,3 +64,16 @@ class MusicSwapTest {
         assertEquals(false, partial.coversAhead(5.0, margin = 4.0))
     }
 }
+
+class PartStepTest {
+    @Test
+    fun aPartReadIsPlayedUpToNearItsEndThenTheWholeOneOrTheMusicWaits() {
+        assertEquals(PartStep.GO_ON, partStep(10.0, partEnd = null, whole = false))
+        assertEquals(PartStep.GO_ON, partStep(10.0, partEnd = 20.0, whole = true))
+        // near the end of the pages read: back to the whole older reading, never silence
+        assertEquals(PartStep.BACK_TO_WHOLE, partStep(17.0, partEnd = 20.0, whole = true))
+        // no older reading: the music waits for the next pages
+        assertEquals(PartStep.WAIT, partStep(17.0, partEnd = 20.0, whole = false))
+        assertEquals(PartStep.WAIT, partStep(25.0, partEnd = 20.0, whole = false))
+    }
+}

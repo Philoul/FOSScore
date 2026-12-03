@@ -63,3 +63,23 @@ internal fun swappedPosition(quarters: Double, from: PlayedBars, to: PlayedBars)
     val length = (to.starts.getOrNull(target + 1) ?: to.end) - start
     return start + (quarters - from.starts[b]).coerceIn(0.0, max(0.0, length - EPSILON))
 }
+
+/** What the music does as it nears the end of the part of a reading it plays ([partStep]). */
+internal enum class PartStep { GO_ON, BACK_TO_WHOLE, WAIT }
+
+/** A part read is played no closer than this to its end (quarter notes): the music never stops there. */
+internal const val PART_GUARD = 4.0
+
+/** A part read takes the music only with this much of it ahead (quarter notes) of where the music is. */
+internal const val PART_AHEAD = 8.0
+
+/**
+ * The music at [position] plays the part read so far of a reading ending at [partEnd] (null: a
+ * whole reading): it goes on, or near that end goes back to the [whole] reading heard before (an
+ * older reader's), or else waits for the next pages to be read.
+ */
+internal fun partStep(position: Double, partEnd: Double?, whole: Boolean): PartStep = when {
+    partEnd == null || position < partEnd - PART_GUARD -> PartStep.GO_ON
+    whole -> PartStep.BACK_TO_WHOLE
+    else -> PartStep.WAIT
+}

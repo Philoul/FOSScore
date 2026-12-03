@@ -105,6 +105,14 @@ internal object PdfMusicReading {
     /** The reading of [key] is at [state]. */
     fun progressed(key: String, state: Conversion) = progress.update { it + (key to state) }
 
+    private val parts = MutableStateFlow<Map<String, Int>>(emptyMap())
+
+    /**
+     * The pages of each reading going on whose music is kept to be played already
+     * ([PdfCompanion.partFile]), by companion key: ▶ plays it while the rest is read.
+     */
+    val partsRead: StateFlow<Map<String, Int>> = parts
+
     /** The last reading that ended: a viewer of that PDF, or of one with no companion yet, opens it. */
     val finished: StateFlow<ReadingEnded> = read
 
@@ -127,6 +135,7 @@ internal object PdfMusicReading {
     /** The reading of [key] ended: the viewers may open the companion it kept. */
     fun ended(key: String) {
         progress.update { it - key }
+        parts.update { it - key }
         read.update { ReadingEnded(it.count + 1, key) }
     }
 
@@ -182,6 +191,9 @@ internal object PdfMusicReading {
                 lock = { block -> MuPdfLock.mutex.withLockOn(Dispatchers.IO) { block() } },
                 pause = { if (!readings.isHurried(key)) ScorePrecompute.awaitIdle() },
                 work = { workOn(key) },
+                // someone waits for it (▶, its music view): the pages read so far play meanwhile
+                wantsPart = { readings.isHurried(key) },
+                onPart = { pages -> parts.update { it + (key to pages) } },
                 onProgress = { progressed(key, it) },
             )
             // what its first ▶ needs, made now (still in the background): it then plays at once

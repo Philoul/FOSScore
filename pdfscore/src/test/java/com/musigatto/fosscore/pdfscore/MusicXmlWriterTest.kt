@@ -519,7 +519,43 @@ class MusicXmlWriterTest {
         assertEquals(listOf("major", "minor-seventh"), doc.all("kind").map { it.textContent })
         assertEquals(listOf("", "m7"), doc.all("kind").map { it.getAttribute("text") })
         assertEquals(listOf("A"), doc.all("bass-step").map { it.textContent })
-        val order = Regex("<note[ >]|<harmony").findAll(xml).map { it.value }.toList()
-        assertEquals(listOf("<harmony", "<note ", "<harmony", "<note "), order)
+        // each where the note it stands over starts
+        assertEquals(listOf(Fraction.ZERO, Fraction.of(1, 2)), harmonyTimes(xml, score))
+    }
+
+    /**
+     * A chord symbol goes by its place over the whole system, not by the voice under it: over a
+     * note the voice holds, or a rest, the chord changes with the piano's beat (J'ai encore rêvé
+     * d'elle, 2026-12-03: an Ebm7 a beat early, a Gb/Ab on the next note of the voice).
+     */
+    @Test
+    fun aChordSymbolOverAHeldNoteStartsWithTheNoteOfAnyStaffUnderIt() {
+        val voice = listOf(placed(Chord(listOf(Pitch(0, 5)), Duration(NoteType.WHOLE), Stem.UP, Fraction.ZERO, 1), 70.0))
+        val piano = (0 until 4).map { placed(Chord(listOf(Pitch(0, 3)), Duration(NoteType.QUARTER), Stem.UP, Fraction.of(it.toLong(), 4), 1), 70.0 + 50 * it) }
+        val directions = listOf(Harmony(69.0, ChordSymbol('E', -1, "m7", ChordSymbol.Kind.MINOR_SEVENTH)), Harmony(219.0, ChordSymbol('G', -1, "", ChordSymbol.Kind.MAJOR, 'A', -1)))
+        val score = ScoreReading(
+            listOf(Part(1), Part(1)),
+            listOf(ScoreMeasure(1, 0, true, true, listOf(staff(1, voice, time = TimeSignature(4, 4)).copy(directions = directions), staff(2, piano, time = TimeSignature(4, 4))))),
+        )
+        val xml = MusicXmlWriter.write(score)
+        assertEquals(listOf(Fraction.ZERO, Fraction.of(3, 4)), harmonyTimes(xml, score))
+    }
+
+    // where each harmony of the first part is in its measure: the durations before it, forward and back
+    private fun harmonyTimes(xml: String, score: ScoreReading): List<Fraction> {
+        val divisions = Regex("<divisions>(\\d+)</divisions>").find(xml)!!.groupValues[1].toLong()
+        val part = xml.substringAfter("<part id=\"P1\">").substringBefore("</part>")
+        var at = 0L
+        val times = mutableListOf<Fraction>()
+        Regex("<harmony|<forward><duration>(\\d+)|<backup><duration>(\\d+)|<note[ >](?:(?!</note>).)*?<duration>(\\d+)</duration>").findAll(part).forEach { m ->
+            when {
+                m.value == "<harmony" -> times += Fraction.of(at, 4 * divisions)
+                m.value.startsWith("<forward") -> at += m.groupValues[1].toLong()
+                m.value.startsWith("<backup") -> at -= m.groupValues[2].toLong()
+                "<chord/>" !in m.value -> at += m.groupValues[3].toLong()
+            }
+        }
+        assertEquals(1, score.parts.size.coerceAtMost(1))
+        return times
     }
 }

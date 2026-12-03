@@ -405,9 +405,11 @@ private fun containsImage(svg: ByteArray): Boolean {
  * pages it could not, or more of them (2: pages printed without their fonts, and scans; 3: the
  * text of PDFs printed without their fonts, read by OCR: tempos, endings, words, lyrics; 4: their
  * lyrics read word by word, stacked verses, no chord symbols sung; 5: chord symbols written as
- * harmonies, lyrics further under the voice, no lyrics between a piano's staves under a voice).
+ * harmonies, lyrics further under the voice, no lyrics between a piano's staves under a voice;
+ * 6: the staves a system leaves out hidden, chord symbols placed by the music of the whole
+ * system, their raised signs read again, no tempo for a title).
  */
-internal const val READER_VERSION = 5
+internal const val READER_VERSION = 6
 
 /**
  * Reads [doc] page by page under the viewer's lock ([lock]), so the pages keep being drawn between

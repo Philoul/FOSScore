@@ -24,6 +24,15 @@ import com.musigatto.fosscore.pdfscore.music.TimeSignature
  * what is drawn, and an octave-shift says so.
  */
 object MusicXmlWriter {
+    /**
+     * The groups of all the parts, drawing nothing, that a score whose systems hide staves (a PDF
+     * hiding the empty staves of a line) needs for Verovio to hide them too: it does so in a score
+     * of two groups of staves or more only (Score::ScoreDefNeedsOptimization, "condense": "auto"),
+     * and each part of several staves is one (its brace).
+     */
+    internal fun hidingGroups(score: ScoreReading): Int =
+        if (score.measures.none { m -> m.staves.any { it.hidden } }) 0 else (2 - score.parts.count { it.staves > 1 }).coerceAtLeast(0)
+
     fun write(score: ScoreReading, title: String? = null): String {
         val divisions = divisions(score)
         val out = StringBuilder()
@@ -39,9 +48,14 @@ object MusicXmlWriter {
             out.append("</identification>\n")
         }
         out.append("  <part-list>\n")
+        val groups = hidingGroups(score)
+        for (g in 1..groups) {
+            out.append("    <part-group type=\"start\" number=\"$g\"><group-symbol>none</group-symbol><group-barline>no</group-barline></part-group>\n")
+        }
         score.parts.forEachIndexed { p, part ->
             out.append("    <score-part id=\"P${p + 1}\"><part-name>${escape(part.name ?: "Part ${p + 1}")}</part-name></score-part>\n")
         }
+        for (g in groups downTo 1) out.append("    <part-group type=\"stop\" number=\"$g\"/>\n")
         out.append("  </part-list>\n")
         var firstStaff = 0
         score.parts.forEachIndexed { p, part ->
@@ -106,6 +120,19 @@ object MusicXmlWriter {
         val fixed = staves.any { it.time != null }
         var cursor = Fraction.ZERO
         staves.forEachIndexed { s, staff ->
+            // the chord symbols over the staff, each where the music of the whole system is under it
+            val harmonies = staff.directions.filterIsInstance<Harmony>()
+            if (harmonies.isNotEmpty()) {
+                if (cursor > Fraction.ZERO) out.append("      <backup><duration>${units(cursor, divisions)}</duration></backup>\n")
+                cursor = Fraction.ZERO
+                for (harmony in harmonies.sortedBy { it.x }) {
+                    val at = harmonyOnset(harmony.x, measure.staves, length)
+                    if (at > cursor) out.append("      <forward><duration>${units(at - cursor, divisions)}</duration></forward>\n")
+                    if (at < cursor) out.append("      <backup><duration>${units(cursor - at, divisions)}</duration></backup>\n")
+                    cursor = at
+                    out.append(direction(harmony, s + 1, staffCount))
+                }
+            }
             val voices = staff.events.withIndex()
                 .mapNotNull { (index, placed) ->
                     (if (fixed) cut(placed.event, length) else placed.event)?.let { IndexedValue(index, placed.copy(event = it)) }
@@ -115,7 +142,7 @@ object MusicXmlWriter {
                 if (cursor > Fraction.ZERO) out.append("      <backup><duration>${units(cursor, divisions)}</duration></backup>\n")
                 cursor = Fraction.ZERO
                 val changes = if (voice == voices.firstKey()) staff.clefChanges.toMutableList() else mutableListOf()
-                val directions = if (voice == voices.firstKey()) staff.directions.toMutableList() else mutableListOf()
+                val directions = if (voice == voices.firstKey()) staff.directions.filterNot { it is Harmony }.toMutableList() else mutableListOf()
                 val ordered = events.sortedWith(compareBy({ it.value.event.onset }, { if ((it.value.event as? Chord)?.grace == true) 0 else 1 }))
                 val tuplets = tupletMarks(ordered.map { it.value.event })
                 for ((position, indexed) in ordered.withIndex()) {
@@ -416,6 +443,17 @@ object MusicXmlWriter {
             else -> null
         }
     }
+
+    /**
+     * Where a chord symbol written at [x] starts in its measure ([length] long): with the last
+     * note or rest begun under it or before it, on any staff of the system ([staves]), not only
+     * the one it is over (a voice holding a note while the piano plays the beats); the measure's
+     * start before them all.
+     */
+    private fun harmonyOnset(x: Double, staves: List<MeasureStaff>, length: Fraction): Fraction =
+        staves.flatMap { it.events }
+            .filter { (it.event as? Chord)?.grace != true && it.box.left <= x + DIRECTION_REACH && it.event.onset < length }
+            .maxOfOrNull { it.event.onset } ?: Fraction.ZERO
 
     private fun direction(direction: Direction, staff: Int, staffCount: Int): String {
         val on = if (staffCount > 1) "<staff>$staff</staff>" else ""

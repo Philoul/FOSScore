@@ -94,7 +94,7 @@ internal class SmuflGlyphs(private val dataDir: File) {
 
     fun inline(svg: String): String {
         if (!svg.contains("font-family=\"")) return svg
-        return LEADING_GLYPHS.replace(svg) { m ->
+        return LEADING_GLYPHS.replace(lettered(svg)) { m ->
             val (x, y, rest, wrappers, font, size, text) = m.destructured
             val parts = codePoints(text).map { code -> glyph(font, "%04X".format(code)) }
             if (parts.any { it == null }) return@replace m.value
@@ -107,6 +107,23 @@ internal class SmuflGlyphs(private val dataDir: File) {
                 cursor += g.advance * scale
             }
             "$paths<text x=\"$cursor\" y=\"$y\"$rest>$wrappers"
+        }
+    }
+
+    // The flats and sharps in the middle of a text (a chord symbol's, View::DrawHarmString) as the
+    // letters chord charts write, the size of the text before them (or after): no path can be put
+    // there, where the text before ends is not known without its font.
+    private fun lettered(svg: String): String {
+        if (ACCIDENTAL.find(svg) == null) return svg
+        return TEXT.replace(svg) { text ->
+            val element = text.value
+            if (ACCIDENTAL.find(element) == null) return@replace element
+            val sizes = TEXT_SIZE.findAll(element).map { it.range.first to it.groupValues[1] }.toList()
+            ACCIDENTAL.replace(element) { glyph ->
+                val size = sizes.lastOrNull { it.first < glyph.range.first }?.second ?: sizes.firstOrNull()?.second
+                    ?: return@replace glyph.value
+                "<tspan font-size=\"${size}px\">${LETTERS[glyph.groupValues[1]]}</tspan>"
+            }
         }
     }
 
@@ -144,6 +161,23 @@ internal class SmuflGlyphs(private val dataDir: File) {
             """<text x="(-?[\d.]+)" y="(-?[\d.]+)"([^>]*)>((?:<tspan[^>]*>)*)<tspan font-family="([A-Za-z]+)" font-size="([\d.]+)px">([^<]+)</tspan>"""
         )
         private val PATH_D = Regex(""" d="([^"]+)"""")
+
+        // a text element (Verovio writes each on one line)
+        private val TEXT = Regex("""<text[^>]*>.*?</text>""")
+
+        // a flat, natural or sharp drawn in a music font in a text: the figured bass ones Verovio
+        // draws a chord symbol's with, and SMuFL's own
+        private val ACCIDENTAL = Regex(
+            """<tspan font-family="[A-Za-z]+" font-size="[\d.]+px"(?: font-style="normal")?>([--])</tspan>"""
+        )
+
+        // the size of a piece of text, not of a music font's glyph
+        private val TEXT_SIZE = Regex("""<tspan (?!font-family="(?:Leipzig|Bravura|Leland|Petaluma|Gootville)")[^>]*?font-size="([\d.]+)px"[^>]*>[^<-]""")
+
+        private val LETTERS = mapOf(
+            "" to "bb", "" to "b", "" to "♮", "" to "#", "" to "x",
+            "" to "bb", "" to "b", "" to "♮", "" to "#", "" to "x",
+        )
         private val ADVANCE = Regex("""<g c="([0-9A-F]{4})"[^>]*h-a-x="([\d.]+)"""")
     }
 }

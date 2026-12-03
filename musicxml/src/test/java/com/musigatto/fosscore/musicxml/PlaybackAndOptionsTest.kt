@@ -2,6 +2,7 @@ package com.musigatto.fosscore.musicxml
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PlaybackAndOptionsTest {
@@ -117,6 +118,18 @@ class PlaybackAndOptionsTest {
         val spec = LayoutSpec(width = 1200, height = 1800)
         assertFalse(VerovioOptions.layout(spec).has("minLastJustification"))
         assertEquals(0.0, VerovioOptions.layout(spec.copy(fileBreaks = true)).getDouble("minLastJustification"), 0.0)
+    }
+
+    /**
+     * A PDF hiding the empty staves of its lines hides them on its first page too: laid out like
+     * it, its music view did not, and showed five staves a line for its three (J'ai encore rêvé
+     * d'elle, 2026-12-03). Verovio leaves the first page whole unless told to.
+     */
+    @Test
+    fun aPdfsEmptyStavesAreHiddenOnItsFirstPageToo() {
+        val spec = LayoutSpec(width = 1200, height = 1800)
+        assertFalse(VerovioOptions.layout(spec).has("condenseFirstPage"))
+        assertTrue(VerovioOptions.layout(spec.copy(fileBreaks = true)).getBoolean("condenseFirstPage"))
     }
 
     @Test

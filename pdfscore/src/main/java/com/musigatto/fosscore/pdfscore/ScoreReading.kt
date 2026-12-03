@@ -138,6 +138,8 @@ data class MeasureStaff(
     val pedals: List<Pedal> = emptyList(),
     /** Its syllables sung where no note is drawn (lyrics over a piano part), left to right. */
     val lyrics: List<PlacedLyric> = emptyList(),
+    /** Left out of its system (its part rests there): the PDF hides it, and so does its music view. */
+    val hidden: Boolean = false,
 )
 
 /**
@@ -473,6 +475,7 @@ object ScoreReader {
         repeatEnd = near.repeatEnd,
         endingStart = near.endingStart,
         endingStop = near.endingStop,
+        hidden = true,
     )
 
     /** Each part with the name written left of its staves in [system] (its lines joined), if any. */
@@ -497,7 +500,8 @@ object ScoreReader {
      */
     private fun header(page: PageDrawing, system: StaffSystem): Header {
         val space = system.staves.first().space
-        val over = page.texts.filter { it.y < system.top - HEADER * space && words(it.text).isNotEmpty() }
+        // a title, a name has letters: a metronome mark's number ("= 100") is none
+        val over = page.texts.filter { it.y < system.top - HEADER * space && it.text.any { c -> c.isLetter() } }
         val largest = over.maxOfOrNull { it.size } ?: return Header()
         val titles = over.filter { it.size >= largest - 0.5 }
         // a text drawn twice is one text

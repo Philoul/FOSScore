@@ -29,6 +29,28 @@ class ChordSymbolsTest {
         assertEquals(ChordSymbol('B', -1, "m", ChordSymbol.Kind.MINOR), ChordSymbols.parse("B’m"))
     }
 
+    /**
+     * The small signs raised over a chord's line (J'ai encore rêvé d'elle, 2026-12-03: Ebm7, Bb7,
+     * Bb7#5, Cm7(b5), Ab7sus4), as the text reader reads them: a 7 read "?" or "’" after the
+     * root's flat or the chord's kind, a sharp read "4" and a flat read "6" between the 7 and the
+     * note they alter, the 4 of a sus read "*".
+     */
+    @Test
+    fun aChordsRaisedSignsReadForOthersAreThemselvesAgain() {
+        assertEquals(ChordSymbol('E', -1, "m7", ChordSymbol.Kind.MINOR_SEVENTH), ChordSymbols.parse("Ebm?"))
+        assertEquals(ChordSymbol('E', -1, "m7", ChordSymbol.Kind.MINOR_SEVENTH), ChordSymbols.parse("Ebm’"))
+        assertEquals(ChordSymbol('B', -1, "7", ChordSymbol.Kind.DOMINANT), ChordSymbols.parse("Bb?"))
+        assertEquals(ChordSymbol('B', -1, "7#5", ChordSymbol.Kind.AUGMENTED_SEVENTH), ChordSymbols.parse("Bb745"))
+        assertEquals(ChordSymbol('C', 0, "m7b5", ChordSymbol.Kind.HALF_DIMINISHED), ChordSymbols.parse("Cm765"))
+        assertEquals("7sus4", ChordSymbols.parse("Ab’sus*")?.written)
+        // Cm7(b5): its "(b" read ">", its ")" left alone
+        assertEquals(ChordSymbol('C', 0, "m7b5", ChordSymbol.Kind.HALF_DIMINISHED), ChordSymbols.parse("Cm7>5)"))
+        assertEquals(ChordSymbol('C', 0, "m7(b5)", ChordSymbol.Kind.HALF_DIMINISHED), ChordSymbols.parse("Cm7(b5)"))
+        // a flat right after the root is still one ("B’m"), and a 6 chord stays one
+        assertEquals(ChordSymbol('A', 0, "6", ChordSymbol.Kind.MAJOR_SIXTH), ChordSymbols.parse("A6"))
+        assertEquals(ChordSymbol('C', 0, "7b9", ChordSymbol.Kind.DOMINANT), ChordSymbols.parse("C769"))
+    }
+
     @Test
     fun wordsAreNoChords() {
         assertNull(ChordSymbols.parse("Elle"))

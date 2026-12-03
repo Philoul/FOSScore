@@ -117,6 +117,9 @@ internal object VerovioOptions {
             put("justificationStaff", 0.0)
             // and its last line goes across the page, as the PDF's
             put("minLastJustification", 0.0)
+            // the staves the PDF hides on a line (a part resting there) hidden on its first page
+            // too: Verovio leaves that page whole otherwise
+            put("condenseFirstPage", true)
         }
     }
 

@@ -148,7 +148,7 @@ class DirectionsTest {
         val y = top - 2 * space
         val texts = listOf(DrawnText("25", "ocr", 60.0, y, 8.0), DrawnText("D", "ocr", 100.0, y, 8.0), DrawnText("A", "ocr", 150.0, y, 8.0), DrawnText("Bm", "ocr", 200.0, y, 8.0))
         assertEquals(
-            listOf(Harmony(100.0, ChordSymbol('D', 0, "", ChordSymbol.Kind.MAJOR)), Harmony(150.0, ChordSymbol('A', 0, "", ChordSymbol.Kind.MAJOR)), Harmony(200.0, ChordSymbol('B', 0, "m", ChordSymbol.Kind.MINOR))),
+            listOf(Harmony(102.0, ChordSymbol('D', 0, "", ChordSymbol.Kind.MAJOR)), Harmony(152.0, ChordSymbol('A', 0, "", ChordSymbol.Kind.MAJOR)), Harmony(204.0, ChordSymbol('B', 0, "m", ChordSymbol.Kind.MINOR))),
             read(emptyList(), texts),
         )
     }
@@ -157,7 +157,7 @@ class DirectionsTest {
     @Test
     fun aRunOfChordsIsSplitWhereEachIsWritten() {
         val text = DrawnText("Ebm  Gb/Ab", "ocr-lyrics", 100.0, top - 2 * space, 8.0, width = 100.0)
-        assertEquals(listOf("E" to 100.0, "G" to 150.0), read(emptyList(), listOf(text)).map { (it as Harmony).chord.step.toString() to it.x })
+        assertEquals(listOf("E" to 105.0, "G" to 155.0), read(emptyList(), listOf(text)).map { (it as Harmony).chord.step.toString() to it.x })
     }
 
     /** A line of lyrics over the staff gives no chord, its lone capital "A" no more than the rest. */
@@ -178,11 +178,24 @@ class DirectionsTest {
         assertEquals(listOf(Words(200.0, "rall.")), read(emptyList(), texts))
     }
 
+    /**
+     * A chord stands a little into its text, up to its middle: written centred over its beat it
+     * may start left of the barline of its measure (Gb/Ab over measure 53 of J'ai encore rêvé
+     * d'elle, 3 points before it, went into measure 52, 2026-12-03).
+     */
+    @Test
+    fun aChordStandsALittleIntoItsText() {
+        val y = top - 2 * space
+        val texts = listOf(DrawnText("Ebm", "ocr", 100.0, y, 8.0), DrawnText("Gb/Ab", "ocr", 197.0, y, 8.0))
+        // over a barline at 200: one space into it, past the barline
+        assertEquals(listOf(105.0, 202.0), read(emptyList(), texts).map { it.x })
+    }
+
     /** A row of chords may say how to play as well ("a tempo"): still a row of chords, its words a direction. */
     @Test
     fun aRowOfChordsWithDirectionsGivesBoth() {
         val y = top - 2 * space
         val texts = listOf(DrawnText("Bm", "ocr", 100.0, y, 8.0), DrawnText("a tempo", "ocr", 150.0, y, 8.0))
-        assertEquals(listOf(Harmony(100.0, ChordSymbol('B', 0, "m", ChordSymbol.Kind.MINOR)), Words(150.0, "a tempo")), read(emptyList(), texts))
+        assertEquals(listOf(Harmony(104.0, ChordSymbol('B', 0, "m", ChordSymbol.Kind.MINOR)), Words(150.0, "a tempo")), read(emptyList(), texts))
     }
 }

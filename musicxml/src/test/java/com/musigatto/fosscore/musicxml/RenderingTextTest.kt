@@ -92,6 +92,24 @@ class RenderingTextTest {
         }
     }
 
+    /**
+     * A chord symbol's flat or sharp is a SMuFL glyph in the middle of its text (View::DrawHarmString):
+     * MuPDF, without the font, left a blank ("E m" for Ebm, "G /A" for Gb/Ab, 2026-12-03). It is
+     * written b or #, as chord charts write them, the size of the text around it.
+     */
+    @Test
+    fun aChordsFlatsAndSharpsAreWrittenAsLetters() {
+        val svg = """<text x="10" y="20" font-family="Times,serif" font-size="0px"><tspan font-size="36px">E</tspan>""" +
+            """<tspan font-family="Leipzig" font-size="54px" font-style="normal">""" + "" + """</tspan><tspan font-size="36px">m</tspan>""" +
+            """<tspan font-family="Leipzig" font-size="54px" font-style="normal">""" + "" + """</tspan></text>"""
+        val out = SmuflGlyphs(File("does-not-exist")).inline(svg)
+        assertEquals(
+            """<text x="10" y="20" font-family="Times,serif" font-size="0px"><tspan font-size="36px">E</tspan>""" +
+                """<tspan font-size="36px">b</tspan><tspan font-size="36px">m</tspan><tspan font-size="36px">#</tspan></text>""",
+            out,
+        )
+    }
+
     @Test
     fun unknownGlyphsAreLeftAsText() {
         val svg = """<text x="1" y="2"><tspan font-family="Leipzig" font-size="10px">X</tspan></text>"""

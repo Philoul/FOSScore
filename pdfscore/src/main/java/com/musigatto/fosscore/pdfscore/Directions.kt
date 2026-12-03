@@ -105,7 +105,10 @@ object Directions {
                 val (_, left, text) = word
                 val chord = ChordSymbols.withoutNumber(text)
                 val symbol = ChordSymbols.parse(chord) ?: ChordSymbols.parse(chord.trimEnd('?', '’', '\'', ')', '.')) ?: return@mapNotNull null
-                Harmony(left + (text.length - chord.length) * char, symbol)
+                // where it stands: a little into it, up to its middle, as a chord written centred
+                // over its beat may start left of it, before the barline of its measure (Gb/Ab
+                // over measure 53 of J'ai encore rêvé d'elle went into 52)
+                Harmony(left + (text.length - chord.length) * char + minOf(chord.length * char / 2, CHORD_INSET * space), symbol)
             }
         }
         return found.sortedBy { it.x }.fold(listOf()) { kept, h -> if (kept.any { it.chord == h.chord && abs(it.x - h.x) <= TWICE * space }) kept else kept + h }
@@ -148,6 +151,9 @@ object Directions {
 
     /** How far under a row of chords (in spaces) a text is still on it. */
     private const val ROW = 1.0
+
+    // how far into a chord symbol (in spaces, its middle at most) is where it stands
+    private const val CHORD_INSET = 1.0
 
     /** A character's width, as a share of the text's size (a guess good enough to place a chord). */
     private const val CHAR_WIDTH = 0.5

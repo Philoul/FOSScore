@@ -351,9 +351,10 @@ private fun containsImage(svg: ByteArray): Boolean {
  * one, and a companion an older reader wrote is read again. Bumped when the reader learns to read
  * pages it could not, or more of them (2: pages printed without their fonts, and scans; 3: the
  * text of PDFs printed without their fonts, read by OCR: tempos, endings, words, lyrics; 4: their
- * lyrics read word by word, stacked verses, no chord symbols sung).
+ * lyrics read word by word, stacked verses, no chord symbols sung; 5: chord symbols written as
+ * harmonies, lyrics further under the voice, no lyrics between a piano's staves under a voice).
  */
-internal const val READER_VERSION = 4
+internal const val READER_VERSION = 5
 
 /**
  * Reads [doc] page by page under the viewer's lock ([lock]), so the pages keep being drawn between

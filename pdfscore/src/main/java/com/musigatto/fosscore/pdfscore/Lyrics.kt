@@ -61,6 +61,9 @@ object Lyrics {
         return staves.mapIndexed { s, (reading, measures) ->
             // a keyboard's left hand (the lower staff of its brace) sings nothing: what is under it is no lyric
             if (braces.any { it.last == s && it.first < s }) return@mapIndexed reading to measures
+            // a keyboard under a voice (a staff of the system out of any brace) sings nothing either:
+            // what is between its staves is accents and dynamics
+            if (braces.any { it.first == s && it.last > s } && staves.indices.any { o -> braces.none { o in it } }) return@mapIndexed reading to measures
             val texts = byStaff[s] ?: return@mapIndexed reading to measures
             val space = reading.staff.space
             val sung = mutableMapOf<PlacedEvent, List<Lyric>>()
@@ -68,11 +71,20 @@ object Lyrics {
             // verse 1 is the line nearest the staff: the top one under it, the bottom one over it;
             // a word or two alone on a line (a word read between the lyrics and the staff) after the lines of lyrics
             val (written, under) = rows(texts, space).partition { row -> row.first().y < reading.staff.top }
-            // over a staff with its lyrics under it, or in a row mostly of chord symbols ("E", a
-            // chord misread, among them), what is written is chords and directions: not sung
-            val sungUnder = under.any { row -> row.sumOf { words(it).size } >= FULL_ROW }
-            val over = if (sungUnder) emptyList() else written.filterNot { row -> chords(row) }
-            (under + over.reversed()).sortedBy { row -> if (row.sumOf { words(it).size } >= FULL_ROW) 0 else 1 }.forEachIndexed { r, row ->
+            // what is written over a staff is never mixed with what is under it: one side is sung,
+            // the one with whole lines of lyrics (under first), else the one with more words (a
+            // stray word read under the staff is no reason to drop the words over it). A row mostly
+            // of chord symbols ("E", a chord misread, among them) is chords and directions, never sung
+            val over = written.filterNot { row -> chords(row) }
+            val count = { rows: List<List<DrawnText>> -> rows.sumOf { row -> row.sumOf { words(it).size } } }
+            val full = { rows: List<List<DrawnText>> -> rows.any { row -> row.sumOf { words(it).size } >= FULL_ROW } }
+            val side = when {
+                full(under) -> under
+                full(over) -> over.reversed()
+                count(under) >= count(over) -> under
+                else -> over.reversed()
+            }
+            side.sortedBy { row -> if (row.sumOf { words(it).size } >= FULL_ROW) 0 else 1 }.forEachIndexed { r, row ->
                 val line = sung(row.sortedBy { it.x }, measures, space, r + 1)
                 line.onNotes.forEach { (note, lyric) -> sung[note] = sung[note].orEmpty() + lyric }
                 floating += line.floating
@@ -124,11 +136,12 @@ object Lyrics {
             !(text.font == DrawnText.READ_LYRICS_FONT && CHORD.matches(words))
     }
 
-    /** A row of words half or more of which are chord symbols ("Gb/Ab", "Db", "Bb7"). */
-    private fun chords(row: List<DrawnText>): Boolean {
-        val words = row.flatMap { words(it) }
-        return words.isNotEmpty() && 2 * words.count { CHORD.matches(it.text) } >= words.size
-    }
+    /**
+     * A row of words half or more of which are chord symbols ("Gb/Ab", "Db", "Bb7", a lone "D"),
+     * a measure's number before them set aside ([ChordSymbols.isRow]): the measure's number is no
+     * lyric, so it is put back first.
+     */
+    private fun chords(row: List<DrawnText>): Boolean = ChordSymbols.isRow(row.sortedBy { it.x }.flatMap { words(it) }.map { it.text }.filterNot { Directions.isWords(it) })
 
     /** One word of a run: its text and the x of its middle, estimated from the characters before it. */
     private class Word(val text: String, val x: Double)
@@ -224,7 +237,7 @@ object Lyrics {
     private const val DASHES = "-‐‑–—"
 
     /** How far from its staff (in spaces) a lyric is written. */
-    private const val BAND = 5.0
+    private const val BAND = 6.0
 
     /** How far under a line of lyrics (in spaces, between baselines) the next verse may be. */
     private const val VERSE_STEP = 3.0

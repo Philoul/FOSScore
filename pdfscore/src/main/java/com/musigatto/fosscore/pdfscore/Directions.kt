@@ -14,6 +14,9 @@ data class TempoMark(override val x: Double, val beat: NoteType, val dots: Int, 
 /** Words over the music that say how to play it ("Rall.", "a tempo", "cresc.", "D.S. al Coda"). */
 data class Words(override val x: Double, val text: String) : Direction
 
+/** A chord symbol over the music ("Gb/Ab"), where it is written. */
+data class Harmony(override val x: Double, val chord: ChordSymbol) : Direction
+
 /** A sign a jump goes to: a segno ("D.S." jumps back to it) or a coda ("To Coda" jumps on to it). */
 data class Mark(override val x: Double, val kind: Kind) : Direction {
     enum class Kind { SEGNO, CODA }
@@ -51,7 +54,11 @@ object Directions {
                 ?.let { PER_MINUTE.find(it.text)?.groupValues?.get(1)?.toIntOrNull() }
                 ?.let { TempoMark(note.box.left, beat, dots, it) }
         }
+        // the same words read twice at one place (outlines read as words and as a line of text): once
         val words = page.texts.filter { over(it.y) && across(it.x) && isWords(it.text) }.map { Words(it.x, it.text.trim()) }
+            .sortedBy { it.x }
+            .fold(listOf<Words>()) { kept, w -> if (kept.any { it.text.equals(w.text, ignoreCase = true) && abs(it.x - w.x) <= TWICE * space }) kept else kept + w }
+        val harmonies = harmonies(page.texts.filter { over(it.y) && across(it.x) }, space)
         val marks = page.glyphs.filter { over(it.box.bottom) && across(it.box.left) }.mapNotNull { glyph ->
             when (glyph.name) {
                 "segno" -> Mark(glyph.box.left, Mark.Kind.SEGNO)
@@ -71,7 +78,37 @@ object Directions {
                 else -> null
             }
         }
-        (tempos + words + marks + margin).sortedBy { it.x }
+        (tempos + words + harmonies + marks + margin).sortedBy { it.x }
+    }
+
+    /**
+     * The chord symbols of [texts] (over a staff): their words in rows, each word where it is
+     * written (by its share of a text read with its width, else by its characters); a row of chords
+     * ([ChordSymbols.isRow]) gives one for each, the same chord read twice at one place once.
+     */
+    private fun harmonies(texts: List<DrawnText>, space: Double): List<Harmony> {
+        val words = texts.flatMap { text ->
+            val read = text.text
+            val char = text.width?.let { it / read.length.coerceAtLeast(1) } ?: (CHAR_WIDTH * text.size)
+            Regex("""\S+""").findAll(read).map { m -> Triple(text.y, text.x + m.range.first * char, m.value) to char }.toList()
+        }
+        val rows = mutableListOf<MutableList<Pair<Triple<Double, Double, String>, Double>>>()
+        for (word in words.sortedBy { it.first.first }) {
+            val row = rows.lastOrNull()?.takeIf { word.first.first - it.first().first.first <= ROW * space }
+            if (row != null) row += word else rows += mutableListOf(word)
+        }
+        val found = rows.flatMap { row ->
+            val ordered = row.sortedBy { it.first.second }
+            // a row of chords may say how to play too ("rall.", "a tempo"): those words are no chords
+            if (!ChordSymbols.isRow(ordered.map { it.first.third }.filterNot { isWords(it) })) return@flatMap emptyList()
+            ordered.mapNotNull { (word, char) ->
+                val (_, left, text) = word
+                val chord = ChordSymbols.withoutNumber(text)
+                val symbol = ChordSymbols.parse(chord) ?: ChordSymbols.parse(chord.trimEnd('?', '’', '\'', ')', '.')) ?: return@mapNotNull null
+                Harmony(left + (text.length - chord.length) * char, symbol)
+            }
+        }
+        return found.sortedBy { it.x }.fold(listOf()) { kept, h -> if (kept.any { it.chord == h.chord && abs(it.x - h.x) <= TWICE * space }) kept else kept + h }
     }
 
     /**
@@ -105,6 +142,15 @@ object Directions {
 
     /** Whether [text] is a tempo or expression word ("Rall.", "a tempo"), not a lyric. */
     fun isWords(text: String): Boolean = WORDS.containsMatchIn(text)
+
+    /** How near (in spaces) the same words or chord read twice are: one. */
+    private const val TWICE = 1.5
+
+    /** How far under a row of chords (in spaces) a text is still on it. */
+    private const val ROW = 1.0
+
+    /** A character's width, as a share of the text's size (a guess good enough to place a chord). */
+    private const val CHAR_WIDTH = 0.5
 
     /** How far left of a system (in spaces) a coda or segno in its margin may be. */
     private const val MARGIN_REACH = 8.0

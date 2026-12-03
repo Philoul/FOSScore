@@ -425,6 +425,13 @@ object MusicXmlWriter {
                 Mark.Kind.SEGNO -> "      <direction placement=\"above\"><direction-type><segno/></direction-type>$on<sound segno=\"segno\"/></direction>\n"
                 Mark.Kind.CODA -> "      <direction placement=\"above\"><direction-type><coda/></direction-type>$on<sound coda=\"coda\"/></direction>\n"
             }
+            // a chord symbol: its root, its kind as written, its bass
+            is Harmony -> with(direction.chord) {
+                "      <harmony placement=\"above\"><root><root-step>$step</root-step>" + (if (alter != 0) "<root-alter>$alter</root-alter>" else "") + "</root>" +
+                    "<kind text=\"${escape(written)}\">${kind.musicXml}</kind>" +
+                    (bassStep?.let { "<bass><bass-step>$it</bass-step>" + (if (bassAlter != 0) "<bass-alter>$bassAlter</bass-alter>" else "") + "</bass>" } ?: "") +
+                    "$on</harmony>\n"
+            }
             is Words -> "      <direction placement=\"above\"><direction-type><words>${escape(direction.text)}</words></direction-type>$on" +
                 (jump(direction.text)?.let { "<sound $it/>" } ?: "") + "</direction>\n"
             is TempoMark -> {

@@ -502,4 +502,24 @@ class MusicXmlWriterTest {
         val notes = parse(MusicXmlWriter.write(score)).all("note")
         assertEquals(listOf(1, 0, 0), notes.map { it.all("staccato").size })
     }
+
+    /** A chord symbol over the music: a harmony, its root, kind and bass, before the note it stands over. */
+    @Test
+    fun chordSymbolsAreHarmonies() {
+        val events = listOf(
+            placed(Chord(listOf(Pitch(0, 5)), Duration(NoteType.HALF), Stem.UP, Fraction.ZERO, 1), 70.0),
+            placed(Chord(listOf(Pitch(0, 5)), Duration(NoteType.HALF), Stem.UP, Fraction.of(1, 2), 1), 150.0),
+        )
+        val directions = listOf(Harmony(68.0, ChordSymbol('G', -1, "", ChordSymbol.Kind.MAJOR, 'A', -1)), Harmony(148.0, ChordSymbol('B', -1, "m7", ChordSymbol.Kind.MINOR_SEVENTH)))
+        val score = ScoreReading(listOf(Part(1)), listOf(ScoreMeasure(1, 0, true, true, listOf(staff(1, events, time = TimeSignature(4, 4)).copy(directions = directions)))))
+        val xml = MusicXmlWriter.write(score)
+        val doc = parse(xml)
+        assertEquals(listOf("G", "B"), doc.all("root-step").map { it.textContent })
+        assertEquals(listOf("-1", "-1"), doc.all("root-alter").map { it.textContent })
+        assertEquals(listOf("major", "minor-seventh"), doc.all("kind").map { it.textContent })
+        assertEquals(listOf("", "m7"), doc.all("kind").map { it.getAttribute("text") })
+        assertEquals(listOf("A"), doc.all("bass-step").map { it.textContent })
+        val order = Regex("<note[ >]|<harmony").findAll(xml).map { it.value }.toList()
+        assertEquals(listOf("<harmony", "<note ", "<harmony", "<note "), order)
+    }
 }

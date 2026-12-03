@@ -138,4 +138,51 @@ class DirectionsTest {
             Directions.endings(page, Staves.find(page)).single(),
         )
     }
+
+    /**
+     * The row of chord symbols over the staff gives its chords, each where it is written; a
+     * measure's number before it is none (Né en 17 à Leidenstadt: "25 D A Bm").
+     */
+    @Test
+    fun aRowOfChordSymbolsGivesItsChords() {
+        val y = top - 2 * space
+        val texts = listOf(DrawnText("25", "ocr", 60.0, y, 8.0), DrawnText("D", "ocr", 100.0, y, 8.0), DrawnText("A", "ocr", 150.0, y, 8.0), DrawnText("Bm", "ocr", 200.0, y, 8.0))
+        assertEquals(
+            listOf(Harmony(100.0, ChordSymbol('D', 0, "", ChordSymbol.Kind.MAJOR)), Harmony(150.0, ChordSymbol('A', 0, "", ChordSymbol.Kind.MAJOR)), Harmony(200.0, ChordSymbol('B', 0, "m", ChordSymbol.Kind.MINOR))),
+            read(emptyList(), texts),
+        )
+    }
+
+    /** A run of chords read as one text, with its width: each chord at its share of it. */
+    @Test
+    fun aRunOfChordsIsSplitWhereEachIsWritten() {
+        val text = DrawnText("Ebm  Gb/Ab", "ocr-lyrics", 100.0, top - 2 * space, 8.0, width = 100.0)
+        assertEquals(listOf("E" to 100.0, "G" to 150.0), read(emptyList(), listOf(text)).map { (it as Harmony).chord.step.toString() to it.x })
+    }
+
+    /** A line of lyrics over the staff gives no chord, its lone capital "A" no more than the rest. */
+    @Test
+    fun aLineOfLyricsOverTheStaffGivesNoChord() {
+        val y = top - 2 * space
+        val texts = listOf("A", "la", "claire", "fon-", "taine").mapIndexed { i, w -> DrawnText(w, "font_1", 100.0 + 30 * i, y, 10.0) }
+        assertEquals(emptyList<Direction>(), read(emptyList(), texts))
+    }
+
+    /**
+     * The same words read twice at one place (outlines read as words and as a line of text) are
+     * written once: J'ai encore rêvé d'elle, measure 73, had two "Rall." one over the other.
+     */
+    @Test
+    fun wordsReadTwiceAreOneDirection() {
+        val texts = listOf(DrawnText("rall.", "ocr", 200.0, top - 2 * space, 8.0), DrawnText("rall.", "ocr-lyrics", 200.5, top - 2.2 * space, 8.0, width = 15.0))
+        assertEquals(listOf(Words(200.0, "rall.")), read(emptyList(), texts))
+    }
+
+    /** A row of chords may say how to play as well ("a tempo"): still a row of chords, its words a direction. */
+    @Test
+    fun aRowOfChordsWithDirectionsGivesBoth() {
+        val y = top - 2 * space
+        val texts = listOf(DrawnText("Bm", "ocr", 100.0, y, 8.0), DrawnText("a tempo", "ocr", 150.0, y, 8.0))
+        assertEquals(listOf(Harmony(100.0, ChordSymbol('B', 0, "m", ChordSymbol.Kind.MINOR)), Words(150.0, "a tempo")), read(emptyList(), texts))
+    }
 }

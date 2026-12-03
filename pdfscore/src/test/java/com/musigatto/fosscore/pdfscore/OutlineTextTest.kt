@@ -193,6 +193,148 @@ class OutlineTextTest {
         assertEquals(listOf(first.map { boxOf(it) }, second.map { boxOf(it) }), lines.map { it.parts })
     }
 
+    /**
+     * A line of lyrics whose letters are each a fill of their own is read word by word: the
+     * letters of a word (closer than a word space) are one part, so that no word is set apart
+     * letter by letter (read as one long word, the whole line glued); a letter named as a music
+     * symbol at the line's edge (a "J" named a tuplet's 6) is part of its word, not left out
+     * (J'ai encore rêvé d'elle: "Juste pour mon" read as "stepourmon").
+     */
+    @Test
+    fun lettersDrawnOneByOneAreReadWordByWord() {
+        val t = top + 7 * space
+        val b = top + 8 * space
+        // two words of three letters, 0.5 apart within a word, 3 between the words
+        fun word(left: Double, fill: Int) = (0 until 3).map { rect(left + 4.5 * it, t, left + 4.5 * it + 4.0, b, fill = fill + it) }
+        val first = word(105.0, 70)
+        val second = word(121.5, 80)
+        val named = DrawnGlyph("tuplet6", Box(100.5, t, 104.5, b))
+        val line = OutlineText.spots(PageDrawing(600.0, 800.0, listOf(named), staff, first + second, emptyList())).single { it.kind == OutlineText.Kind.LYRICS }
+        assertEquals(listOf(Box(100.5, t, 118.0, b), boxOf(second)), line.parts)
+    }
+
+    /**
+     * The small marks of a line of lyrics (an apostrophe, an i's dot, a hyphen) are of the line
+     * whose letters they stand among: one first on the line set its height, and the letters after
+     * it made a second line (J'ai encore rêvé d'elle: "Je l'ai rê-vé si fort" read in two halves).
+     */
+    @Test
+    fun smallMarksAreOfTheLineOfTheirLetters() {
+        val t = top + 7 * space
+        val b = top + 8 * space
+        val apostrophe = rect(100.0, t - 0.4 * space, 100.8, t + 0.1 * space, fill = 90)
+        val dot = rect(103.0, t - 0.3 * space, 103.8, t - 0.1 * space, fill = 91)
+        val letters = (0 until 4).map { rect(106.0 + 12 * it, t, 110.0 + 12 * it, b, fill = 92 + it) }
+        val hyphen = rect(113.0, t + 0.5 * space, 115.0, t + 0.65 * space, fill = 99)
+        val lines = OutlineText.spots(PageDrawing(600.0, 800.0, emptyList(), staff, listOf(apostrophe, dot, hyphen) + letters, emptyList()))
+            .filter { it.kind == OutlineText.Kind.LYRICS }
+        assertEquals(1, lines.size)
+        assertEquals(100.0, lines.single().box.left, 1e-9)
+    }
+
+    /**
+     * Two verses close together: a mark at the top of the lower one's letters, within the reach of
+     * the upper one's descenders, is the lower one's (the line whose middle is nearest): taken by
+     * the upper one, the lower one's "N'ou" was read as two words (Lettre à France, measure 35).
+     */
+    @Test
+    fun aMarkGoesToTheLineWhoseMiddleIsNearest() {
+        val upper = listOf(rect(100.0, 130.0, 104.0, 135.0, fill = 1), rect(106.0, 130.0, 110.0, 141.0, fill = 2), rect(150.0, 130.0, 154.0, 135.0, fill = 3), rect(250.0, 130.0, 254.0, 135.0, fill = 4))
+        val n = rect(200.0, 139.0, 204.0, 144.0, fill = 5)
+        val o = rect(206.5, 139.0, 210.5, 144.0, fill = 6)
+        val apostrophe = rect(204.6, 138.6, 205.4, 140.4, fill = 7)
+        val lower = listOf(n, o, rect(120.0, 139.0, 124.0, 144.0, fill = 8), rect(260.0, 139.0, 264.0, 144.0, fill = 9))
+        val lines = OutlineText.spots(PageDrawing(600.0, 800.0, emptyList(), staff, upper + lower + apostrophe, emptyList())).filter { it.kind == OutlineText.Kind.LYRICS }
+        val second = lines.single { it.box.bottom == 144.0 }
+        assertTrue(second.parts.any { it.left == 200.0 && it.right == 210.5 })
+    }
+
+    /**
+     * A letter goes to the line whose middle is nearest, not to the first one it may be of: a
+     * measure number written a little lower at the line's start took the small letters after a
+     * capital, and "N'ou" was read as "N'" and "ou" (Lettre à France, measure 35).
+     */
+    @Test
+    fun aLetterGoesToTheLineWhoseMiddleIsNearest() {
+        val t = top + 7 * space
+        val number = listOf(rect(70.0, t + 4.8, 74.0, t + 10.5, fill = 1), rect(75.0, t + 4.8, 79.0, t + 10.5, fill = 2))
+        val capital = rect(100.0, t, 104.0, t + 7.4, fill = 3)
+        val small = (0 until 3).map { rect(104.5 + 4.5 * it, t + 2.5, 108.5 + 4.5 * it, t + 7.4, fill = 4 + it) }
+        val lines = OutlineText.spots(PageDrawing(600.0, 800.0, emptyList(), staff, number + capital + small, emptyList())).filter { it.kind == OutlineText.Kind.LYRICS }
+        assertTrue(lines.any { line -> line.parts.any { it.left == 100.0 && it.right == 117.5 } })
+    }
+
+    /**
+     * A letter drawn as a short line (an "l"), and the letters named as symbols before it, are of
+     * the line of lyrics they stand on: the "l" broke the chain, and "Je l'" was never read.
+     */
+    @Test
+    fun aLetterDrawnAsALineIsOfItsLine() {
+        val t = top + 7 * space
+        val b = top + 8 * space
+        val named = listOf(DrawnGlyph("tuplet6", Box(90.0, t - 0.3 * space, 93.5, b)), DrawnGlyph("noteheadCircleX", Box(94.5, t, 98.5, b)))
+        val l = DrawnLine(103.0, t - 0.3 * space, 103.0, b, 0.8)
+        val letters = (0 until 4).map { rect(108.0 + 12 * it, t, 112.0 + 12 * it, b, fill = 92 + it) }
+        val line = OutlineText.spots(PageDrawing(600.0, 800.0, named, staff + l, letters, emptyList())).single { it.kind == OutlineText.Kind.LYRICS }
+        assertEquals(90.0, line.box.left, 1e-9)
+    }
+
+    /**
+     * Verses stacked under a staff are all read, however many: each line right under the one
+     * before it is a verse of the staff, past the depth where a first line is looked for (J'ai
+     * encore rêvé d'elle, page 5: the second verse was never read).
+     */
+    @Test
+    fun stackedVersesAreAllRead() {
+        fun verse(t: Double, fill: Int) = (0 until 4).flatMap { text(100.0 + 40 * it, t, 125.0 + 40 * it, t + space, fill = fill + it) }
+        // the staff's bottom at 120: verses 4, 5.8 and 7.6 spaces under it
+        val verses = listOf(140.0, 149.0, 158.0)
+        val lines = OutlineText.spots(PageDrawing(600.0, 800.0, emptyList(), staff, verses.flatMapIndexed { i, t -> verse(t, 100 + 10 * i) }, emptyList()))
+            .filter { it.kind == OutlineText.Kind.LYRICS }
+        assertEquals(verses.map { it + space }, lines.map { it.box.bottom }.sorted())
+    }
+
+    /**
+     * One fill whose outlines are on two verses (their hyphens drawn as one path) joins no two
+     * lines: each outline is of the line it is on (J'ai encore rêvé d'elle, page 5: both verses
+     * grown into one box were read as nothing).
+     */
+    @Test
+    fun aFillAcrossTwoVersesJoinsNoLines() {
+        fun verse(t: Double, fill: Int) = (0 until 4).flatMap { text(100.0 + 40 * it, t, 125.0 + 40 * it, t + space, fill = fill + it) }
+        val hyphens = listOf(rect(130.0, 142.0, 134.0, 142.8, fill = 200), rect(130.0, 151.0, 134.0, 151.8, fill = 200))
+        val lines = OutlineText.spots(PageDrawing(600.0, 800.0, emptyList(), staff, verse(140.0, 100) + verse(149.0, 110) + hyphens, emptyList()))
+            .filter { it.kind == OutlineText.Kind.LYRICS }
+        assertEquals(listOf(145.0, 154.0), lines.map { it.box.bottom }.sorted())
+    }
+
+    /** A word whose letters were all named as music symbols ("je" as a parenthesis and a circled x head) is read with its line. */
+    @Test
+    fun aWordOfNamedLettersIsReadWithItsLine() {
+        val t = top + 7 * space
+        val b = top + 8 * space
+        val letters = (0 until 3).map { rect(100.0 + 12 * it, t, 104.0 + 12 * it, b, fill = 92 + it) }
+        val named = listOf(DrawnGlyph("noteheadParenthesisRight", Box(150.0, t, 152.0, b + 0.3 * space)), DrawnGlyph("noteheadCircleX", Box(152.5, t, 156.5, b)))
+        // a symbol alone at the lyrics' height, no letter by it, makes no line
+        val alone = DrawnGlyph("noteheadCircleX", Box(400.0, t, 404.0, b))
+        val lines = OutlineText.spots(PageDrawing(600.0, 800.0, named + alone, staff, letters, emptyList())).filter { it.kind == OutlineText.Kind.LYRICS }
+        assertEquals(listOf(100.0 to 156.5), lines.map { it.box.left to it.box.right })
+    }
+
+    /**
+     * Words read apart within one part come back each at its own place, so that each is sung on its
+     * note; a word the reader cut ("S'" "aiment", close together) stays one.
+     */
+    @Test
+    fun wordsReadApartInOnePartKeepTheirPlaces() {
+        // letters 1 apart: one part, 100 to 159
+        val part = (0 until 6).map { rect(100.0 + 10 * it, top + 7 * space, 109.0 + 10 * it, top + 8 * space, fill = 20) }
+        val line = OutlineText.spots(PageDrawing(600.0, 800.0, emptyList(), staff, part, emptyList())).single { it.kind == OutlineText.Kind.LYRICS }
+        val read = OutlineText.spreadWords(line, listOf(Triple(0.0, 4.0, "S'"), Triple(4.5, 25.0, "aiment"), Triple(32.0, 59.0, "tant")))
+        assertEquals(listOf("S'aiment", "tant"), read.map { it.second })
+        assertEquals(listOf(100.0 to 125.0, 132.0 to 159.0), read.map { it.first.left to it.first.right })
+    }
+
     /** A line of lyrics between two systems (under the one, over the other) is read once. */
     @Test
     fun aLineBetweenTwoSystemsIsReadOnce() {

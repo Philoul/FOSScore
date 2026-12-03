@@ -150,6 +150,65 @@ class LyricsTest {
         assertEquals(listOf(null, null, null, Lyric("A", Syllabic.SINGLE)), sung(heads, texts))
     }
 
+    /**
+     * What is written over a staff that has its lyrics under it is no lyrics: chord symbols,
+     * directions (J'ai encore rêvé d'elle: the chords over the voice were sung as a verse, written
+     * on the lyrics' line).
+     */
+    @Test
+    fun overAStaffWithLyricsUnderItNothingIsSung() {
+        val heads = listOf(head(100.0), head(130.0), head(160.0))
+        val texts = listOf("Juste", "pour", "toi").mapIndexed { i, w -> DrawnText(w, "font_1", 100.0 + 30 * i, top + 7 * space, 10.0) } +
+            listOf("Ebm", "Gb", "Ab").mapIndexed { i, w -> DrawnText(w, "font_1", 100.0 + 30 * i, top - 2 * space, 10.0) }
+        assertEquals(listOf(listOf("Juste"), listOf("pour"), listOf("toi")), lyricsOf(attached(heads, texts)).map { l -> l.map { it.text } })
+    }
+
+    /**
+     * A row over a staff made mostly of chord symbols is no line of lyrics, even with a chord
+     * misread among them ("E b7"): its words were sung, one by one.
+     */
+    @Test
+    fun aRowOfChordSymbolsIsNoLyrics() {
+        val heads = listOf(head(100.0), head(130.0), head(160.0), head(190.0))
+        val texts = listOf("E", "Gb/Ab", "Db", "Bb7").mapIndexed { i, w -> DrawnText(w, "font_1", 100.0 + 30 * i, top - 2 * space, 10.0) }
+        assertEquals(listOf(emptyList<Lyric>(), emptyList(), emptyList(), emptyList()), lyricsOf(attached(heads, texts)))
+    }
+
+    /**
+     * Verses stacked under a staff are all its verses, however deep, even nearer the staff under
+     * them: each line right under the one before goes on the staff's lyrics (J'ai encore rêvé
+     * d'elle, page 5: the second verse was lost).
+     */
+    @Test
+    fun stackedVersesAreAllSung() {
+        val heads = listOf(head(100.0), head(130.0))
+        val bottom = top + 4 * space
+        val texts = listOf(3.5, 6.0, 8.5).flatMapIndexed { v, depth ->
+            listOf(DrawnText("a$v", "font_1", 100.0, bottom + depth * space, 10.0), DrawnText("b$v", "font_1", 130.0, bottom + depth * space, 10.0))
+        }
+        // a staff under the verses, nearer the last ones than this staff
+        val below = Staff((0..4).map { bottom + 11 * space + it * space }, 50.0, 550.0)
+        val own = Staff((0..4).map { top + it * space }, 50.0, 550.0)
+        assertEquals(
+            listOf(listOf("a0" to 1, "a1" to 2, "a2" to 3), listOf("b0" to 1, "b1" to 2, "b2" to 3)),
+            lyricsOf(attached(heads, texts, listOf(own, below))).map { l -> l.map { it.text to it.number } },
+        )
+        // and with no staff under them
+        assertEquals(
+            listOf(listOf("a0" to 1, "a1" to 2, "a2" to 3), listOf("b0" to 1, "b1" to 2, "b2" to 3)),
+            lyricsOf(attached(heads, texts)).map { l -> l.map { it.text to it.number } },
+        )
+    }
+
+    /** A text with no letter ("|", a melisma's line read from the pixels) is no syllable; a hyphen still says the word goes on. */
+    @Test
+    fun aTextWithNoLetterIsNoSyllable() {
+        val heads = listOf(head(100.0), head(130.0), head(160.0))
+        val under = top + 7 * space
+        val texts = listOf(DrawnText("Lu", "font_1", 100.0, under, 10.0), DrawnText("-", "font_1", 118.0, under, 10.0), DrawnText("cie", "font_1", 130.0, under, 10.0), DrawnText("|", "font_1", 162.0, under, 10.0))
+        assertEquals(listOf(Lyric("Lu", Syllabic.BEGIN), Lyric("cie", Syllabic.END), null), sung(heads, texts))
+    }
+
     /** A line of lyrics nearer the staff of another system (over it) is that system's, not this one's (under). */
     @Test
     fun aLineBetweenTwoSystemsGoesToTheNearestStaff() {

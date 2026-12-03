@@ -18,8 +18,9 @@ object OutlineText {
 
     /**
      * A piece of text to read: where it is, and what it is. A line of lyrics has its [parts], left to
-     * right: its syllables (a PDF printed without fonts draws each text it was given as one fill),
-     * read apart ([spread]) so that no two are read as one word.
+     * right: its words or syllables (their letters, closer than a word space, joined: a PDF printed
+     * without fonts may draw each text as one fill, or each letter as one), read apart ([spread]) so
+     * that no two are read as one word.
      */
     data class Spot(val box: Box, val kind: Kind, val parts: List<Box> = emptyList())
 
@@ -70,27 +71,48 @@ object OutlineText {
             withNamedLetters(lines(letters, space), named, space).groupBy { run -> Math.round(run.bottom / (0.5 * space)) }.values
                 .flatMap { row -> if (row.size < LYRICS_ROW) row else row.filter { it.width >= WIDE_WORDS * space } }
         }.map { Spot(it, Kind.WORDS) }
-        // the lines of lyrics under each staff: letters (and hyphens) on one line, whatever the
-        // gaps between the syllables, down to the staff under it
         // the lines of lyrics: under each staff, and over the top one (a song's words written over
         // its piano part); a word over the music may be read twice, as words and as a lyric
+        // the letters named as music symbols (an "o" as a whole note) are part of their syllable,
+        // and so are the letters drawn as short lines (an "l")
+        val strokes = page.lines.filter { it.length <= LETTER_LINE * staves.first().space }
+            .map { Box(minOf(it.x1, it.x2) - it.width / 2, minOf(it.y1, it.y2), maxOf(it.x1, it.x2) + it.width / 2, maxOf(it.y1, it.y2)) }
+        val pieces = page.shapes.map { it.box }
         val lyrics = systems.flatMap { system ->
-            system.staves.flatMapIndexed { s, staff ->
-                val space = staff.space
-                val floor = minOf(staff.bottom + LYRICS_REACH * space, (system.staves.getOrNull(s + 1)?.top ?: Double.MAX_VALUE) - space)
-                fun letter(i: Int, box: Box) = box.left >= staff.left - space && (box.width <= LETTER * space || outlines[i] >= 2) &&
-                    box.height <= TALLEST * space && taken.none { overlaps(it, box) }
-                val under = boxes.filterIndexed { i, box -> letter(i, box) && box.top >= staff.bottom + LYRICS_FROM * space && box.bottom <= floor }
-                val over = if (s > 0) emptyList() else boxes.filterIndexed { i, box -> letter(i, box) && box.bottom <= staff.top && box.top >= staff.top - REACH * space }
-                // the letters named as music symbols (an "o" as a whole note) are part of their syllable
-                val named = page.glyphs.map { it.box }.filter { it.left >= staff.left - space && it.height <= TALLEST * space }
-                lyricLines(under, named, space) + lyricLines(over, named, space)
+            val first = system.staves.first()
+            // each outline a letter (or a letter's piece): one fill may draw letters of two verses
+            // (their hyphens as one path), and grown into one box they made one line of both
+            fun letters(staff: Staff) = pieces.filter { box ->
+                box.left >= staff.left - staff.space && box.width <= LETTER * staff.space && box.height <= TALLEST * staff.space && taken.none { overlaps(it, box) }
             }
+            fun named(staff: Staff) = (page.glyphs.map { it.box } + strokes).filter { it.left >= staff.left - staff.space && it.height <= TALLEST * staff.space }
+            val under = system.staves.flatMap { staff -> verses(staff, staves, letters(staff), named(staff)) }
+            // what is over the top staff is read too: whether it is sung (or chord symbols) is
+            // told by its words ([Lyrics]); a line of marks under a staff may look like lyrics here
+            val over = lyricLines(letters(first).filter { box -> box.bottom <= first.top && box.top >= first.top - REACH * first.space }, named(first), first.space)
+            under + over
         }
         // a line between two systems is found under the one and over the other: read once
         // (its syllables the same: two verses close together may overlap, and are two lines)
         val distinct = lyrics.fold(mutableListOf<Spot>()) { kept, spot -> kept.apply { if (none { it.parts.any { part -> part in spot.parts } }) add(spot) } }
         return metronome + endings + words + distinct
+    }
+
+    /**
+     * The lines of lyrics under [staff] ([letters]: the page's; [named]: its letters named as
+     * symbols), down to the staff under it ([staves]: the page's): the first within [LYRICS_REACH]
+     * of it, then the verses stacked under them, each right under the one before.
+     */
+    private fun verses(staff: Staff, staves: List<Staff>, letters: List<Box>, named: List<Box>): List<Spot> {
+        val space = staff.space
+        val from = staff.bottom + LYRICS_FROM * space
+        val floor = minOf(staff.bottom + VERSES_REACH * space, (staves.filter { it.top > staff.bottom }.minOfOrNull { it.top } ?: Double.MAX_VALUE) - space)
+        val lines = lyricLines(letters.filter { it.top >= from && it.bottom <= floor }, named, space, named.filter { it.top >= staff.bottom + SYMBOLS_FROM * space && it.bottom <= floor })
+        val kept = lines.filter { it.box.bottom <= staff.bottom + LYRICS_REACH * space }.toMutableList()
+        for (line in lines.filter { it !in kept }.sortedBy { it.box.top }) {
+            if (kept.isNotEmpty() && line.box.top <= kept.maxOf { it.box.bottom } + VERSE_GAP * space) kept += line
+        }
+        return lines.filter { it in kept }
     }
 
     /**
@@ -107,16 +129,31 @@ object OutlineText {
     /**
      * The words read in the [spread] picture of [spot] (each its left and right there, in points,
      * and its text) given back to the parts they fall in: each part read, its box and its text (the
-     * words in it, joined: a reader may cut "S'aiment" in two).
+     * words in it, joined: a reader may cut "S'aiment" in two); words read well apart in one part
+     * come back each with its own box, where it was read.
      */
     fun spreadWords(spot: Spot, words: List<Triple<Double, Double, String>>): List<Pair<Box, String>> {
         val (lefts, _) = spread(spot)
-        return spot.parts.indices.mapNotNull { i ->
+        return spot.parts.indices.flatMap { i ->
+            val part = spot.parts[i]
             val from = lefts[i]
-            val to = from + spot.parts[i].width
+            val to = from + part.width
             val gap = spot.box.height / 2
-            words.filter { (l, r, _) -> (l + r) / 2 in from - gap..to + gap }.sortedBy { it.first }
-                .joinToString("") { it.third.trim() }.takeIf { it.isNotEmpty() }?.let { spot.parts[i] to it }
+            val inPart = words.filter { (l, r, t) -> t.isNotBlank() && (l + r) / 2 in from - gap..to + gap }.sortedBy { it.first }
+            // words read well apart in one part (a part holds a whole word or more) are words of
+            // their own, each where it was read; closer, the reader cut one word
+            val groups = inPart.fold(mutableListOf<MutableList<Triple<Double, Double, String>>>()) { groups, word ->
+                groups.apply { if (isNotEmpty() && word.first - last().last().second < WORD_APART * spot.box.height) last() += word else add(mutableListOf(word)) }
+            }
+            if (groups.size <= 1) {
+                listOfNotNull(inPart.joinToString("") { it.third.trim() }.takeIf { it.isNotEmpty() }?.let { part to it })
+            } else {
+                groups.map { group ->
+                    val left = (part.left + group.first().first - from).coerceIn(part.left, part.right)
+                    val right = (part.left + group.last().second - from).coerceIn(left, part.right)
+                    Box(left, part.top, right, part.bottom) to group.joinToString("") { it.third.trim() }
+                }
+            }
         }
     }
 
@@ -135,28 +172,56 @@ object OutlineText {
     const val LYRICS_FONT = DrawnText.READ_LYRICS_FONT
 
     // [letters] in lines of lyrics: at one height, the syllables of a line however far apart; each
-    // line with its syllables, the [named] symbols among its letters joined to theirs
-    private fun lyricLines(letters: List<Box>, named: List<Box>, space: Double): List<Spot> {
+    // line with its syllables, the [named] symbols among its letters joined to theirs. The
+    // [symbols] (letters named as music symbols where lyrics are written: a word may have no other
+    // letter, "je" as a parenthesis and a circled x head) are letters too, in a line that has others
+    private fun lyricLines(letters: List<Box>, named: List<Box>, space: Double, symbols: List<Box> = emptyList()): List<Spot> {
         val runs = mutableListOf<MutableList<Box>>()
-        for (box in letters.sortedBy { it.left }) {
+        // the small marks (an apostrophe, an i's dot, an accent, a hyphen) set no line's height:
+        // each goes to the line whose letters it stands among
+        val (marks, body) = (letters + symbols).partition { it.height < MARK * space }
+        for (box in body.sortedBy { it.left }) {
             // at the height of the run's letters (not of the box they make: two verses close
             // together would grow into one), not too far after its last
-            val run = runs.firstOrNull { run ->
-                val middle = run.sumOf { it.centerY } / run.size
-                abs(box.centerY - middle) <= 0.5 * max(box.height, run.maxOf { it.height }) && box.left - run.maxOf { it.right } <= LYRICS_GAP * space
-            }
+            // (of the lines it may be of, the one whose middle is nearest: a measure number a little
+            // lower at the line's start took the small letters after a capital)
+            fun middle(run: List<Box>) = run.sumOf { it.centerY } / run.size
+            val run = runs.filter { run ->
+                abs(box.centerY - middle(run)) <= 0.5 * max(box.height, run.maxOf { it.height }) && box.left - run.maxOf { it.right } <= LYRICS_GAP * space
+            }.minByOrNull { abs(box.centerY - middle(it)) }
             if (run != null) run += box else runs += mutableListOf(box)
         }
-        return runs.mapNotNull { run ->
-            val line = run.reduce(::union)
+        for (mark in marks) {
+            fun height(run: List<Box>) = max(0.0, max(run.minOf { it.top } - mark.centerY, mark.centerY - run.maxOf { it.bottom }))
+            // among the lines it may be of, the one whose middle is nearest: two verses close
+            // together, a mark at the top of the lower one's letters is within the upper one's descenders
+            runs.filter { run -> mark.left >= run.minOf { it.left } - LYRICS_GAP * space && mark.right <= run.maxOf { it.right } + LYRICS_GAP * space && height(run) <= MARK * space }
+                .minByOrNull { run -> abs(mark.centerY - run.sumOf { it.centerY } / run.size) }?.add(mark)
+        }
+        val drawn = letters.toSet()
+        return runs.filter { run -> run.any { it in drawn } }.mapNotNull { run ->
             // a lone dash, a tie under a note: no line of lyrics
-            if (line.height < FLAT * space || line.width < space) return@mapNotNull null
-            val inside = named.filter { it.left >= line.left && it.right <= line.right && it.top >= line.top - 0.2 * space && it.bottom <= line.bottom + 0.2 * space }
-            // syllables touching (a letter named apart from its word) are one
-            val parts = (run + inside).sortedBy { it.left }.fold(mutableListOf<Box>()) { parts, box ->
-                parts.apply { if (isNotEmpty() && box.left - last().right <= TOUCH * space) this[lastIndex] = union(last(), box) else add(box) }
+            run.reduce(::union).takeIf { it.height >= FLAT * space && it.width >= space } ?: return@mapNotNull null
+            // the letters named as music symbols at the run's height, among its letters or next to
+            // them (a "J" named a tuplet's 6 at the line's start), are letters of it
+            val middle = run.sumOf { it.centerY } / run.size
+            val height = run.maxOf { it.height }
+            val letters = run.toMutableList()
+            var near = named.filter { abs(it.centerY - middle) <= 0.5 * max(height, it.height) && it !in letters }
+            while (true) {
+                val joined = near.filter { box -> letters.any { it.left - box.right <= NAMED_NEAR * space && box.left - it.right <= NAMED_NEAR * space } }
+                if (joined.isEmpty()) break
+                letters += joined
+                near = near - joined.toSet()
             }
-            Spot(line, Kind.LYRICS, parts)
+            // the letters of one word (closer than a word space: a PDF may draw each letter as a
+            // fill of its own) are one part, read as one word
+            val tall = letters.filter { it.height >= MARK * space }.ifEmpty { letters }.sortedBy { it.height }
+            val word = WORD_GAP * tall[tall.size / 2].height
+            val parts = letters.sortedBy { it.left }.fold(mutableListOf<Box>()) { parts, box ->
+                parts.apply { if (isNotEmpty() && box.left - last().right <= max(word, TOUCH * space)) this[lastIndex] = union(last(), box) else add(box) }
+            }
+            Spot(parts.reduce(::union), Kind.LYRICS, parts)
         }
     }
 
@@ -254,6 +319,32 @@ object OutlineText {
 
     // two outlines of a line of lyrics this close (spaces) are one syllable
     private const val TOUCH = 0.05
+
+    // letters of a line of lyrics closer than this (in the height of its middle letter) are one
+    // word: a word space is about half a letter's height, the letters of a word a fifth at most
+    private const val WORD_GAP = 0.4
+
+    // a letter named as a music symbol this close (spaces) to a letter of a line of lyrics is one of its letters
+    private const val NAMED_NEAR = 1.0
+
+    // a line this short (spaces) may be a letter (an "l"), joined to the letters of a line of lyrics it stands among
+    private const val LETTER_LINE = 2.0
+
+    // an outline of a line of lyrics less high than this (spaces) is a mark (an apostrophe, a dot, a hyphen), no letter
+    private const val MARK = 0.6
+
+    // how deep under a staff (spaces) verses stacked under its first line of lyrics are read
+    private const val VERSES_REACH = 12.0
+
+    // a line of lyrics this close (spaces) under another is the next verse
+    private const val VERSE_GAP = 1.5
+
+    // where under a staff (spaces) a music symbol may be a letter of the lyrics: a note's head nearer is a note
+    private const val SYMBOLS_FROM = 1.5
+
+    // two words read in one part this far apart (in the line's height) are two words: the reader
+    // cuts a word ("S'" "aiment") with a smaller gap
+    private const val WORD_APART = 0.5
 
     // this many runs of text on one line over a system are a line of lyrics
     private const val LYRICS_ROW = 4

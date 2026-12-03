@@ -41,9 +41,23 @@ object Lyrics {
         if (own.isEmpty()) return staves
         val others = singers.filter { staff -> own.none { it.top == staff.top && it.left == staff.left } }
         fun distance(text: DrawnText, staff: Staff) = maxOf(0.0, staff.top - text.y, text.y - staff.bottom)
-        val byStaff = page.texts.filter { lyricLike(it, top) }
+        val lyricLike = page.texts.filter { lyricLike(it, top) }
+        val byStaff = lyricLike
             .filter { text -> others.none { distance(text, it) < own.minOf { s -> distance(text, s) } } }
             .groupBy { text -> staffOf(text, staves) }
+            .mapValues { it.value.toMutableList() }.toMutableMap()
+        // the verses stacked under a staff's lyrics, each right under the one before, are its
+        // verses too, however deep, nearer the staff under them as they may be
+        val tops = (staves.map { it.first.staff } + singers).map { it.top }
+        for (text in lyricLike.filter { text -> byStaff.none { (s, texts) -> s >= 0 && text in texts } }.sortedBy { it.y }) {
+            val s = staves.indices.firstOrNull { s ->
+                val staff = staves[s].first.staff
+                val last = byStaff[s]?.filter { it.y > staff.bottom }?.maxOfOrNull { it.y } ?: return@firstOrNull false
+                // on the last line (a word after the one just taken), or the next one under it
+                text.y >= last - ROW * staff.space && text.y - last <= VERSE_STEP * staff.space && tops.none { it > staff.bottom && it < text.y }
+            } ?: continue
+            byStaff.getValue(s) += text
+        }
         return staves.mapIndexed { s, (reading, measures) ->
             // a keyboard's left hand (the lower staff of its brace) sings nothing: what is under it is no lyric
             if (braces.any { it.last == s && it.first < s }) return@mapIndexed reading to measures
@@ -53,7 +67,11 @@ object Lyrics {
             val floating = mutableListOf<PlacedLyric>()
             // verse 1 is the line nearest the staff: the top one under it, the bottom one over it;
             // a word or two alone on a line (a word read between the lyrics and the staff) after the lines of lyrics
-            val (over, under) = rows(texts, space).partition { row -> row.first().y < reading.staff.top }
+            val (written, under) = rows(texts, space).partition { row -> row.first().y < reading.staff.top }
+            // over a staff with its lyrics under it, or in a row mostly of chord symbols ("E", a
+            // chord misread, among them), what is written is chords and directions: not sung
+            val sungUnder = under.any { row -> row.sumOf { words(it).size } >= FULL_ROW }
+            val over = if (sungUnder) emptyList() else written.filterNot { row -> chords(row) }
             (under + over.reversed()).sortedBy { row -> if (row.sumOf { words(it).size } >= FULL_ROW) 0 else 1 }.forEachIndexed { r, row ->
                 val line = sung(row.sortedBy { it.x }, measures, space, r + 1)
                 line.onNotes.forEach { (note, lyric) -> sung[note] = sung[note].orEmpty() + lyric }
@@ -101,7 +119,15 @@ object Lyrics {
         // dynamic ("mp") or a melisma's line read as underscores is none either
         return text.font != DrawnText.READ_FONT && words.isNotEmpty() && text.x >= staff.left - staff.space && !words.all { it.isDigit() || it.isWhitespace() } &&
             !words.startsWith("=") && !Directions.isWords(words) && !DYNAMIC.matches(words) && !words.all { it == '_' } &&
+            // a text with no letter ("|", a melisma's line read) is no syllable; a hyphen says the word goes on
+            (words.any { it.isLetter() } || words.all { it in DASHES }) &&
             !(text.font == DrawnText.READ_LYRICS_FONT && CHORD.matches(words))
+    }
+
+    /** A row of words half or more of which are chord symbols ("Gb/Ab", "Db", "Bb7"). */
+    private fun chords(row: List<DrawnText>): Boolean {
+        val words = row.flatMap { words(it) }
+        return words.isNotEmpty() && 2 * words.count { CHORD.matches(it.text) } >= words.size
     }
 
     /** One word of a run: its text and the x of its middle, estimated from the characters before it. */
@@ -199,6 +225,9 @@ object Lyrics {
 
     /** How far from its staff (in spaces) a lyric is written. */
     private const val BAND = 5.0
+
+    /** How far under a line of lyrics (in spaces, between baselines) the next verse may be. */
+    private const val VERSE_STEP = 3.0
 
     /** A character's width, as a share of the text's size (a guess good enough to tell words apart). */
     private const val CHAR_WIDTH = 0.5

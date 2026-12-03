@@ -61,13 +61,14 @@ internal class OneAtATime<K : Any, V> {
     private val running = HashMap<K, Deferred<V>>()
     private val hurried: MutableSet<K> = ConcurrentHashMap.newKeySet()
 
-    /** The work on [key] going on, or [work] started in [scope] for it. */
-    fun join(scope: CoroutineScope, key: K, work: suspend () -> V): Deferred<V> = synchronized(running) {
+    /** The work on [key] going on, or [work] started in [scope] for it; [hurried] from its start. */
+    fun join(scope: CoroutineScope, key: K, hurried: Boolean = false, work: suspend () -> V): Deferred<V> = synchronized(running) {
+        if (hurried) this@OneAtATime.hurried += key
         running[key]?.takeIf { it.isActive } ?: scope.async { work() }.also { started ->
             running[key] = started
             started.invokeOnCompletion {
                 synchronized(running) { if (running[key] === started) running.remove(key) }
-                hurried.remove(key)
+                this@OneAtATime.hurried.remove(key)
             }
         }
     }
@@ -94,6 +95,13 @@ internal object PdfMusicReading {
 
     private val wake = MutableStateFlow(0)
     private val read = MutableStateFlow(ReadingEnded(0, null))
+    private val progress = MutableStateFlow<Map<String, Conversion>>(emptyMap())
+
+    /** Where each reading going on is, by companion key: the score shown says it ([ReadingStatus]). */
+    val progressing: StateFlow<Map<String, Conversion>> = progress
+
+    /** The reading of [key] is at [state]. */
+    fun progressed(key: String, state: Conversion) = progress.update { it + (key to state) }
 
     /** The last reading that ended: a viewer of that PDF, or of one with no companion yet, opens it. */
     val finished: StateFlow<ReadingEnded> = read
@@ -115,7 +123,19 @@ internal object PdfMusicReading {
     fun changed() = wake.update { it + 1 }
 
     /** The reading of [key] ended: the viewers may open the companion it kept. */
-    fun ended(key: String) = read.update { ReadingEnded(it.count + 1, key) }
+    fun ended(key: String) {
+        progress.update { it - key }
+        read.update { ReadingEnded(it.count + 1, key) }
+    }
+
+    /**
+     * The music of [sheet] read now, hurried (it does not wait for the user to leave the tablet):
+     * its music is shown, read by an older reader.
+     */
+    fun readNow(context: Context, scope: CoroutineScope, sheet: Sheet) {
+        val app = context.applicationContext
+        readings.join(scope, sheet.hash, hurried = true) { readInBackground(app, sheet) }
+    }
 
     /** Where the work of the reading of [key] runs: the background thread, or anywhere once hurried. */
     fun workOn(key: String): CoroutineDispatcher = if (readings.isHurried(key)) Dispatchers.Default else low
@@ -155,7 +175,7 @@ internal object PdfMusicReading {
                 lock = { block -> MuPdfLock.mutex.withLockOn(Dispatchers.IO) { block() } },
                 pause = { if (!readings.isHurried(key)) ScorePrecompute.awaitIdle() },
                 work = { workOn(key) },
-                onProgress = {},
+                onProgress = { progressed(key, it) },
             )
             // what its first ▶ needs, made now (still in the background): it then plays at once
             if (done is Conversion.Done) {
@@ -195,4 +215,46 @@ internal fun playAction(music: Boolean, isMusicXml: Boolean, isPdf: Boolean, com
     isPdf && companionKept -> PlayAction.WAIT_FOR_COMPANION
     isPdf && !noMusic -> PlayAction.READ
     else -> PlayAction.METRONOME
+}
+
+/** What the score shown says of the reading of its music (a PDF's companion). */
+internal sealed interface ReadingStatus {
+    /** Whether it stays on screen: else it is said a moment, when the score opens or the reading ends. */
+    val stays: Boolean
+
+    /** Read by an older reader: the music shown is not the newest reading. */
+    data object Older : ReadingStatus {
+        override val stays = true
+    }
+
+    data class Reading(val page: Int, val pages: Int) : ReadingStatus {
+        override val stays = true
+    }
+
+    data object Recognising : ReadingStatus {
+        override val stays = true
+    }
+
+    /** Read by this reader ([READER_VERSION]). */
+    data object Current : ReadingStatus {
+        override val stays = false
+    }
+
+    /** Not read yet: the reading in the background comes to it. */
+    data object NotRead : ReadingStatus {
+        override val stays = false
+    }
+}
+
+/**
+ * What a PDF says of its music: a reading going on ([progress]) first, then whether its companion
+ * is [kept] and by this reader ([current]); nothing for a PDF this reader found no music in ([noMusic]).
+ */
+internal fun readingStatus(kept: Boolean, current: Boolean, noMusic: Boolean, progress: Conversion?): ReadingStatus? = when {
+    progress is Conversion.Reading -> ReadingStatus.Reading(progress.page, progress.pages)
+    progress == Conversion.Recognising -> ReadingStatus.Recognising
+    kept && current -> ReadingStatus.Current
+    kept -> ReadingStatus.Older
+    noMusic -> null
+    else -> ReadingStatus.NotRead
 }

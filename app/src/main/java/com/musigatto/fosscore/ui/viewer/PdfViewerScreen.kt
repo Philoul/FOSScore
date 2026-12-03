@@ -570,7 +570,10 @@ fun PdfViewerScreen(
                 convertPdfToMusicXml(
                     context, doc, title, companionKey,
                     lock = { read -> paper.withRenderLock { read() } },
-                    onProgress = { if (!fromPlay) conversion = it },
+                    onProgress = {
+                        PdfMusicReading.progressed(companionKey, it)
+                        if (!fromPlay) conversion = it
+                    },
                 ).also { PdfMusicReading.ended(companionKey) }
             }
             PdfMusicReading.readings.hurry(companionKey)
@@ -600,7 +603,7 @@ fun PdfViewerScreen(
             convertPdfToMusicXml(
                 context, doc, title, companionKey,
                 lock = { read -> paper.withRenderLock { read() } },
-                onProgress = {},
+                onProgress = { PdfMusicReading.progressed(companionKey, it) },
             ).also { PdfMusicReading.ended(companionKey) }
         }
         PdfMusicReading.readings.hurry(companionKey)

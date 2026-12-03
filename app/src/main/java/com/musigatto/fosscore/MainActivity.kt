@@ -75,6 +75,8 @@ import com.musigatto.fosscore.ui.settings.PreferencesScreen
 import com.musigatto.fosscore.ui.theme.FOSScoreTheme
 import com.musigatto.fosscore.ui.viewer.AppLanguage
 import com.musigatto.fosscore.ui.viewer.InkPerfMetrics
+import com.musigatto.fosscore.ui.viewer.MusicReadingStatus
+import com.musigatto.fosscore.ui.viewer.musicReadingsEnded
 import com.musigatto.fosscore.ui.viewer.PdfCompanion
 import com.musigatto.fosscore.ui.viewer.PdfViewerScreen
 import com.musigatto.fosscore.ui.viewer.ScoreView
@@ -373,7 +375,9 @@ private fun FOSScoreNav(
                 Settings.setMusicView(context, sheet.hash, on)
                 musicView = on
             }
-            key(sheet.hash, s.playItem, asMusic) {
+            // the music view opens again on each new reading of the PDF's music (read again by a newer reader)
+            val readings = if (asMusic) musicReadingsEnded(sheet.hash) else 0
+            key(sheet.hash, s.playItem, asMusic, readings) {
                 PdfViewerScreen(
                     pdfUri = Uri.fromFile(shown),
                     title = sheet.title,
@@ -399,6 +403,7 @@ private fun FOSScoreNav(
                     scoreView = view,
                 )
             }
+            if (view != null) MusicReadingStatus(sheet, asMusic)
         }
 
         // ponytail: the library covers the whole screen. The sliding/tiled sidebar and its animation

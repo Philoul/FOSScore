@@ -35,6 +35,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -44,6 +45,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.musigatto.fosscore.library.GroupKind
 import com.musigatto.fosscore.library.GenreRepository
 import com.musigatto.fosscore.library.ImportResult
@@ -76,6 +78,8 @@ import com.musigatto.fosscore.ui.theme.FOSScoreTheme
 import com.musigatto.fosscore.ui.viewer.AppLanguage
 import com.musigatto.fosscore.ui.viewer.InkPerfMetrics
 import com.musigatto.fosscore.ui.viewer.MusicReadingStatus
+import com.musigatto.fosscore.ui.viewer.PlaybackViewModel
+import com.musigatto.fosscore.ui.viewer.musicViewReopens
 import com.musigatto.fosscore.ui.viewer.musicReadingsEnded
 import com.musigatto.fosscore.ui.viewer.PdfCompanion
 import com.musigatto.fosscore.ui.viewer.PdfViewerScreen
@@ -87,6 +91,7 @@ import com.musigatto.fosscore.ui.viewer.StartPage
 import com.musigatto.fosscore.ui.viewer.ThemeMode
 import java.io.File
 import java.util.Locale
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -375,9 +380,17 @@ private fun FOSScoreNav(
                 Settings.setMusicView(context, sheet.hash, on)
                 musicView = on
             }
-            // the music view opens again on each new reading of the PDF's music (read again by a newer reader)
+            // the music view opens again on each new reading of the PDF's music (read again by a newer
+            // reader), once the music heard stops: never in the middle of it
             val readings = if (asMusic) musicReadingsEnded(sheet.hash) else 0
-            key(sheet.hash, s.playItem, asMusic, readings) {
+            var shownReading by remember(sheet.hash, asMusic) { mutableIntStateOf(readings) }
+            val settingsKey = Uri.fromFile(File(sheet.path)).toString()
+            val playback: PlaybackViewModel = viewModel(key = "playback:$settingsKey", factory = PlaybackViewModel.factory(context, settingsKey))
+            LaunchedEffect(readings) {
+                playback.state.first { musicViewReopens(readings != shownReading, it) || readings == shownReading }
+                shownReading = readings
+            }
+            key(sheet.hash, s.playItem, asMusic, shownReading) {
                 PdfViewerScreen(
                     pdfUri = Uri.fromFile(shown),
                     title = sheet.title,
@@ -399,7 +412,7 @@ private fun FOSScoreNav(
                     setlistPlace = place,
                     chromeShown = s.chromeShown,
                     // the PDF's sounds and tempo in its MusicXML view too
-                    settingsKey = Uri.fromFile(File(sheet.path)).toString(),
+                    settingsKey = settingsKey,
                     scoreView = view,
                 )
             }

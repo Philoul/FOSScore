@@ -477,9 +477,5 @@
     <string name="pdf_to_musicxml_kept">Kept with the PDF: ▶ plays it.</string>
     <string name="pdf_to_musicxml_scanned">Scanned pages read: %1$d</string>
     <string name="pdf_reading_music">Reading the music…</string>
-    <string name="music_reading_older">Music read by an older version of the reader</string>
-    <string name="music_reading_page">Reading the music again: page %1$d of %2$d</string>
-    <string name="music_reading_current">Music read by version %1$d of the reader</string>
-    <string name="music_reading_not_yet">Music not read yet</string>
     <string name="pdf_to_musicxml_close">Close</string>
 </resources>

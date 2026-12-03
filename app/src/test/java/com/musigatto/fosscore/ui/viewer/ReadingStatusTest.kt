@@ -9,43 +9,33 @@ import org.junit.Test
 
 class ReadingStatusTest {
 
-    /** A companion of an older reader is said to be one: the music shown is not the newest reading. */
+    /** Read by an older reader is not read, for the user: the music is not the newest reading. */
     @Test
-    fun aCompanionOfAnOlderReaderIsSaidOlder() {
-        assertEquals(ReadingStatus.Older, readingStatus(kept = true, current = false, noMusic = false, progress = null))
-    }
-
-    /** Being read again, the page read is said, whatever was kept before. */
-    @Test
-    fun aReadingGoingOnSaysItsPage() {
-        assertEquals(ReadingStatus.Reading(3, 7), readingStatus(kept = true, current = false, noMusic = false, progress = Conversion.Reading(3, 7)))
-        assertEquals(ReadingStatus.Recognising, readingStatus(kept = false, current = false, noMusic = false, progress = Conversion.Recognising))
+    fun aCompanionOfAnOlderReaderIsNotRead() {
+        assertEquals(MusicMark.NotRead, musicMark(kept = true, current = false, noMusic = false, progress = null))
     }
 
     @Test
-    fun aCompanionOfThisReaderIsSaidCurrent() {
-        assertEquals(ReadingStatus.Current, readingStatus(kept = true, current = true, noMusic = false, progress = null))
+    fun aPdfNotReadYetIsNotRead() {
+        assertEquals(MusicMark.NotRead, musicMark(kept = false, current = false, noMusic = false, progress = null))
     }
 
     @Test
-    fun aPdfNotReadYetIsSaidSo() {
-        assertEquals(ReadingStatus.NotRead, readingStatus(kept = false, current = false, noMusic = false, progress = null))
+    fun aCompanionOfThisReaderIsRead() {
+        assertEquals(MusicMark.Read, musicMark(kept = true, current = true, noMusic = false, progress = null))
     }
 
-    /** A PDF without music, read by this reader, has nothing to say. */
+    /** Being read, the part done shows: the pages read before the one being read, then all once recognised. */
     @Test
-    fun aPdfWithoutMusicSaysNothing() {
-        assertNull(readingStatus(kept = false, current = false, noMusic = true, progress = null))
+    fun aReadingGoingOnShowsThePartDone() {
+        assertEquals(MusicMark.Reading(0.25f), musicMark(kept = true, current = false, noMusic = false, progress = Conversion.Reading(2, 4)))
+        assertEquals(MusicMark.Reading(1f), musicMark(kept = false, current = false, noMusic = false, progress = Conversion.Recognising))
     }
 
-    /** Only an older reading, or one going on, stays on screen; the others are said a moment. */
+    /** A PDF without music, read by this reader, has no mark. */
     @Test
-    fun onlyOlderAndReadingStay() {
-        assertTrue(ReadingStatus.Older.stays)
-        assertTrue(ReadingStatus.Reading(1, 2).stays)
-        assertTrue(ReadingStatus.Recognising.stays)
-        assertEquals(false, ReadingStatus.Current.stays)
-        assertEquals(false, ReadingStatus.NotRead.stays)
+    fun aPdfWithoutMusicHasNoMark() {
+        assertNull(musicMark(kept = false, current = false, noMusic = true, progress = null))
     }
 
     /** The music view of an older reading asks for the newest at once: it never waits for the user to leave the tablet. */
@@ -56,5 +46,14 @@ class ReadingStatusTest {
         val read = readings.join(this, "pdf", hurried = true) { val hurried = readings.isHurried("pdf"); release.await(); hurried }
         release.complete(Unit)
         assertTrue(read.await())
+    }
+
+    /** A new reading of the music view waits for the music heard to stop: playback is never cut. */
+    @Test
+    fun theMusicViewOpensAgainOnlyOnceTheMusicStops() {
+        assertEquals(false, musicViewReopens(newReading = true, state = PlayState.PLAYING))
+        assertEquals(false, musicViewReopens(newReading = true, state = PlayState.PAUSED))
+        assertEquals(true, musicViewReopens(newReading = true, state = PlayState.STOPPED))
+        assertEquals(false, musicViewReopens(newReading = false, state = PlayState.STOPPED))
     }
 }

@@ -1,97 +1,114 @@
 package com.musigatto.fosscore.ui.viewer
 
-import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.musigatto.fosscore.FOSScoreApp
-import com.musigatto.fosscore.R
 import com.musigatto.fosscore.library.Sheet
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.withContext
-import kotlin.time.Duration.Companion.milliseconds
 
-/** How many readings of the music of [key] ended since the app started: its music view opens again on each. */
+/** How many readings of the music of [key] ended since the app started: its music view opens again on them. */
 @Composable
 internal fun musicReadingsEnded(key: String): Int {
     val ended by remember(key) { PdfMusicReading.finished.filter { it.key == key } }.collectAsState(ReadingEnded(0, null))
     return ended.count
 }
 
+/** Whether the companion of [key] is kept, by this reader, or this reader found no music. */
+private data class Kept(val file: Boolean, val current: Boolean, val noMusic: Boolean)
+
+@Composable
+private fun rememberKept(key: String, going: Boolean): Kept? {
+    val context = LocalContext.current
+    val ended = musicReadingsEnded(key)
+    val kept by produceState<Kept?>(null, key, ended, going) {
+        value = withContext(Dispatchers.IO) {
+            Kept(PdfCompanion.file(context, key).isFile, PdfCompanion.isCurrent(context, key), PdfCompanion.hasNoMusic(context, key))
+        }
+    }
+    return kept
+}
+
+/** The mark of the PDF [key] ([musicMark]), followed as its music is read. */
+@Composable
+internal fun rememberMusicMark(key: String): MusicMark? {
+    val progress by PdfMusicReading.progressing.collectAsState()
+    val going = progress[key]
+    val kept = rememberKept(key, going != null) ?: return null
+    return musicMark(kept.file, kept.current, kept.noMusic, going)
+}
+
 /**
- * Prototype: over a PDF (or its music view), what was read of its music: by an older reader, being
- * read again (page by page), or read by this one ([readingStatus]). The music view of an older
- * reading has its music read again at once.
+ * Prototype: a small note, whether a PDF's music is read: green read, red not read (or read by
+ * an older reader), with a ring filling up while it is read.
+ */
+@Composable
+internal fun MusicMarkIcon(mark: MusicMark, modifier: Modifier = Modifier, size: Dp = 22.dp) {
+    Box(modifier.size(size), contentAlignment = Alignment.Center) {
+        if (mark is MusicMark.Reading) {
+            CircularProgressIndicator(
+                progress = { mark.done },
+                strokeWidth = 2.dp,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        Text(
+            "♪",
+            style = MaterialTheme.typography.titleMedium,
+            color = when (mark) {
+                MusicMark.Read -> READ
+                MusicMark.NotRead -> NOT_READ
+                is MusicMark.Reading -> MaterialTheme.colorScheme.primary
+            },
+        )
+    }
+}
+
+private val READ = Color(0xFF43A047)
+private val NOT_READ = Color(0xFFE53935)
+
+/**
+ * Prototype: over a PDF (or its music view), the note with its ring while its music is read, and
+ * nothing otherwise. The music view of an older reading has its music read again at once.
  */
 @Composable
 internal fun BoxScope.MusicReadingStatus(sheet: Sheet, asMusic: Boolean) {
     val context = LocalContext.current
     val key = sheet.hash
-    val ended = musicReadingsEnded(key)
     val progress by PdfMusicReading.progressing.collectAsState()
     val going = progress[key]
-    val kept by produceState<Triple<Boolean, Boolean, Boolean>?>(null, key, ended, going == null) {
-        value = withContext(Dispatchers.IO) {
-            Triple(PdfCompanion.file(context, key).isFile, PdfCompanion.isCurrent(context, key), PdfCompanion.hasNoMusic(context, key))
-        }
-    }
+    val kept = rememberKept(key, going != null)
     // the music of an older reader shown: the newest is read now, without waiting for the user to
-    // leave the tablet, and shown once read
+    // leave the tablet, and shown once the music heard stops
     LaunchedEffect(key, asMusic, kept) {
-        val (file, current, _) = kept ?: return@LaunchedEffect
-        if (asMusic && file && !current) {
+        val k = kept ?: return@LaunchedEffect
+        if (asMusic && k.file && !k.current) {
             PdfMusicReading.readNow(context, (context.applicationContext as FOSScoreApp).applicationScope, sheet)
         }
     }
-    val status = kept?.let { (file, current, noMusic) -> readingStatus(file, current, noMusic, going) }
-    var shown by remember(key) { mutableStateOf(false) }
-    LaunchedEffect(status) {
-        shown = status != null
-        if (status != null && !status.stays) {
-            delay(SAID_MS.milliseconds)
-            shown = false
-        }
-    }
-    if (!shown || status == null) return
-    val text = when (status) {
-        ReadingStatus.Older -> stringResource(R.string.music_reading_older)
-        is ReadingStatus.Reading -> stringResource(R.string.music_reading_page, status.page, status.pages)
-        ReadingStatus.Recognising -> stringResource(R.string.pdf_reading_music)
-        ReadingStatus.Current -> stringResource(R.string.music_reading_current, READER_VERSION)
-        ReadingStatus.NotRead -> stringResource(R.string.music_reading_not_yet)
-    }
-    // a plain box, not a Surface: the page under it keeps its touches
-    Text(
-        text,
-        style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.inverseOnSurface,
-        modifier = Modifier
-            .align(Alignment.TopCenter)
-            .padding(top = TOP_OFFSET.dp)
-            .background(MaterialTheme.colorScheme.inverseSurface.copy(alpha = 0.85f), RoundedCornerShape(50))
-            .padding(horizontal = 14.dp, vertical = 6.dp),
-    )
+    val mark = kept?.let { musicMark(it.file, it.current, it.noMusic, going) }
+    if (mark !is MusicMark.Reading) return
+    MusicMarkIcon(mark, Modifier.align(Alignment.TopCenter).padding(top = TOP_OFFSET.dp), size = 28.dp)
 }
-
-// how long a status that does not stay is said
-private const val SAID_MS = 4000L
 
 // under the viewer's top bar
 private const val TOP_OFFSET = 72

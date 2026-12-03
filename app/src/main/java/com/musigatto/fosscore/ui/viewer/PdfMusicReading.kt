@@ -217,44 +217,33 @@ internal fun playAction(music: Boolean, isMusicXml: Boolean, isPdf: Boolean, com
     else -> PlayAction.METRONOME
 }
 
-/** What the score shown says of the reading of its music (a PDF's companion). */
-internal sealed interface ReadingStatus {
-    /** Whether it stays on screen: else it is said a moment, when the score opens or the reading ends. */
-    val stays: Boolean
+/**
+ * Whether a PDF's music is read, as the library and the score show it (a small note): read by
+ * this reader, not read (or read by an older one, read again soon), or being read ([done]: the
+ * part read). Which reader read it is left to the developers' log.
+ */
+internal sealed interface MusicMark {
+    data object Read : MusicMark
 
-    /** Read by an older reader: the music shown is not the newest reading. */
-    data object Older : ReadingStatus {
-        override val stays = true
-    }
+    data object NotRead : MusicMark
 
-    data class Reading(val page: Int, val pages: Int) : ReadingStatus {
-        override val stays = true
-    }
-
-    data object Recognising : ReadingStatus {
-        override val stays = true
-    }
-
-    /** Read by this reader ([READER_VERSION]). */
-    data object Current : ReadingStatus {
-        override val stays = false
-    }
-
-    /** Not read yet: the reading in the background comes to it. */
-    data object NotRead : ReadingStatus {
-        override val stays = false
-    }
+    data class Reading(val done: Float) : MusicMark
 }
 
 /**
- * What a PDF says of its music: a reading going on ([progress]) first, then whether its companion
- * is [kept] and by this reader ([current]); nothing for a PDF this reader found no music in ([noMusic]).
+ * The mark of a PDF: a reading going on ([progress]) first, then whether its companion is [kept]
+ * and by this reader ([current]); none for a PDF this reader found no music in ([noMusic]).
  */
-internal fun readingStatus(kept: Boolean, current: Boolean, noMusic: Boolean, progress: Conversion?): ReadingStatus? = when {
-    progress is Conversion.Reading -> ReadingStatus.Reading(progress.page, progress.pages)
-    progress == Conversion.Recognising -> ReadingStatus.Recognising
-    kept && current -> ReadingStatus.Current
-    kept -> ReadingStatus.Older
+internal fun musicMark(kept: Boolean, current: Boolean, noMusic: Boolean, progress: Conversion?): MusicMark? = when {
+    progress is Conversion.Reading -> MusicMark.Reading((progress.page - 1).coerceAtLeast(0).toFloat() / progress.pages.coerceAtLeast(1))
+    progress == Conversion.Recognising -> MusicMark.Reading(1f)
+    kept && current -> MusicMark.Read
     noMusic -> null
-    else -> ReadingStatus.NotRead
+    else -> MusicMark.NotRead
 }
+
+/**
+ * Whether the music view of a PDF opens again on its [new reading][newReading]: only once the
+ * music heard stops ([state]), never in the middle of it.
+ */
+internal fun musicViewReopens(newReading: Boolean, state: PlayState): Boolean = newReading && state == PlayState.STOPPED

@@ -11,8 +11,11 @@ sealed interface Direction {
 /** A metronome mark: [perMinute] [beat]s a minute, the beat [dots] times dotted ("♩. = 40"). */
 data class TempoMark(override val x: Double, val beat: NoteType, val dots: Int, val perMinute: Int) : Direction
 
-/** Words over the music that say how to play it ("Rall.", "a tempo", "cresc.", "D.S. al Coda"). */
-data class Words(override val x: Double, val text: String) : Direction
+/**
+ * Words that say how to play the music ("Rall.", "a tempo", "cresc.", "D.S. al Coda"): over it, or
+ * [below] the staff (between a keyboard's staves: "caisse claire").
+ */
+data class Words(override val x: Double, val text: String, val below: Boolean = false) : Direction
 
 /** A chord symbol over the music ("Gb/Ab"), where it is written. */
 data class Harmony(override val x: Double, val chord: ChordSymbol) : Direction
@@ -36,6 +39,51 @@ data class Ending(val x: Double, val right: Double, val numbers: String, val clo
  */
 object Directions {
     /** Each system's directions, left to right, as [Staves.find] gives the systems. */
+    /**
+     * The words written between the staves of a keyboard under a voice ([system], by staff): no
+     * lyric is sung there ([Lyrics]), but a line of words says how to play ("caisse claire",
+     * "cresc."); they go under its upper staff. Accents and the like read as letters ("a", "TT")
+     * are no words: a line of them has a word of three letters at least, and letters only.
+     */
+    fun between(page: PageDrawing, system: StaffSystem): List<List<Direction>> {
+        val voices = system.staves.indices.any { s -> system.braces.none { s in it } }
+        return system.staves.indices.map { s ->
+            if (!voices || system.braces.none { it.first == s && it.last > s }) return@map emptyList()
+            val upper = system.staves[s]
+            val lower = system.staves[s + 1]
+            val space = upper.space
+            val texts = page.texts.filter { it.y > upper.bottom + 0.5 * space && it.y <= lower.top + 0.5 * space && it.x >= upper.left && it.x <= upper.right }
+            val rows = mutableListOf<MutableList<DrawnText>>()
+            for (text in texts.sortedBy { it.y }) {
+                rows.lastOrNull()?.takeIf { text.y - it.first().y <= ROW * space }?.add(text) ?: rows.add(mutableListOf(text))
+            }
+            rows.flatMap { row ->
+                // the words of a row close to each other are one line of them
+                val lines = mutableListOf<MutableList<DrawnText>>()
+                for (text in row.sortedBy { it.x }) {
+                    val last = lines.lastOrNull()?.last()
+                    val end = last?.let { it.x + (it.width ?: (CHAR_WIDTH * it.size * it.text.length)) }
+                    if (end != null && text.x - end <= LINE_GAP * space) lines.last() += text else lines += mutableListOf(text)
+                }
+                lines.map { line -> Words(line.first().x, line.joinToString(" ") { it.text.trim() }, below = true) }
+            }.filter { isPlaying(it.text) }
+        }
+    }
+
+    // a line of words, not of accents, slurs or ledger lines read as letters ("TT", "Use"):
+    // letters only, a word of four at least, or one of the short words that say how to play
+    private fun isPlaying(text: String): Boolean {
+        val tokens = text.split(Regex("""\s+""")).filter { it.isNotEmpty() }
+        return tokens.isNotEmpty() && tokens.all { t -> t.all { it.isLetter() || it in ".'’-" } } &&
+            tokens.any { t -> t.count { it.isLetter() } >= 4 || t.trimEnd('.').lowercase() in SHORT_PLAYING }
+    }
+
+    // the short words that say how to play
+    private val SHORT_PLAYING = setOf("rit", "rall", "dim", "pizz", "arco", "sim", "solo", "cresc", "decresc", "accel")
+
+    // the gap (in spaces) between two words of one line written between staves
+    private const val LINE_GAP = 3.0
+
     fun read(page: PageDrawing, systems: List<StaffSystem>): List<List<Direction>> = systems.map { system ->
         val staff = system.staves.first()
         val space = staff.space

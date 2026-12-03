@@ -198,4 +198,30 @@ class DirectionsTest {
         val texts = listOf(DrawnText("Bm", "ocr", 100.0, y, 8.0), DrawnText("a tempo", "ocr", 150.0, y, 8.0))
         assertEquals(listOf(Harmony(104.0, ChordSymbol('B', 0, "m", ChordSymbol.Kind.MINOR)), Words(150.0, "a tempo")), read(emptyList(), texts))
     }
+
+    /**
+     * Between the staves of a keyboard under a voice nothing is sung, but words written there say
+     * how to play ("caisse claire", J'ai encore rêvé d'elle measure 41, 2026-12-04, lost): they
+     * are the upper staff's, under it. Accents read as letters ("a", "TT") are no words.
+     */
+    @Test
+    fun wordsBetweenAKeyboardsStavesUnderAVoiceSayHowToPlay() {
+        fun staff(top: Double) = Staff((0..4).map { top + it * space }, 50.0, 550.0)
+        val system = StaffSystem(listOf(staff(100.0), staff(150.0), staff(200.0)), listOf(1..2))
+        val y = 185.0
+        val texts = listOf(
+            DrawnText("caisse", "ocr-lyrics", 300.0, y, 6.0), DrawnText("claire", "ocr-lyrics", 325.0, y, 6.0),
+            DrawnText("a", "ocr-lyrics", 120.0, y, 6.0), DrawnText("TT", "ocr-lyrics", 140.0, y, 6.0),
+            // slurs and ledger lines read as a word (Né en 17 à Leidenstadt, measure 16)
+            DrawnText("Use", "ocr-lyrics", 450.0, y, 6.0),
+        )
+        val page = PageDrawing(600.0, 800.0, emptyList(), emptyList(), emptyList(), texts)
+        assertEquals(listOf(emptyList(), listOf(Words(300.0, "caisse claire", below = true)), emptyList()), Directions.between(page, system))
+        // the short words that say how to play are words all the same
+        val rit = PageDrawing(600.0, 800.0, emptyList(), emptyList(), emptyList(), listOf(DrawnText("rit.", "ocr-lyrics", 300.0, y, 6.0)))
+        assertEquals(listOf(Words(300.0, "rit.", below = true)), Directions.between(rit, system)[1])
+        // a piano alone: what is between its staves may be sung
+        val piano = StaffSystem(listOf(staff(150.0), staff(200.0)), listOf(0..1))
+        assertEquals(listOf(emptyList<Direction>(), emptyList()), Directions.between(page, piano))
+    }
 }

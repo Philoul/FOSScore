@@ -126,7 +126,7 @@ data class MeasureStaff(
     val events: List<PlacedEvent>,
     /** How the barline closing it is drawn; null when none does (the staff's end). */
     val barStyle: BarStyle? = null,
-    /** What is written over it (a tempo, "rall."), left to right: on a system's top staff only. */
+    /** What is written over it (a tempo, "rall.": a system's top staff), or under a keyboard's upper staff ("caisse claire"), left to right. */
     val directions: List<Direction> = emptyList(),
     /** Whether a repeat starts with it, or ends with it (its measures are played twice). */
     val repeatStart: Boolean = false,
@@ -166,9 +166,12 @@ object ScoreReader {
      * staves given to the parts where the music goes on most ([StaffParts]).
      */
     fun read(pages: List<PageDrawing>): ScoreReading {
+        // the words written between a keyboard's staves under a voice, by page, system and staff
+        val between = mutableListOf<List<List<List<Direction>>>>()
         val read = pages.map { page ->
             val systems = Staves.find(page)
             val directions = Directions.read(page, systems).zip(Directions.endings(page, systems))
+            between += systems.map { Directions.between(page, it) }
             // the lyrics go to their notes, system by system
             Triple(systems, StaffNotes.read(page, systems).zip(systems) { system, found -> Lyrics.attach(page, system.map { it to Rhythms.read(page, it) }, singers(systems), found.braces) }, directions)
         }
@@ -219,7 +222,8 @@ object ScoreReader {
                         val right = staff.barlines.getOrNull(m)?.takeIf { m < count - 1 } ?: Double.MAX_VALUE
                         val pedaled = systemPedals[s].orEmpty().filter { (m == 0 || it.x >= left) && it.x < right }
                         val read = rhythms.firstOrNull { it.index == m }
-                        measureStaff(place[s] + 1, staff, read?.events.orEmpty(), m, times, if (s == 0) directions else emptyList(), if (s == 0) endings else emptyList())
+                        val under = between[page].getOrNull(si)?.getOrNull(s).orEmpty()
+                        measureStaff(place[s] + 1, staff, read?.events.orEmpty(), m, times, (if (s == 0) directions else emptyList()) + under, if (s == 0) endings else emptyList())
                             .copy(pedals = pedaled, lyrics = read?.lyrics.orEmpty())
                     }
                     drawn.forEach { staff -> (staff.clefChanges.lastOrNull()?.value ?: staff.clef)?.let { clefs[staff.box.n - 1] = it } }

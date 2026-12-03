@@ -1,6 +1,7 @@
 package com.musigatto.fosscore.pdfscore
 
 import com.musigatto.fosscore.pdfscore.music.Articulation
+import com.musigatto.fosscore.pdfscore.music.BeamMark
 import com.musigatto.fosscore.pdfscore.music.Chord
 import com.musigatto.fosscore.pdfscore.music.BarStyle
 import com.musigatto.fosscore.pdfscore.music.Clef
@@ -19,7 +20,8 @@ import com.musigatto.fosscore.pdfscore.music.TimeSignature
  * Writes a [ScoreReading] as a MusicXML 4.0 partwise score. Each measure and note gets an id
  * ([ScoreReading.measureId], [ScoreReading.noteId]) that [ScoreReading.notePlaces] finds on the page.
  * What is not read yet is not written: the accidentals written are the ones drawn (a renderer
- * draws only those), tuplets get their time-modification but no bracket, and there are no slurs,
+ * draws only those), tuplets get their time-modification and a bracket unless one beam holds
+ * them, and there are no slurs,
  * dynamics or lyrics. The pitches are the ones heard: under an octave line they are an octave off
  * what is drawn, and an octave-shift says so.
  */
@@ -30,8 +32,12 @@ object MusicXmlWriter {
      * of two groups of staves or more only (Score::ScoreDefNeedsOptimization, "condense": "auto"),
      * and each part of several staves is one (its brace).
      */
-    internal fun hidingGroups(score: ScoreReading): Int =
-        if (score.measures.none { m -> m.staves.any { it.hidden } }) 0 else (2 - score.parts.count { it.staves > 1 }).coerceAtLeast(0)
+    internal fun hidingGroups(score: ScoreReading): Int = when {
+        score.measures.none { m -> m.staves.any { it.hidden } } -> 0
+        // only parts of several staves: their braces are all there is to count
+        score.parts.none { it.staves == 1 } -> 0
+        else -> (2 - score.parts.count { it.staves > 1 }).coerceIn(0, 2)
+    }
 
     fun write(score: ScoreReading, title: String? = null): String {
         val divisions = divisions(score)
@@ -48,14 +54,20 @@ object MusicXmlWriter {
             out.append("</identification>\n")
         }
         out.append("  <part-list>\n")
+        // the groups that let Verovio hide the staves left out: around the first run of parts of
+        // one staff, never around a part of several (Verovio then leaves out its brace); the second
+        // one, when needed, around the first of them
         val groups = hidingGroups(score)
-        for (g in 1..groups) {
-            out.append("    <part-group type=\"start\" number=\"$g\"><group-symbol>none</group-symbol><group-barline>no</group-barline></part-group>\n")
-        }
+        val first = score.parts.indexOfFirst { it.staves == 1 }
+        val run = if (first < 0) -1 else (first until score.parts.size).takeWhile { score.parts[it].staves == 1 }.last()
+        val start = { g: Int -> out.append("    <part-group type=\"start\" number=\"$g\"><group-symbol>none</group-symbol><group-barline>no</group-barline></part-group>\n") }
+        val stop = { g: Int -> out.append("    <part-group type=\"stop\" number=\"$g\"/>\n") }
         score.parts.forEachIndexed { p, part ->
+            if (p == first) for (g in 1..groups) start(g)
             out.append("    <score-part id=\"P${p + 1}\"><part-name>${escape(part.name ?: "Part ${p + 1}")}</part-name></score-part>\n")
+            if (p == first && groups >= 2) stop(2)
+            if (p == run && groups >= 1) stop(1)
         }
-        for (g in groups downTo 1) out.append("    <part-group type=\"stop\" number=\"$g\"/>\n")
         out.append("  </part-list>\n")
         var firstStaff = 0
         score.parts.forEachIndexed { p, part ->
@@ -341,7 +353,13 @@ object MusicXmlWriter {
         var written = Fraction.ZERO
         var smallest = Fraction.ZERO
         fun close(last: Int) {
-            marks[start] = if (start == last) START + STOP else START
+            // its bracket, unless one beam holds all its notes (a rest in it, or quarters, need it)
+            val notes = events.subList(start, last + 1).filter { (it as? Chord)?.grace != true }
+            val beamed = notes.size > 1 && notes.all { it is Chord } &&
+                (notes.first() as Chord).beams.firstOrNull() == BeamMark.BEGIN && (notes.last() as Chord).beams.firstOrNull() == BeamMark.END &&
+                notes.drop(1).dropLast(1).all { (it as Chord).beams.firstOrNull() == BeamMark.CONTINUE }
+            val opening = if (beamed) START else START_BRACKETED
+            marks[start] = if (start == last) opening + STOP else opening
             if (last != start) marks[last] = STOP
             start = -1
         }
@@ -365,6 +383,7 @@ object MusicXmlWriter {
     }
 
     private const val START = "<tuplet type=\"start\" bracket=\"no\"/>"
+    private const val START_BRACKETED = "<tuplet type=\"start\" bracket=\"yes\"/>"
     private const val STOP = "<tuplet type=\"stop\"/>"
 
     /** MusicXML's accidentals by the alter they show. */
@@ -470,7 +489,7 @@ object MusicXmlWriter {
                     (bassStep?.let { "<bass><bass-step>$it</bass-step>" + (if (bassAlter != 0) "<bass-alter>$bassAlter</bass-alter>" else "") + "</bass>" } ?: "") +
                     "$on</harmony>\n"
             }
-            is Words -> "      <direction placement=\"above\"><direction-type><words>${escape(direction.text)}</words></direction-type>$on" +
+            is Words -> "      <direction placement=\"${if (direction.below) "below" else "above"}\"><direction-type><words>${escape(direction.text)}</words></direction-type>$on" +
                 (jump(direction.text)?.let { "<sound $it/>" } ?: "") + "</direction>\n"
             is TempoMark -> {
                 val quarters = Duration(direction.beat, direction.dots).length * Fraction.of(4L * direction.perMinute)

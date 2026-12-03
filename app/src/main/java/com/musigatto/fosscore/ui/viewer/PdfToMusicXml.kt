@@ -407,9 +407,11 @@ private fun containsImage(svg: ByteArray): Boolean {
  * lyrics read word by word, stacked verses, no chord symbols sung; 5: chord symbols written as
  * harmonies, lyrics further under the voice, no lyrics between a piano's staves under a voice;
  * 6: the staves a system leaves out hidden, chord symbols placed by the music of the whole
- * system, their raised signs read again, no tempo for a title).
+ * system, their raised signs read again, no tempo for a title; 7: the staves left out hidden
+ * around a keyboard too, no tuplet number in the lyrics, tuplet brackets, words between a
+ * keyboard's staves).
  */
-internal const val READER_VERSION = 6
+internal const val READER_VERSION = 7
 
 /**
  * Reads [doc] page by page under the viewer's lock ([lock]), so the pages keep being drawn between

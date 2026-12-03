@@ -383,4 +383,20 @@ class OutlineTextTest {
         val words = Directions.read(read, Staves.find(read)).single().filterIsInstance<Words>()
         assertEquals(listOf("To Coda"), words.map { it.text })
     }
+
+    /**
+     * A letter of a line of lyrics named as a tuplet's number by its look (an "e" as a "6") is a
+     * letter: two of them under measure 17 of J'ai encore rêvé d'elle made its last eighths a
+     * triplet (2026-12-04). Once the line is read, the digits in it go; one outside it stays.
+     */
+    @Test
+    fun aTupletsNumberInALineOfLyricsIsALetter() {
+        val line = Box(100.0, 278.0, 200.0, 286.0)
+        val inLine = DrawnGlyph("tuplet6", Box(120.0, 279.0, 124.0, 285.0))
+        val overNotes = DrawnGlyph("tuplet3", Box(120.0, 230.0, 124.0, 236.0))
+        val head = DrawnGlyph("noteheadBlack", Box(150.0, 279.0, 155.0, 284.0))
+        val page = PageDrawing(600.0, 800.0, listOf(inLine, overNotes, head), emptyList(), emptyList(), emptyList())
+        val read = OutlineText.withLyrics(page, mapOf(line to listOf(Box(110.0, 278.0, 130.0, 286.0) to "si")))
+        assertEquals(listOf(overNotes, head), read.glyphs)
+    }
 }

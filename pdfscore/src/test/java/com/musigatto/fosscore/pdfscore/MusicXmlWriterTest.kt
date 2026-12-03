@@ -558,4 +558,30 @@ class MusicXmlWriterTest {
         assertEquals(1, score.parts.size.coerceAtMost(1))
         return times
     }
+
+    /** Words written under a staff (between a keyboard's staves) are under it in the MusicXML too. */
+    @Test
+    fun wordsUnderAStaffAreBelowIt() {
+        val events = listOf(placed(chord(Pitch(0, 5), type = NoteType.WHOLE, onset = Fraction.ZERO), 70.0))
+        val staff = staff(1, events, time = TimeSignature(4, 4)).copy(directions = listOf(Words(68.0, "caisse claire", below = true)))
+        val xml = MusicXmlWriter.write(ScoreReading(listOf(Part(1)), listOf(ScoreMeasure(1, 0, true, true, listOf(staff)))))
+        assertEquals(true, "<direction placement=\"below\"><direction-type><words>caisse claire</words>" in xml)
+    }
+
+    /**
+     * A tuplet has its bracket unless its notes are all under one beam: a triplet of a rest and two
+     * eighths, or of three quarters, could not be read without (J'ai encore rêvé d'elle, measure
+     * 19, 2026-12-03); three eighths beamed together have their number alone.
+     */
+    @Test
+    fun aTupletHasItsBracketUnlessOneBeamHoldsIt() {
+        val third = Fraction.of(2, 3)
+        fun eighth(at: Long, vararg beams: BeamMark) = Chord(listOf(Pitch(0, 5)), Duration(NoteType.EIGHTH, tuplet = third), Stem.UP, Fraction.of(at, 12), 1, beams = beams.toList())
+        val beamed = listOf(eighth(0, BeamMark.BEGIN), eighth(1, BeamMark.CONTINUE), eighth(2, BeamMark.END))
+        assertEquals(false, "bracket=\"yes\"" in MusicXmlWriter.tupletMarks(beamed)[0].orEmpty())
+        val withRest = listOf(Rest(Duration(NoteType.EIGHTH, tuplet = third), Fraction.ZERO, 1), eighth(1, BeamMark.BEGIN), eighth(2, BeamMark.END))
+        assertEquals(true, "bracket=\"yes\"" in MusicXmlWriter.tupletMarks(withRest)[0].orEmpty())
+        val quarters = (0 until 3).map { Chord(listOf(Pitch(0, 5)), Duration(NoteType.QUARTER, tuplet = third), Stem.UP, Fraction.of(it.toLong(), 6), 1) }
+        assertEquals(true, "bracket=\"yes\"" in MusicXmlWriter.tupletMarks(quarters)[0].orEmpty())
+    }
 }

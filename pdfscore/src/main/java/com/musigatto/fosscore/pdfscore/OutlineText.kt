@@ -162,7 +162,13 @@ object OutlineText {
      * texts), each a text of its own on its line's bottom, with its width: a lyric is placed by its middle.
      */
     fun withLyrics(page: PageDrawing, read: Map<Box, List<Pair<Box, String>>>): PageDrawing = PageDrawing(
-        page.width, page.height, page.glyphs, page.lines, page.shapes,
+        page.width, page.height,
+        // a digit in a line of lyrics read is one of its letters, named a tuplet's number by its look
+        page.glyphs.filterNot { glyph ->
+            glyph.name?.startsWith("tuplet") == true &&
+                read.any { (line, words) -> words.any { it.second.isNotBlank() } && glyph.box.centerX in line.left..line.right && glyph.box.centerY in line.top..line.bottom }
+        },
+        page.lines, page.shapes,
         page.texts + read.flatMap { (line, words) ->
             words.filter { it.second.isNotBlank() }.map { (box, text) -> DrawnText(text.trim(), LYRICS_FONT, box.left, line.bottom, line.height, box.width) }
         },

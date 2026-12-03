@@ -277,5 +277,20 @@ class ScoreReaderTest {
         assertEquals(2, groups(listOf(Part(1), Part(1), Part(1)), true))
         // nothing hidden: as before
         assertEquals(0, groups(listOf(Part(1), Part(2)), false))
+        // never around a part of several staves: in a group that draws a symbol (even none),
+        // Verovio leaves out its brace (MusicXmlInput, "if (!m_staffGrpStack.back()->GetChild(0,
+        // GRPSYM))"), and then counts one group only: nothing was hidden (2026-12-04, page 2 of
+        // J'ai encore rêvé d'elle still off the page)
+        for (parts in listOf(listOf(Part(1), Part(2)), listOf(Part(2), Part(1)), listOf(Part(1), Part(1), Part(2)))) {
+            val list = MusicXmlWriter.write(ScoreReading(parts, listOf(measure(true)))).substringAfter("<part-list>").substringBefore("</part-list>")
+            var open = 0
+            Regex("<part-group type=\"(start|stop)\"|<score-part id=\"P(\\d+)\"").findAll(list).forEach { m ->
+                when (m.groupValues[1]) {
+                    "start" -> open++
+                    "stop" -> open--
+                    else -> if (parts[m.groupValues[2].toInt() - 1].staves > 1) assertEquals("$parts: P${m.groupValues[2]} in a group", 0, open)
+                }
+            }
+        }
     }
 }

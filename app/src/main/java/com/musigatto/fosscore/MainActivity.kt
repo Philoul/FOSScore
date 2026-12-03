@@ -376,7 +376,10 @@ private fun FOSScoreNav(
             val companion = remember(sheet.hash) { PdfCompanion.file(context, sheet.hash) }
             val shown = viewedFile(sheet.path, musicView, companion)
             val asMusic = shown != File(sheet.path)
-            val view = if (SheetFormat.of(sheet.path).isMusicXml) null else ScoreView(asMusic) { on ->
+            // the note the view switched to opens on: the page with the first measure of the page left
+            var startNote by remember(sheet.hash) { mutableStateOf<String?>(null) }
+            val view = if (SheetFormat.of(sheet.path).isMusicXml) null else ScoreView(asMusic) { on, anchor ->
+                startNote = anchor
                 Settings.setMusicView(context, sheet.hash, on)
                 musicView = on
             }
@@ -414,6 +417,7 @@ private fun FOSScoreNav(
                     // the PDF's sounds and tempo in its MusicXML view too
                     settingsKey = settingsKey,
                     scoreView = view,
+                    startNote = startNote,
                 )
             }
             if (view != null) MusicReadingStatus(sheet, asMusic)

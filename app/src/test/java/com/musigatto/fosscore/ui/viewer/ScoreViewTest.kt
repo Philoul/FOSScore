@@ -32,4 +32,21 @@ class ScoreViewTest {
         val companion = folder.newFile("abc.musicxml")
         assertEquals(File("/scores/song.musicxml"), viewedFile("/scores/song.musicxml", musicView = true, companion = companion))
     }
+
+    /**
+     * From the PDF to its MusicXML view (or back), the page shown is the one with the first measure
+     * of the page left (maintainer, 2026-12-03): its first note, by measure, staff and place.
+     */
+    @Test
+    fun theViewSwitchedKeepsTheFirstMeasureOfThePage() {
+        val ids = listOf("fosscore-note-13-0-0-0", "fosscore-note-12-1-3-0", "fosscore-note-12-0-2-1", "fosscore-note-12-0-2-0", "fosscore-note-9-0-0-0x")
+        assertEquals("fosscore-note-12-0-2-0", anchorNote(ids))
+    }
+
+    /** Notes of a MusicXML file of its own carry other ids: nothing to keep, the page stays as remembered. */
+    @Test
+    fun withoutTheIdsOfAReadingNothingIsKept() {
+        assertEquals(null, anchorNote(listOf("n1", "note-2")))
+        assertEquals(null, anchorNote(emptyList()))
+    }
 }

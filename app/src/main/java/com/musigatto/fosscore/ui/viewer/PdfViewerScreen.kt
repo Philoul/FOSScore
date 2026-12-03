@@ -274,6 +274,8 @@ fun PdfViewerScreen(
     settingsKey: String = pdfUri.toString(),
     /** A PDF whose music is read: shown as the PDF or as that music; null for a MusicXML score. */
     scoreView: ScoreView? = null,
+    /** The note to open on, once its page is known: the first of the page shown in the other view. */
+    startNote: String? = null,
 ) {
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
@@ -456,6 +458,19 @@ fun PdfViewerScreen(
     val music: MusicXmlPages? = pageSource as? MusicXmlPages ?: companionScore
     // where that music is drawn: the MusicXML score's layout, or the PDF the companion was read from
     val places: MusicPlaces? = pageSource as? MusicXmlPages ?: companionPlaces
+    // opened from the other view of the PDF: on the page of the note it left from, once known
+    var startNoteShown by remember { mutableStateOf(false) }
+    LaunchedEffect(startNote, places, pageCount) {
+        val note = startNote ?: return@LaunchedEffect
+        val known = places ?: return@LaunchedEffect
+        if (startNoteShown || pageCount <= 0) return@LaunchedEffect
+        val page = known.pageOf(note)
+        if (page in 0 until pageCount) {
+            currentPage = page
+            halfTurned = false
+        }
+        startNoteShown = true
+    }
 
     // the page in view and its neighbours in one query: a turn finds the new page's marks already
     // in hand, so it draws them on its first frame instead of after Room's round trip. The collected
@@ -1977,7 +1992,10 @@ fun PdfViewerScreen(
             isLandscape = isLandscape,
             meterFromScore = meterFromScore,
             parts = parts,
-            view = scoreView,
+            // switched with the first note of the page: the other view opens on its page
+            view = scoreView?.let { v ->
+                ScoreView(v.musicXml) { on, _ -> v.onChoose(on, places?.geometry(currentPage)?.noteIds?.let(::anchorNote)) }
+            },
             heardPicked = heardPicked,
             shownIds = shownIds,
             scoreLayout = scoreLayout,

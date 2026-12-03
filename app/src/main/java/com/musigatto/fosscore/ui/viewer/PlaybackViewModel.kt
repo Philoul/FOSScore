@@ -34,6 +34,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -260,6 +261,8 @@ class PlaybackViewModel(app: Application, private val score: String) : AndroidVi
     private var settling: Job? = null
     private var following: Job? = null
     private var warming: Job? = null
+    // a new reading of the music being made ready to take the old one's place
+    private var readingSwap: Job? = null
     private var position = 0.0
     // where ▶ starts next, when it is not "the page on screen": after ⏮, or a stop in a loop
     private var resumeAt: Double? = null
@@ -269,9 +272,19 @@ class PlaybackViewModel(app: Application, private val score: String) : AndroidVi
     /**
      * The score to play, with the [shown] parts. [loaded] stands for what the score was loaded
      * with (transposition, parts, lyrics): a new one has new note ids, so the music stops. A new
-     * size or a turned screen keeps the ids, and the music goes on.
+     * size or a turned screen keeps the ids, and the music goes on. [readAgain]: the same piece
+     * read again (a PDF's new reading), which takes the old one's place in the music going on,
+     * without a gap ([swapReading]).
      */
-    fun attach(pages: MusicXmlPages?, shown: Set<String>, loaded: Any) {
+    fun attach(pages: MusicXmlPages?, shown: Set<String>, loaded: Any, readAgain: Boolean = false) {
+        if (pages != null && pages !== this.pages &&
+            readingSwapsInPlace(readAgain && loaded == attachedFor, this.pages != null, _state.value)
+        ) {
+            this.pages = pages
+            shownParts = shown
+            swapReading(pages)
+            return
+        }
         if (pages !== this.pages || loaded != attachedFor) {
             stop()
             lastPlayback = null
@@ -680,6 +693,52 @@ class PlaybackViewModel(app: Application, private val score: String) : AndroidVi
         // the offset of the sound may have changed in the preferences since the last time
         p.offsetMs = Settings.soundOffsetMs(context)
         if (c == null) p.play(from) else p.play(from, c.length, c.at, IntArray(c.kinds.size) { c.kinds[it].ordinal })
+    }
+
+    // The same piece read again ([next]) takes the place of the one heard, where the music is in it
+    // (the same measure, as far into it: PlayedBars), without a gap: its music made and its samples
+    // read first, then handed to the player between two blocks. Paused, ▶ goes on in it. Should it
+    // fail, the old reading goes on: better than silence.
+    private fun swapReading(next: MusicXmlPages) {
+        readingSwap?.cancel()
+        readingSwap = viewModelScope.launch {
+            try {
+                // a ▶ being prepared plays the old reading first
+                _state.first { it != PlayState.PREPARING }
+                val old = playback ?: return@launch
+                val oldSong = song ?: return@launch
+                val pb = next.playback(liveSound()) ?: return@launch
+                val (read, sounds) = withContext(Dispatchers.Default) {
+                    val music = MidiSong.read(pb.midi).holding(pb.holds)
+                    val chosen = channelSounds(pb, music)
+                    player?.warm(music, chosen)
+                    music to chosen
+                }
+                // stopped, or another start, meanwhile
+                if (playback !== old) return@launch
+                val p = player ?: return@launch
+                val from = PlayedBars.of(old.bars, old.onsets, oldSong.length)
+                val to = PlayedBars.of(pb.bars, pb.onsets, read.length)
+                val moved = { q: Double -> swappedPosition(q, from, to) }
+                p.setSounds(sounds)
+                p.swapSong(read, moved)
+                val loop = _loop.value
+                val movedLoop = loop.copy(a = loop.a?.let(moved), b = loop.b?.let(moved))
+                _loop.value = movedLoop
+                p.setLoop(movedLoop.on, movedLoop.start, movedLoop.b)
+                resumeAt = resumeAt?.let(moved)
+                song = read
+                playback = pb
+                lastPlayback = pb
+                warmed = Warmed(pb.midi, read, sounds)
+                applyClicks(pb, read)
+                Log.i(LOG_TAG, "music read again: heard on from ${p.position} (${old.bars.size} -> ${pb.bars.size} bars)")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(LOG_TAG, "the new reading could not take the old one's place: ${e::class.simpleName}: ${e.message}", e)
+            }
+        }
     }
 
     // New parts heard: the MIDI is written again (a few milliseconds) once the taps settle, and

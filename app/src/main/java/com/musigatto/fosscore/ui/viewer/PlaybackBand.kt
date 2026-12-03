@@ -106,6 +106,8 @@ fun PlaybackBand(
     onTap: () -> Unit,
     modifier: Modifier = Modifier,
     barText: String? = null,
+    // what the band shows before its buttons: the note of a PDF's music being read
+    status: (@Composable () -> Unit)? = null,
 ) = BoxWithConstraints(modifier.fillMaxWidth()) {
     val wide = maxWidth >= BAND_WITH_TEMPO_BUTTONS
     // the held button reads the tempo it changes, not the one it saw when the press began
@@ -115,6 +117,10 @@ fun PlaybackBand(
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (status != null) {
+            status()
+            Spacer(Modifier.width(8.dp))
+        }
         BandButton(
             stringResource(if (loop?.on == true) R.string.playback_to_loop_start else R.string.playback_to_start),
             active = false,

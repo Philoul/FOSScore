@@ -56,4 +56,13 @@ class ReadingStatusTest {
         assertEquals(true, musicViewReopens(newReading = true, state = PlayState.STOPPED))
         assertEquals(false, musicViewReopens(newReading = false, state = PlayState.STOPPED))
     }
+
+    @Test
+    fun theNoteOfAReadingShowsInTheBandOrTheEmptyCornerNeverUnderTheAnnotationBar() {
+        assertEquals(MarkPlace.BAND, readingMarkPlace(barsShown = true, editing = false, loupe = false))
+        assertEquals(MarkPlace.CORNER, readingMarkPlace(barsShown = false, editing = false, loupe = false))
+        assertEquals(MarkPlace.NONE, readingMarkPlace(barsShown = true, editing = true, loupe = false))
+        assertEquals(MarkPlace.NONE, readingMarkPlace(barsShown = false, editing = true, loupe = false))
+        assertEquals(MarkPlace.NONE, readingMarkPlace(barsShown = true, editing = false, loupe = true))
+    }
 }

@@ -1,9 +1,7 @@
 package com.musigatto.fosscore.ui.viewer
 
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -83,15 +81,29 @@ internal fun MusicMarkIcon(mark: MusicMark, modifier: Modifier = Modifier, size:
     }
 }
 
+/** Where the note of a PDF's music being read shows on the score. */
+internal enum class MarkPlace { BAND, CORNER, NONE }
+
+/**
+ * In the playback band while the bars show ([barsShown]); in the bottom corner, where nothing is,
+ * while they hide; nowhere while annotating ([editing]: the annotation bar may be anywhere) or
+ * aiming a stamp with the loupe ([loupe]).
+ */
+internal fun readingMarkPlace(barsShown: Boolean, editing: Boolean, loupe: Boolean): MarkPlace = when {
+    editing || loupe -> MarkPlace.NONE
+    barsShown -> MarkPlace.BAND
+    else -> MarkPlace.CORNER
+}
+
 private val READ = Color(0xFF43A047)
 private val NOT_READ = Color(0xFFE53935)
 
 /**
- * Prototype: over a PDF (or its music view), the note with its ring while its music is read, and
- * nothing otherwise. The music view of an older reading has its music read again at once.
+ * Prototype: the music view of a PDF read by an older reader has its music read again at once
+ * (its note shows in the playback band while it is read).
  */
 @Composable
-internal fun BoxScope.MusicReadingStatus(sheet: Sheet, asMusic: Boolean) {
+internal fun MusicReadingRefresh(sheet: Sheet, asMusic: Boolean) {
     val context = LocalContext.current
     val key = sheet.hash
     val progress by PdfMusicReading.progressing.collectAsState()
@@ -105,10 +117,4 @@ internal fun BoxScope.MusicReadingStatus(sheet: Sheet, asMusic: Boolean) {
             PdfMusicReading.readNow(context, (context.applicationContext as FOSScoreApp).applicationScope, sheet)
         }
     }
-    val mark = kept?.let { musicMark(it.file, it.current, it.noMusic, going) }
-    if (mark !is MusicMark.Reading) return
-    MusicMarkIcon(mark, Modifier.align(Alignment.TopCenter).padding(top = TOP_OFFSET.dp), size = 28.dp)
 }
-
-// under the viewer's top bar
-private const val TOP_OFFSET = 72

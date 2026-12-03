@@ -41,10 +41,12 @@ internal fun companionToOpen(opened: Boolean, openedAfter: Int, readings: Int, e
     !opened || openedAfter != readings || ended.key == key
 
 /**
- * Whether a new companion waits before it takes the place of the one [opened]: the music of the
- * old one is heard or paused ([state]), and a new score stops it. It opens once the music stops.
+ * Whether a new reading of the music playing takes the place of the one [attached] in the music
+ * going on ([state]: heard, paused, or about to be), without a gap ([sameMusic]: the same piece,
+ * loaded the same way: a PDF read again). Stopped, it is simply attached.
  */
-internal fun companionSwapWaits(opened: Boolean, state: PlayState): Boolean = opened && state != PlayState.STOPPED
+internal fun readingSwapsInPlace(sameMusic: Boolean, attached: Boolean, state: PlayState): Boolean =
+    sameMusic && attached && state != PlayState.STOPPED
 
 /**
  * Whether a PDF opened is read again at once: its companion was [kept][companionKept] by an older
@@ -129,13 +131,19 @@ internal object PdfMusicReading {
     }
 
     /**
-     * The music of [sheet] read now, hurried (it does not wait for the user to leave the tablet):
-     * its music is shown, read by an older reader.
+     * The music of the PDF at [uri] (kept under [key]) read now, hurried (it does not wait for the
+     * user to leave the tablet): ▶ waits for it, or its music is shown, read by an older reader.
+     * It runs in [scope], the app's: a viewer that goes (the other view of the PDF chosen) does not
+     * end it, nor make it start again from its first page.
      */
-    fun readNow(context: Context, scope: CoroutineScope, sheet: Sheet) {
+    fun readNow(context: Context, scope: CoroutineScope, key: String, uri: Uri, title: String): Deferred<Conversion> {
         val app = context.applicationContext
-        readings.join(scope, sheet.hash, hurried = true) { readInBackground(app, sheet) }
+        return readings.join(scope, key, hurried = true) { readInBackground(app, key, uri, title) }
     }
+
+    /** [readNow] for a sheet of the library. */
+    fun readNow(context: Context, scope: CoroutineScope, sheet: Sheet): Deferred<Conversion> =
+        readNow(context, scope, sheet.hash, Uri.fromFile(File(sheet.path)), sheet.title)
 
     /** Where the work of the reading of [key] runs: the background thread, or anywhere once hurried. */
     fun workOn(key: String): CoroutineDispatcher = if (readings.isHurried(key)) Dispatchers.Default else low
@@ -159,19 +167,18 @@ internal object PdfMusicReading {
                     continue
                 }
                 ScorePrecompute.awaitIdle()
-                val done = readings.join(scope, next.hash) { readInBackground(app, next) }.await()
+                val done = readings.join(scope, next.hash) { readInBackground(app, next.hash, Uri.fromFile(File(next.path)), next.title) }.await()
                 if (done is Conversion.Failed && !PdfCompanion.hasNoMusic(app, next.hash)) failed += next.hash
             }
         }
     }
 
-    private suspend fun readInBackground(context: Context, sheet: Sheet): Conversion {
-        val key = sheet.hash
-        Log.i(LOG_TAG, "reading the music of sheet ${sheet.id} in the background")
-        val doc = MuPdfLock.mutex.withLockOn(Dispatchers.IO) { MuPdfDoc.open(context, Uri.fromFile(File(sheet.path))) }
+    private suspend fun readInBackground(context: Context, key: String, uri: Uri, title: String): Conversion {
+        Log.i(LOG_TAG, "reading the music of ${PdfCompanion.name(key)} (hurried: ${readings.isHurried(key)})")
+        val doc = MuPdfLock.mutex.withLockOn(Dispatchers.IO) { MuPdfDoc.open(context, uri) }
         return try {
             val done = convertPdfToMusicXml(
-                context, doc, sheet.title, key,
+                context, doc, title, key,
                 lock = { block -> MuPdfLock.mutex.withLockOn(Dispatchers.IO) { block() } },
                 pause = { if (!readings.isHurried(key)) ScorePrecompute.awaitIdle() },
                 work = { workOn(key) },

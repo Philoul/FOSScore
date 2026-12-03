@@ -77,7 +77,7 @@ import com.musigatto.fosscore.ui.settings.PreferencesScreen
 import com.musigatto.fosscore.ui.theme.FOSScoreTheme
 import com.musigatto.fosscore.ui.viewer.AppLanguage
 import com.musigatto.fosscore.ui.viewer.InkPerfMetrics
-import com.musigatto.fosscore.ui.viewer.MusicReadingStatus
+import com.musigatto.fosscore.ui.viewer.MusicReadingRefresh
 import com.musigatto.fosscore.ui.viewer.PlaybackViewModel
 import com.musigatto.fosscore.ui.viewer.musicViewReopens
 import com.musigatto.fosscore.ui.viewer.musicReadingsEnded
@@ -420,7 +420,7 @@ private fun FOSScoreNav(
                     startNote = startNote,
                 )
             }
-            if (view != null) MusicReadingStatus(sheet, asMusic)
+            if (view != null) MusicReadingRefresh(sheet, asMusic)
         }
 
         // ponytail: the library covers the whole screen. The sliding/tiled sidebar and its animation

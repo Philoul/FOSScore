@@ -19,24 +19,76 @@ object ChordFit {
      * one; a 7 added or taken away needs a clearer fit than a flat.
      */
     fun choose(read: ChordSymbol, notes: List<Pair<Int, Double>>, key: Key? = null): ChordSymbol {
-        val total = notes.sumOf { it.second }
-        if (total <= 0.0) return read
-        val heard = DoubleArray(12).also { pcs -> notes.forEach { (pc, length) -> pcs[pc] += length / total } }
-        fun fit(chord: ChordSymbol): Double {
-            val tones = tones(chord)
-            val inside = tones.sumOf { heard[it] }
-            // a tone of the chord not heard at all (its fifth may be left out)
-            val fifth = Math.floorMod(root(chord) + 7, 12)
-            val missing = tones.count { it != fifth && heard[it] == 0.0 }
-            return inside - (1 - inside) - MISSING * missing
-        }
-        val readFit = fit(read)
+        val readFit = fitOf(read, notes) ?: return read
         // each other reading by what it gains over the one read, less what it must gain to be taken
         return variants(read, key).filter { it != read }
-            .map { it to fit(it) - readFit - if (it.written != read.written) OTHER_WRITTEN else AS_READ }
+            .map { it to (fitOf(it, notes) ?: readFit) - readFit - if (it.written != read.written) OTHER_WRITTEN else AS_READ }
             .filter { it.second > 0 }
             .maxByOrNull { it.second }?.first ?: read
     }
+
+    /**
+     * How well [notes] (pitch classes and how long each sounds) fit [chord]: the share of them in
+     * it less the share out of it, less for each of its tones not heard at all (its fifth may be
+     * left out); null without notes.
+     */
+    private fun fitOf(chord: ChordSymbol, notes: List<Pair<Int, Double>>): Double? {
+        val total = notes.sumOf { it.second }
+        if (total <= 0.0) return null
+        val heard = DoubleArray(12).also { pcs -> notes.forEach { (pc, length) -> pcs[pc] += length / total } }
+        val tones = tones(chord)
+        val inside = tones.sumOf { heard[it] }
+        val fifth = Math.floorMod(root(chord) + 7, 12)
+        val missing = tones.count { it != fifth && heard[it] == 0.0 }
+        return inside - (1 - inside) - MISSING * missing
+    }
+
+    /**
+     * The measures with each one's last chord symbol moved to the next measure when it was written
+     * before that one's barline: past the start of its own measure, and fitting the notes at the
+     * start of the next (up to its first chord symbol) clearly better than those under it till the
+     * barline. Some engravers set a chord over the end of the measure before ("Db" over the end of
+     * measure 24 of J'ai encore rêvé d'elle, its notes after the barline).
+     */
+    internal fun placed(measures: List<ScoreMeasure>): List<ScoreMeasure> {
+        val out = measures.toMutableList()
+        for (i in 0 until out.size - 1) {
+            val measure = out[i]
+            val next = out[i + 1]
+            val length = lengthOf(measure) ?: continue
+            val nextLength = lengthOf(next) ?: continue
+            for (s in measure.staves.indices) {
+                val harmony = measure.staves[s].directions.filterIsInstance<Harmony>().maxByOrNull { it.x } ?: continue
+                val nextStaff = next.staves.getOrNull(s) ?: continue
+                val from = harmonyOnset(harmony.x, measure.staves, length)
+                if (from <= Fraction.ZERO) continue
+                // the next measure's music up to its first chord symbol, none at its very start
+                val until = next.staves.flatMap { it.directions.filterIsInstance<Harmony>() }
+                    .minOfOrNull { harmonyOnset(it.x, next.staves, nextLength) } ?: nextLength
+                if (until <= Fraction.ZERO) continue
+                val here = fitOf(harmony.chord, notesOf(measure, from, length)) ?: continue
+                val there = fitOf(harmony.chord, notesOf(next, Fraction.ZERO, until)) ?: continue
+                if (there - here <= MOVED) continue
+                out[i] = out[i].copy(staves = out[i].staves.mapIndexed { k, staff -> if (k == s) staff.copy(directions = staff.directions - harmony) else staff })
+                out[i + 1] = out[i + 1].copy(
+                    staves = out[i + 1].staves.mapIndexed { k, staff -> if (k == s) staff.copy(directions = listOf(harmony.copy(x = nextStaff.box.left)) + staff.directions) else staff },
+                )
+            }
+        }
+        return out
+    }
+
+    private fun lengthOf(measure: ScoreMeasure): Fraction? =
+        measure.staves.flatMap { it.events }.maxOfOrNull { it.event.onset + it.event.duration.length }
+
+    /** The notes (pitch classes, how long each) sounding in [measure] from [from] to [to], on every staff. */
+    private fun notesOf(measure: ScoreMeasure, from: Fraction, to: Fraction): List<Pair<Int, Double>> =
+        measure.staves.flatMap { it.events }.mapNotNull { (it.event as? Chord)?.takeIf { c -> !c.grace } }.flatMap { chord ->
+            val end = chord.onset + chord.duration.length
+            val heard = minOf(end, to) - maxOf(chord.onset, from)
+            if (heard <= Fraction.ZERO) emptyList()
+            else chord.pitches.filterNotNull().map { Math.floorMod(STEP_PC.getValue(Pitch.STEPS[it.step]) + it.alter, 12) to heard.numerator.toDouble() / heard.denominator }
+        }
 
     /**
      * What [read] may have been written as: its root's and bass's sign as read or as the [key]
@@ -104,22 +156,15 @@ object ChordFit {
      * The measures of a score with each chord symbol weighed against its notes ([choose]): those
      * sounding from where it starts ([harmonyOnset]) to the next one, or the measure's end.
      */
-    fun fit(measures: List<ScoreMeasure>): List<ScoreMeasure> = measures.map { measure ->
+    fun fit(measures: List<ScoreMeasure>): List<ScoreMeasure> = placed(measures).map { measure ->
         val harmonies = measure.staves.flatMap { it.directions.filterIsInstance<Harmony>() }.sortedBy { it.x }
         if (harmonies.isEmpty()) return@map measure
-        val events = measure.staves.flatMap { it.events }
-        val length = events.maxOfOrNull { it.event.onset + it.event.duration.length } ?: return@map measure
+        val length = lengthOf(measure) ?: return@map measure
         val starts = harmonies.map { harmonyOnset(it.x, measure.staves, length) }
         val chosen = harmonies.indices.associate { i ->
             val from = starts[i]
             val to = starts.drop(i + 1).firstOrNull { it > from } ?: length
-            val notes = events.mapNotNull { placed -> (placed.event as? Chord)?.takeIf { !it.grace }?.let { placed to it } }.flatMap { (_, chord) ->
-                val end = chord.onset + chord.duration.length
-                val heard = minOf(end, to) - maxOf(chord.onset, from)
-                if (heard <= Fraction.ZERO) emptyList()
-                else chord.pitches.filterNotNull().map { Math.floorMod(STEP_PC.getValue(Pitch.STEPS[it.step]) + it.alter, 12) to heard.numerator.toDouble() / heard.denominator }
-            }
-            harmonies[i] to choose(harmonies[i].chord, notes, measure.staves.firstOrNull()?.key)
+            harmonies[i] to choose(harmonies[i].chord, notesOf(measure, from, to), measure.staves.firstOrNull()?.key)
         }
         measure.copy(
             staves = measure.staves.map { staff ->
@@ -154,6 +199,9 @@ object ChordFit {
 
     // how much a tone of the chord not heard at all counts against it
     private const val MISSING = 0.15
+
+    // how much better the notes after the barline must fit a chord written before it to take it
+    private const val MOVED = 0.3
 
     // how much better another reading must fit to take the place of the one read
     private const val AS_READ = 0.1

@@ -30,6 +30,9 @@ class MusicXmlScore private constructor(private val doc: Document) {
     /** False for `score-timewise` files: they are laid out as they are, without [prepare]'s changes. */
     val partwise: Boolean = root.tagName == "score-partwise"
 
+    /** The room the file asks between the staves of a line, in staff spaces (its defaults' staff distance); null when it says none. */
+    val staffDistance: Double? = root.child("defaults")?.child("staff-layout")?.child("staff-distance")?.text()?.toDoubleOrNull()?.let { it / 10 }
+
     val parts: List<Part> = run {
         val hidden = root.children("part").filter { it.allStavesHidden() }.map { it.getAttribute("id") }.toSet()
         root.child("part-list")?.children("score-part").orEmpty().map {

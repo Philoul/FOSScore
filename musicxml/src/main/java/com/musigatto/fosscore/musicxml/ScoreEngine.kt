@@ -202,10 +202,16 @@ class ScoreEngine(
      * layout break the lines differently from a score opened at this size (going 90 % → 80 % →
      * 90 %, or turning the screen and back, put one more measure on a line).
      */
-    suspend fun layout(spec: LayoutSpec): Int = run {
+    suspend fun layout(spec: LayoutSpec): Int {
+        // the room its PDF leaves between staves, for a score laid out like its PDF
+        val staffDistance = if (spec.fileBreaks) score().staffDistance else null
+        return run { layOut(spec, staffDistance) }
+    }
+
+    private fun layOut(spec: LayoutSpec, staffDistance: Double?): Int {
         val t = toolkit()
         val wanted = listOf(spec.semitones, spec.parts, spec.lyrics, spec.hiddenLyrics)
-        val options = VerovioOptions.layout(spec)
+        val options = VerovioOptions.layout(spec, staffDistance)
         if (loadedFor != wanted) {
             loadedFor = null
             val (text, transposed) = textToLayOut(t, spec)
@@ -219,7 +225,7 @@ class ScoreEngine(
             t.redoLayout("""{"resetCache": true}""")
         }
         laidOut = spec
-        t.pageCount
+        return t.pageCount
     }
 
     /**

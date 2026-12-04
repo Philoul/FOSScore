@@ -132,6 +132,30 @@ class PlaybackAndOptionsTest {
         assertTrue(VerovioOptions.layout(spec.copy(fileBreaks = true)).getBoolean("condenseFirstPage"))
     }
 
+    /**
+     * A score laid out like its PDF keeps the room the PDF leaves between the staves of a line (its
+     * staff distance, 7.6 spaces): Verovio's 6 packed them closer (J'ai encore rêvé d'elle,
+     * 2026-12-04). Verovio counts it in half spaces. A score of its own keeps Verovio's.
+     */
+    @Test
+    fun aPdfsRoomBetweenStavesIsKept() {
+        val spec = LayoutSpec(width = 1200, height = 1800)
+        assertEquals(15, VerovioOptions.layout(spec.copy(fileBreaks = true), staffDistance = 7.6).getInt("spacingStaff"))
+        assertFalse(VerovioOptions.layout(spec, staffDistance = 7.6).has("spacingStaff"))
+        assertFalse(VerovioOptions.layout(spec.copy(fileBreaks = true)).has("spacingStaff"))
+        val score = MusicXmlScore.parse(
+            ("""<score-partwise version="4.0"><defaults><staff-layout><staff-distance>76</staff-distance></staff-layout></defaults>""" +
+                """<part-list><score-part id="P1"><part-name>A</part-name></score-part></part-list><part id="P1"/></score-partwise>""").toByteArray()
+        )
+        assertEquals(7.6, score.staffDistance ?: 0.0, 1e-9)
+    }
+
+    /** Lines hiding staves have no "//" between them: the PDF draws none (2026-12-04). */
+    @Test
+    fun linesHidingStavesHaveNoDividers() {
+        assertEquals("none", VerovioOptions.layout(LayoutSpec(width = 1200, height = 1800)).getString("systemDivider"))
+    }
+
     @Test
     fun annotatingSpacesTheLinesOfMusicOut() {
         val spec = LayoutSpec(width = 1200, height = 1800)

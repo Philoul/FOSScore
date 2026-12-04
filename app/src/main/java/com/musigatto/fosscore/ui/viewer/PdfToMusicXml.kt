@@ -409,9 +409,11 @@ private fun containsImage(svg: ByteArray): Boolean {
  * 6: the staves a system leaves out hidden, chord symbols placed by the music of the whole
  * system, their raised signs read again, no tempo for a title; 7: the staves left out hidden
  * around a keyboard too, no tuplet number in the lyrics, tuplet brackets, words between a
- * keyboard's staves; 8: chord symbols weighed against the notes under them).
+ * keyboard's staves; 8: chord symbols weighed against the notes under them; 9: a chord symbol
+ * written before its barline moved to the measure its notes are in, a staff drawn resting kept by
+ * an invisible clef, the room between staves written as the staff distance).
  */
-internal const val READER_VERSION = 8
+internal const val READER_VERSION = 9
 
 /**
  * Reads [doc] page by page under the viewer's lock ([lock]), so the pages keep being drawn between

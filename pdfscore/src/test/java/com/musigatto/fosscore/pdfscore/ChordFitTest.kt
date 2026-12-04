@@ -1,5 +1,14 @@
 package com.musigatto.fosscore.pdfscore
 
+import com.musigatto.fosscore.pdfscore.music.Chord
+import com.musigatto.fosscore.pdfscore.music.Clef
+import com.musigatto.fosscore.pdfscore.music.Duration
+import com.musigatto.fosscore.pdfscore.music.Fraction
+import com.musigatto.fosscore.pdfscore.music.Key
+import com.musigatto.fosscore.pdfscore.music.NoteType
+import com.musigatto.fosscore.pdfscore.music.Pitch
+import com.musigatto.fosscore.pdfscore.music.Stem
+import com.musigatto.fosscore.pdfscore.music.TimeSignature
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -54,6 +63,39 @@ class ChordFitTest {
         assertEquals("sus2", ChordFit.choose(read("Gsus"), sounding(7 to 2.0, 9 to 1.0, 2 to 1.0)).written)
         assertEquals("sus", ChordFit.choose(read("Gsus"), sounding(7 to 2.0, 0 to 1.0, 2 to 1.0)).written)
     }
+
+    /**
+     * A chord symbol written before the barline of the measure it belongs to ("Db" over the end of
+     * measure 24, "Cm7(b5)" over that of 25, J'ai encore rêvé d'elle, 2026-12-04) goes to the
+     * measure whose notes are its; one the notes before the barline are, stays.
+     */
+    @Test
+    fun aChordWrittenBeforeItsBarlineGoesWhereItsNotesAre() {
+        fun measure(rank: Int, left: Double, notes: List<Pitch>, chords: List<Harmony>) = ScoreMeasure(
+            rank, 0, rank == 1, rank == 1,
+            listOf(
+                MeasureStaff(
+                    StaffBox(1, left, left + 100, 100.0, 120.0, 5.0, left + 10), Clef(Clef.Sign.G, 2), Key(-5), TimeSignature(4, 4), emptyList(),
+                    listOf(
+                        PlacedEvent(Chord(notes, Duration(NoteType.HALF), Stem.UP, Fraction.ZERO, 1), Box(left + 10, 100.0, left + 16, 105.0)),
+                        PlacedEvent(Chord(notes, Duration(NoteType.HALF), Stem.UP, Fraction.of(1, 2), 1), Box(left + 55, 100.0, left + 61, 105.0)),
+                    ),
+                    directions = chords,
+                ),
+            ),
+        )
+        // Ab7: Ab C Eb Gb; Db: Db F Ab
+        val ab7 = listOf(Pitch(5, 4, -1), Pitch(0, 5), Pitch(2, 5, -1), Pitch(4, 5, -1))
+        val db = listOf(Pitch(1, 4, -1), Pitch(3, 4), Pitch(5, 4, -1))
+        val early = ChordFit.fit(listOf(measure(1, 0.0, ab7, listOf(Harmony(12.0, read("Ab7")), Harmony(95.0, read("Db")))), measure(2, 100.0, db, emptyList())))
+        assertEquals(listOf(listOf("Ab7"), listOf("Db")), early.map { m -> m.staves[0].directions.map { (it as Harmony).chord.text() } })
+        assertEquals(100.0, early[1].staves[0].directions.single().x, 0.0)
+        // a chord that is the end of its measure's stays there
+        val kept = ChordFit.fit(listOf(measure(1, 0.0, ab7, listOf(Harmony(12.0, read("Db")), Harmony(95.0, read("Ab7")))), measure(2, 100.0, db, emptyList())))
+        assertEquals(listOf(listOf("Db", "Ab7"), emptyList()), kept.map { m -> m.staves[0].directions.map { (it as Harmony).chord.text() } })
+    }
+
+    private fun ChordSymbol.text() = "$step${if (alter == -1) "b" else ""}$written"
 
     /** The notes of a chord as written, a sus or an altered fifth included. */
     @Test

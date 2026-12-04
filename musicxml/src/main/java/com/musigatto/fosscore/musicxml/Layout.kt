@@ -82,11 +82,16 @@ internal object VerovioOptions {
     // and below a staff.
     private const val ANNOTATION_SYSTEM_SPACING = 16
 
+    // The room between the staves of a line, in half staff spaces: no less than a cue staff's
+    // worth, no more than Verovio takes (48)
+    private const val MIN_SPACING_STAFF = 8
+    private const val MAX_SPACING_STAFF = 24
+
     // Tempo factors outside this range make no musical sense and stress the MIDI player.
     const val MIN_TEMPO = 0.2
     const val MAX_TEMPO = 4.0
 
-    fun layout(spec: LayoutSpec): JSONObject = JSONObject().apply {
+    fun layout(spec: LayoutSpec, staffDistance: Double? = null): JSONObject = JSONObject().apply {
         // Verovio page units are 1/10 mm at scale 100: this maps one page to the viewport.
         put("pageWidth", (spec.width * 100 / spec.scale).coerceIn(100, 100_000))
         put("pageHeight", (spec.height * 100 / spec.scale).coerceIn(100, 60_000))
@@ -106,6 +111,8 @@ internal object VerovioOptions {
         put("svgFormatRaw", true)
         put("transpose", interval(spec.semitones))
         put("lyricWordSpace", LYRIC_WORD_SPACE)
+        // no "//" between lines hiding staves: a PDF draws none
+        put("systemDivider", "none")
         if (spec.annotating) put("spacingSystem", ANNOTATION_SYSTEM_SPACING)
         // the lines of a page laid out like its PDF spread over the page, as the PDF's do
         if (spec.fileBreaks) {
@@ -120,6 +127,8 @@ internal object VerovioOptions {
             // the staves the PDF hides on a line (a part resting there) hidden on its first page
             // too: Verovio leaves that page whole otherwise
             put("condenseFirstPage", true)
+            // the room the PDF leaves between the staves of a line (Verovio counts half spaces)
+            staffDistance?.let { put("spacingStaff", Math.round(it * 2).toInt().coerceIn(MIN_SPACING_STAFF, MAX_SPACING_STAFF)) }
         }
     }
 

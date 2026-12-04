@@ -569,6 +569,54 @@ class MusicXmlWriterTest {
     }
 
     /**
+     * The room the PDF leaves between the staves of a line is written as the file's staff distance
+     * (in tenths of a staff space): its music view keeps it, where Verovio packed them closer
+     * (J'ai encore rêvé d'elle, 2026-12-04). The narrowest gap of each line, the middle one of
+     * all lines; a staff left out does not count.
+     */
+    @Test
+    fun theRoomBetweenStavesIsTheFilesStaffDistance() {
+        val events = listOf(placed(chord(Pitch(0, 5), type = NoteType.WHOLE, onset = Fraction.ZERO), 70.0))
+        fun at(n: Int, top: Double) = staff(n, events, time = TimeSignature(4, 4)).copy(box = StaffBox(n, 50.0, 300.0, top, top + 20.0, 5.0, 70.0))
+        val measures = listOf(
+            // gaps of 8 and 12 spaces: 8
+            ScoreMeasure(1, 0, true, true, listOf(at(1, 100.0), at(2, 160.0), at(3, 240.0))),
+            // 7.6 spaces, the staff between them left out
+            ScoreMeasure(2, 0, true, false, listOf(at(1, 400.0), at(2, 430.0).copy(hidden = true), at(3, 458.0))),
+            ScoreMeasure(3, 0, true, false, listOf(at(1, 600.0), at(2, 660.0), at(3, 720.0))),
+        )
+        val doc = parse(MusicXmlWriter.write(ScoreReading(listOf(Part(1), Part(1), Part(1)), measures)))
+        assertEquals("80", doc.all("staff-distance").single().textContent)
+        // a single staff: nothing to say
+        val alone = parse(MusicXmlWriter.write(ScoreReading(listOf(Part(1)), listOf(ScoreMeasure(1, 0, true, true, listOf(at(1, 100.0)))))))
+        assertEquals(0, alone.all("staff-distance").size)
+    }
+
+    /**
+     * A staff the PDF draws on a line though it only rests there keeps an invisible clef, at the
+     * line's first measure: Verovio hides a staff with no note on a line, the voice of an
+     * introduction disappeared with its chord symbols and tempo (J'ai encore rêvé d'elle, first
+     * line, 2026-12-04). A staff the PDF leaves out, or one with notes, has none.
+     */
+    @Test
+    fun aStaffDrawnRestingOnALineKeepsAnInvisibleClef() {
+        val rest = { n: Int -> staff(n, listOf(placed(Rest(Duration(NoteType.WHOLE), Fraction.ZERO, 1), 70.0)), time = TimeSignature(4, 4)) }
+        val note = { n: Int -> staff(n, listOf(placed(chord(Pitch(0, 4), type = NoteType.WHOLE, onset = Fraction.ZERO), 70.0)), time = TimeSignature(4, 4)) }
+        val measures = listOf(
+            // the first line: the voice rests, the piano plays
+            ScoreMeasure(1, 0, true, true, listOf(rest(1), note(2))),
+            ScoreMeasure(2, 0, false, false, listOf(rest(1), note(2))),
+            // the second: the voice left out, as the PDF leaves it out
+            ScoreMeasure(3, 0, true, false, listOf(rest(1).copy(hidden = true), note(2))),
+        )
+        val doc = parse(MusicXmlWriter.write(ScoreReading(listOf(Part(1), Part(1)), measures)))
+        val invisible = doc.all("clef").filter { it.getAttribute("print-object") == "no" }
+        assertEquals(listOf("1"), invisible.map { (it.parentNode.parentNode as Element).getAttribute("number") })
+        assertEquals("P1", (invisible.single().parentNode.parentNode.parentNode as Element).getAttribute("id"))
+        assertEquals("G", invisible.single().all("sign").single().textContent)
+    }
+
+    /**
      * A tuplet has its bracket unless its notes are all under one beam: a triplet of a rest and two
      * eighths, or of three quarters, could not be read without (J'ai encore rêvé d'elle, measure
      * 19, 2026-12-03); three eighths beamed together have their number alone.

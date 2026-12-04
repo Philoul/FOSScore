@@ -411,9 +411,10 @@ private fun containsImage(svg: ByteArray): Boolean {
  * around a keyboard too, no tuplet number in the lyrics, tuplet brackets, words between a
  * keyboard's staves; 8: chord symbols weighed against the notes under them; 9: a chord symbol
  * written before its barline moved to the measure its notes are in, a staff drawn resting kept by
- * an invisible clef, the room between staves written as the staff distance).
+ * an invisible clef, the room between staves written as the staff distance; 10: no tie drawn in
+ * short pieces read as letters of the lyrics).
  */
-internal const val READER_VERSION = 9
+internal const val READER_VERSION = 10
 
 /**
  * Reads [doc] page by page under the viewer's lock ([lock]), so the pages keep being drawn between

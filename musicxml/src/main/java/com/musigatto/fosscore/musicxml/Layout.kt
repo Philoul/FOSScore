@@ -12,7 +12,8 @@ import org.json.JSONObject
  * bars the viewer draws over the page. [annotating] spaces the lines of music out, to leave room
  * for annotations between them. [fileBreaks] keeps the lines and pages the file writes (the
  * MusicXML read from a PDF keeps the PDF's) and spreads the lines over each page as the PDF
- * does, where the music is otherwise broken to fit the page and packed at its top.
+ * does, where the music is otherwise broken to fit the page and packed at its top. Music
+ * [fromPdf] hides the staves its PDF hides on its first line too, however it is laid out.
  */
 data class LayoutSpec(
     val width: Int,
@@ -25,7 +26,8 @@ data class LayoutSpec(
     val marginTop: Int = 0,
     val marginBottom: Int = 0,
     val annotating: Boolean = false,
-    val fileBreaks: Boolean = false
+    val fileBreaks: Boolean = false,
+    val fromPdf: Boolean = false
 ) {
     init {
         require(width > 0 && height > 0) { "empty viewport" }
@@ -114,6 +116,9 @@ internal object VerovioOptions {
         // no "//" between lines hiding staves: a PDF draws none
         put("systemDivider", "none")
         if (spec.annotating) put("spacingSystem", ANNOTATION_SYSTEM_SPACING)
+        // the staves the PDF hides on a line (a part resting there) hidden on its first page
+        // too: Verovio leaves that page whole otherwise
+        if (spec.fileBreaks || spec.fromPdf) put("condenseFirstPage", true)
         // the lines of a page laid out like its PDF spread over the page, as the PDF's do
         if (spec.fileBreaks) {
             put("justifyVertically", true)
@@ -124,9 +129,6 @@ internal object VerovioOptions {
             put("justificationStaff", 0.0)
             // and its last line goes across the page, as the PDF's
             put("minLastJustification", 0.0)
-            // the staves the PDF hides on a line (a part resting there) hidden on its first page
-            // too: Verovio leaves that page whole otherwise
-            put("condenseFirstPage", true)
             // the room the PDF leaves between the staves of a line (Verovio counts half spaces)
             staffDistance?.let { put("spacingStaff", Math.round(it * 2).toInt().coerceIn(MIN_SPACING_STAFF, MAX_SPACING_STAFF)) }
         }

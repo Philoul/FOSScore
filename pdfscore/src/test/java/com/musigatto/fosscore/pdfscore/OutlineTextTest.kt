@@ -280,6 +280,23 @@ class OutlineTextTest {
     }
 
     /**
+     * A tie drawn as short straight pieces end to end, dipping down to a line of lyrics, is no
+     * letter of it: each piece, short, was taken for a letter drawn as a line (an "l"), and the
+     * whole tie joined the line, read as garbage (J'ai encore rêvé d'elle, measures 49-50).
+     */
+    @Test
+    fun aTieDrawnInShortPiecesIsNoLetter() {
+        val t = top + 7 * space
+        val b = top + 8 * space
+        val letters = (0 until 4).map { rect(108.0 + 10 * it, t, 112.0 + 10 * it, b, fill = 92 + it) }
+        // from the note over the last syllable down past the letters' top and back up at 360
+        val points = (0..80).map { i -> val x = 140.0 + 2.75 * i; Point(x, t + 2.4 - 8.4 * ((x - 250.0) / 110.0).let { it * it }) }
+        val tie = points.zipWithNext { a, c -> DrawnLine(a.x, a.y, c.x, c.y, 0.3) }
+        val line = OutlineText.spots(PageDrawing(600.0, 800.0, emptyList(), staff + tie, letters, emptyList())).single { it.kind == OutlineText.Kind.LYRICS }
+        assertEquals(Box(108.0, t, 142.0, b), line.box)
+    }
+
+    /**
      * Verses stacked under a staff are all read, however many: each line right under the one
      * before it is a verse of the staff, past the depth where a first line is looked for (J'ai
      * encore rêvé d'elle, page 5: the second verse was never read).

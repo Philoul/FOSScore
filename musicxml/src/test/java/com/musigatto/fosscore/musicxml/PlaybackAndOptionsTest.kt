@@ -133,6 +133,19 @@ class PlaybackAndOptionsTest {
     }
 
     /**
+     * Music read from a PDF hides its empty staves on its first line even laid out to fit the
+     * screen (notes larger than the PDF's): its first line showed all five staves, the voice's
+     * chord symbols between two empty ones, the lines after it three (J'ai encore rêvé d'elle at
+     * 130 %, 2026-12-04).
+     */
+    @Test
+    fun musicReadFromAPdfHidesItsEmptyStavesOnItsFirstLineToo() {
+        val spec = LayoutSpec(width = 1200, height = 1800, fromPdf = true)
+        assertEquals("auto", VerovioOptions.layout(spec).getString("breaks"))
+        assertTrue(VerovioOptions.layout(spec).getBoolean("condenseFirstPage"))
+    }
+
+    /**
      * A score laid out like its PDF keeps the room the PDF leaves between the staves of a line (its
      * staff distance, 7.6 spaces): Verovio's 6 packed them closer (J'ai encore rêvé d'elle,
      * 2026-12-04). Verovio counts it in half spaces. A score of its own keeps Verovio's.

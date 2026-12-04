@@ -1,6 +1,7 @@
 package com.musigatto.fosscore.pdfscore
 
 import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 
@@ -75,7 +76,7 @@ object OutlineText {
         // its piano part); a word over the music may be read twice, as words and as a lyric
         // the letters named as music symbols (an "o" as a whole note) are part of their syllable,
         // and so are the letters drawn as short lines (an "l")
-        val strokes = page.lines.filter { it.length <= LETTER_LINE * staves.first().space }
+        val strokes = letterLines(page.lines, staves.first().space)
             .map { Box(minOf(it.x1, it.x2) - it.width / 2, minOf(it.y1, it.y2), maxOf(it.x1, it.x2) + it.width / 2, maxOf(it.y1, it.y2)) }
         val pieces = page.shapes.map { it.box }
         val lyrics = systems.flatMap { system ->
@@ -231,6 +232,41 @@ object OutlineText {
         }
     }
 
+    /**
+     * The [lines] short enough to be a letter (an "l"), but no piece of a longer path: a curve (a
+     * tie, a slur) may be drawn as short straight pieces end to end, which taken for letters joined
+     * a line of lyrics one after the other.
+     */
+    private fun letterLines(lines: List<DrawnLine>, space: Double): List<DrawnLine> {
+        val short = lines.filter { it.length <= LETTER_LINE * space }
+        val cell = JOINED * space
+        val parent = IntArray(short.size) { it }
+        fun root(i: Int): Int {
+            var r = i
+            while (parent[r] != r) r = parent[r]
+            parent[i] = r
+            return r
+        }
+        // the ends of the lines, by cell: two ends in one cell or next cells, close enough, are joined
+        val ends = HashMap<Long, MutableList<Int>>()
+        fun key(cx: Long, cy: Long) = (cx shl 32) xor (cy and 0xffffffffL)
+        short.forEachIndexed { i, line ->
+            for ((x, y) in listOf(line.x1 to line.y1, line.x2 to line.y2)) {
+                val cx = Math.floor(x / cell).toLong()
+                val cy = Math.floor(y / cell).toLong()
+                for (dx in -1L..1L) for (dy in -1L..1L) ends[key(cx + dx, cy + dy)]?.forEach { j ->
+                    val other = short[j]
+                    if (hypot(other.x1 - x, other.y1 - y) <= cell || hypot(other.x2 - x, other.y2 - y) <= cell) parent[root(j)] = root(i)
+                }
+                ends.getOrPut(key(cx, cy)) { mutableListOf() } += i
+            }
+        }
+        val paths = short.indices.groupBy { root(it) }.values.associate { path ->
+            root(path.first()) to path.map { short[it] }.let { p -> max(p.maxOf { max(it.x1, it.x2) } - p.minOf { min(it.x1, it.x2) }, p.maxOf { max(it.y1, it.y2) } - p.minOf { min(it.y1, it.y2) }) }
+        }
+        return short.filterIndexed { i, _ -> (paths[root(i)] ?: 0.0) <= LETTER_LINE * space }
+    }
+
     /** [page] with the [read] text of each of its [spots] as text, written on the spot's bottom line. */
     fun withTexts(page: PageDrawing, read: Map<Box, String>): PageDrawing = PageDrawing(
         page.width, page.height, page.glyphs, page.lines, page.shapes,
@@ -335,6 +371,9 @@ object OutlineText {
 
     // a line this short (spaces) may be a letter (an "l"), joined to the letters of a line of lyrics it stands among
     private const val LETTER_LINE = 2.0
+
+    // two lines whose ends are this close (spaces) are pieces of one path
+    private const val JOINED = 0.05
 
     // an outline of a line of lyrics less high than this (spaces) is a mark (an apostrophe, a dot, a hyphen), no letter
     private const val MARK = 0.6

@@ -37,6 +37,7 @@ data class MusicXmlScreen(
         scale = ((look?.scale(pageWidth, viewportHeight, marginTop, marginBottom) ?: baseScale) * layout.musicSize / 100)
             .coerceIn(LayoutSpec.MIN_SCALE, LayoutSpec.MAX_SCALE),
         fileBreaks = look != null && layout.musicSize <= 100 && !annotating,
+        fromPdf = look != null,
         marginTop = marginTop,
         marginBottom = marginBottom,
         semitones = layout.semitones,

@@ -239,7 +239,8 @@ object ScoreReader {
         val first = read.firstOrNull()?.first?.firstOrNull()
         val header = first?.let { header(pages[0], it) } ?: Header()
         val named = first?.takeIf { it.staves.size == parts.sumOf { p -> p.staves } }?.let { named(parts, pages[0], it) } ?: parts
-        return ScoreReading(named, tiedAlterations(fitVoices(crossStaffStarts(measures, parts))), header)
+        // the chord symbols weighed against the music under them, once its notes are all read
+        return ScoreReading(named, ChordFit.fit(tiedAlterations(fitVoices(crossStaffStarts(measures, parts)))), header)
     }
 
     /** The staves of [systems] that may sing: all but a keyboard's left hand (the lower staff of a brace). */

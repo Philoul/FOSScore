@@ -138,7 +138,7 @@ object MusicXmlWriter {
                 if (cursor > Fraction.ZERO) out.append("      <backup><duration>${units(cursor, divisions)}</duration></backup>\n")
                 cursor = Fraction.ZERO
                 for (harmony in harmonies.sortedBy { it.x }) {
-                    val at = harmonyOnset(harmony.x, measure.staves, length)
+                    val at = ChordFit.harmonyOnset(harmony.x, measure.staves, length)
                     if (at > cursor) out.append("      <forward><duration>${units(at - cursor, divisions)}</duration></forward>\n")
                     if (at < cursor) out.append("      <backup><duration>${units(cursor - at, divisions)}</duration></backup>\n")
                     cursor = at
@@ -462,17 +462,6 @@ object MusicXmlWriter {
             else -> null
         }
     }
-
-    /**
-     * Where a chord symbol written at [x] starts in its measure ([length] long): with the last
-     * note or rest begun under it or before it, on any staff of the system ([staves]), not only
-     * the one it is over (a voice holding a note while the piano plays the beats); the measure's
-     * start before them all.
-     */
-    private fun harmonyOnset(x: Double, staves: List<MeasureStaff>, length: Fraction): Fraction =
-        staves.flatMap { it.events }
-            .filter { (it.event as? Chord)?.grace != true && it.box.left <= x + DIRECTION_REACH && it.event.onset < length }
-            .maxOfOrNull { it.event.onset } ?: Fraction.ZERO
 
     private fun direction(direction: Direction, staff: Int, staffCount: Int): String {
         val on = if (staffCount > 1) "<staff>$staff</staff>" else ""

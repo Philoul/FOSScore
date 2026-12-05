@@ -46,6 +46,12 @@ class ChordSymbolsTest {
         // Cm7(b5): its "(b" read ">", its ")" left alone
         assertEquals(ChordSymbol('C', 0, "m7b5", ChordSymbol.Kind.HALF_DIMINISHED), ChordSymbols.parse("Cm7>5)"))
         assertEquals(ChordSymbol('C', 0, "m7(b5)", ChordSymbol.Kind.HALF_DIMINISHED), ChordSymbols.parse("Cm7(b5)"))
+        // its 7 read "1" and its flat ">" within the parentheses: Cm1(>5) shown (J'ai encore rêvé
+        // d'elle, measure 26, on the Tab 3); a 1 before no alteration stays what it is
+        assertEquals(ChordSymbol('C', 0, "m7(b5)", ChordSymbol.Kind.HALF_DIMINISHED), ChordSymbols.parse("Cm1(>5)"))
+        assertEquals(ChordSymbol('C', 0, "m7(b5)", ChordSymbol.Kind.HALF_DIMINISHED), ChordSymbols.parse("Cm7(>5)"))
+        assertEquals("11", ChordSymbols.parse("C11")?.written)
+        assertEquals("13", ChordSymbols.parse("C13")?.written)
         // a flat right after the root is still one ("B’m"), and a 6 chord stays one
         assertEquals(ChordSymbol('A', 0, "6", ChordSymbol.Kind.MAJOR_SIXTH), ChordSymbols.parse("A6"))
         assertEquals(ChordSymbol('C', 0, "7b9", ChordSymbol.Kind.DOMINANT), ChordSymbols.parse("C769"))

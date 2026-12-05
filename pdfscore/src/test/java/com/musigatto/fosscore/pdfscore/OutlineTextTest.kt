@@ -280,6 +280,24 @@ class OutlineTextTest {
     }
 
     /**
+     * A word whose letters are all named as music symbols, far from the other words of its line,
+     * is lyrics when it stands on the line's baseline: "ça", its "ç" a tuplet's 9 and its "a" a
+     * circled x head, was never read (J'ai encore rêvé d'elle, measure 8). A symbol off the
+     * baseline stays a symbol.
+     */
+    @Test
+    fun aWordOfNamedLettersOnALinesBaselineIsLyrics() {
+        val t = top + 7 * space
+        val b = top + 8 * space
+        val word = listOf(DrawnGlyph("tuplet9", Box(100.0, t, 103.8, b + 0.3 * space)), DrawnGlyph("noteheadCircleX", Box(104.3, t, 108.4, b)))
+        val off = DrawnGlyph("noteheadBlack", Box(450.0, t - 0.6 * space, 455.0, b - 0.6 * space))
+        val letters = (0 until 4).map { rect(200.0 + 12 * it, t, 204.0 + 12 * it, b, fill = 92 + it) }
+        val lines = OutlineText.spots(PageDrawing(600.0, 800.0, word + off, staff, letters, emptyList())).filter { it.kind == OutlineText.Kind.LYRICS }
+        assertEquals(listOf(100.0, 200.0), lines.map { it.box.left }.sorted())
+        assertTrue(lines.none { it.box.right > 400.0 })
+    }
+
+    /**
      * A tie drawn as short straight pieces end to end, dipping down to a line of lyrics, is no
      * letter of it: each piece, short, was taken for a letter drawn as a line (an "l"), and the
      * whole tie joined the line, read as garbage (J'ai encore rêvé d'elle, measures 49-50).
@@ -415,5 +433,22 @@ class OutlineTextTest {
         val page = PageDrawing(600.0, 800.0, listOf(inLine, overNotes, head), emptyList(), emptyList(), emptyList())
         val read = OutlineText.withLyrics(page, mapOf(line to listOf(Box(110.0, 278.0, 130.0, 286.0) to "si")))
         assertEquals(listOf(overNotes, head), read.glyphs)
+    }
+
+    /**
+     * A word of letters whose capital only differs by its size (c, o, s, v, w, x, z), read all in
+     * capitals in a line of small letters, is small letters: the text reader cannot tell them
+     * apart ("à ses CÒ-tés", J'ai encore rêvé d'elle, measure 57). A capital beside other letters
+     * ("Ou-vre") and a line all in capitals stay as read.
+     */
+    @Test
+    fun aWordReadInCapitalsThatLookSmallIsSmall() {
+        val line = Box(100.0, 278.0, 300.0, 286.0)
+        fun word(i: Int, text: String) = Box(100.0 + 30 * i, 278.0, 125.0 + 30 * i, 286.0) to text
+        val page = PageDrawing(600.0, 800.0, emptyList(), emptyList(), emptyList(), emptyList())
+        val read = OutlineText.withLyrics(page, mapOf(line to listOf(word(0, "Ou-"), word(1, "ses"), word(2, "CÒ-"), word(3, "tés"))))
+        assertEquals(listOf("Ou-", "ses", "cò-", "tés"), read.texts.map { it.text })
+        val shouting = OutlineText.withLyrics(page, mapOf(line to listOf(word(0, "SES"), word(1, "COS"))))
+        assertEquals(listOf("SES", "COS"), shouting.texts.map { it.text })
     }
 }

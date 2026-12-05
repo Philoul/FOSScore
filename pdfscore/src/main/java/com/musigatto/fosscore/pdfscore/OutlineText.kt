@@ -171,9 +171,24 @@ object OutlineText {
         },
         page.lines, page.shapes,
         page.texts + read.flatMap { (line, words) ->
-            words.filter { it.second.isNotBlank() }.map { (box, text) -> DrawnText(text.trim(), LYRICS_FONT, box.left, line.bottom, line.height, box.width) }
+            val small = words.any { (_, text) -> text.any { it.isLowerCase() } }
+            words.filter { it.second.isNotBlank() }.map { (box, text) -> DrawnText(cased(text.trim(), small), LYRICS_FONT, box.left, line.bottom, line.height, box.width) }
         },
     )
+
+    /**
+     * [word] in small letters when read all in capitals that look like small ones but for their
+     * size (c, o, s, v, w, x, z, accented or not) in a line with [small] letters: the text reader
+     * cannot tell "CÒ" from "cò".
+     */
+    private fun cased(word: String, small: Boolean): String {
+        val letters = word.filter { it.isLetter() }
+        val plain = java.text.Normalizer.normalize(letters, java.text.Normalizer.Form.NFD).filter { it.isLetter() }
+        return if (small && letters.length >= 2 && letters.all { it.isUpperCase() } && plain.all { it in SAME_SHAPE }) word.lowercase() else word
+    }
+
+    // the capitals shaped as their small letters
+    private const val SAME_SHAPE = "COSVWXZ"
 
     /** The font of a word of the lyrics read from the pixels. */
     const val LYRICS_FONT = DrawnText.READ_LYRICS_FONT
@@ -206,7 +221,13 @@ object OutlineText {
                 .minByOrNull { run -> abs(mark.centerY - run.sumOf { it.centerY } / run.size) }?.add(mark)
         }
         val drawn = letters.toSet()
-        return runs.filter { run -> run.any { it in drawn } }.mapNotNull { run ->
+        val lettered = runs.filter { run -> run.any { it in drawn } }
+        // a word of letters all named as symbols ("ça": a tuplet's 9 and a circled x head) is of
+        // the line whose letters stand on its baseline (the bottom of its letters without descender)
+        val onBaseline = runs.filter { run ->
+            run !in lettered && run.minOf { it.bottom }.let { base -> lettered.any { line -> line.any { it in drawn && abs(it.bottom - base) <= BASELINE * space } } }
+        }
+        return runs.filter { it in lettered || it in onBaseline }.mapNotNull { run ->
             // a lone dash, a tie under a note: no line of lyrics
             run.reduce(::union).takeIf { it.height >= FLAT * space && it.width >= space } ?: return@mapNotNull null
             // the letters named as music symbols at the run's height, among its letters or next to
@@ -374,6 +395,9 @@ object OutlineText {
 
     // two lines whose ends are this close (spaces) are pieces of one path
     private const val JOINED = 0.05
+
+    // a word of named letters whose bottom is this close (spaces) to a line's letters stands on its baseline
+    private const val BASELINE = 0.2
 
     // an outline of a line of lyrics less high than this (spaces) is a mark (an apostrophe, a dot, a hyphen), no letter
     private const val MARK = 0.6

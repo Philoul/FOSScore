@@ -76,13 +76,15 @@ object ChordSymbols {
     // "'" right after the root; the 4 of a sus read "*", a sharp read "*" elsewhere; a 7 read "?",
     // "’" or "'" after the root's sign or the chord's kind; a sharp read "4" and a flat read "6"
     // between the 7 and the note they alter (Bb745 for Bb7#5, Cm765 for Cm7(b5)), and a flat read
-    // ">" there with its "(" (Cm7>5)), a ")" then left alone
+    // ">" there with its "(" (Cm7>5)), a ")" then left alone, or within the parentheses; a 7 read
+    // "1" before such an alteration (Cm1(>5)): no chord has a 1
     private fun mended(text: String): String = text.replace('♯', '#').replace('♭', 'b')
         .replace(Regex("""^([A-G])[’'](?=[^/]|$)"""), "$1b")
         .replace("sus*", "sus4").replace('*', '#')
         .replace(Regex("""^([A-G][b#]?(?:maj|min|dim|aug|m|M)?)[?’']"""), "$17")
-        .replace(Regex("""(?<=7)4(?=(?:5|9|11|13)\)?(?:$|/))"""), "#")
-        .replace(Regex("""(?<=7)[6>’'](?=(?:5|9|11|13)\)?(?:$|/))"""), "b")
+        .replace(Regex("""^([A-G][b#]?(?:maj|min|dim|aug|m|M)?)1(?=\(?[#b>’'64](?:5|9|11|13)\)?(?:$|/))"""), "$17")
+        .replace(Regex("""(?<=7\(?)4(?=(?:5|9|11|13)\)?(?:$|/))"""), "#")
+        .replace(Regex("""(?<=7\(?)[6>’'](?=(?:5|9|11|13)\)?(?:$|/))"""), "b")
         .let { if (it.count { c -> c == ')' } > it.count { c -> c == '(' }) it.replaceFirst(")", "") else it }
 
     private fun alter(accidental: String) = when (accidental) {

@@ -88,7 +88,7 @@ internal class OneAtATime<K : Any, V> {
 /**
  * Prototype: the music of the library's PDFs read into their companions ([PdfCompanion]) ahead,
  * in the background, at a low priority, whenever the user leaves the tablet alone (as
- * [ScorePrecompute] lays the MusicXML scores out), newest import first. ▶ on a PDF whose music is
+ * [ScorePrecompute] lays the MusicXML scores out), the most recently opened first ([readingOrder]). ▶ on a PDF whose music is
  * being read waits for that reading and hurries it; on one not read yet it reads it at once.
  */
 internal object PdfMusicReading {
@@ -116,8 +116,9 @@ internal object PdfMusicReading {
     /** The last reading that ended: a viewer of that PDF, or of one with no companion yet, opens it. */
     val finished: StateFlow<ReadingEnded> = read
 
-    // after the start of the app, leave it the tablet a moment (ScorePrecompute starts at 5 s)
-    private const val START_DELAY_MS = 20_000L
+    // after the start of the app, leave it the tablet a moment, as ScorePrecompute does: at 20 s,
+    // the first reading seemed long to come. It waits for the user to leave the tablet anyway
+    private const val START_DELAY_MS = 5_000L
 
     // a thread of its own at the background priority: the reading never takes the tablet from the user
     private val low: CoroutineDispatcher by lazy {
@@ -168,7 +169,7 @@ internal object PdfMusicReading {
                 val seen = wake.value
                 val next = sheets.first()
                     .filter { SheetFormat.of(it.path) == SheetFormat.PDF && it.hash !in failed }
-                    .sortedByDescending { it.id }
+                    .let { list -> readingOrder(list) { Settings.openedAt(app, Uri.fromFile(File(it.path)).toString()) } }
                     // not read yet, or read by an older reader
                     .firstOrNull { !PdfCompanion.isCurrent(app, it.hash) && !PdfCompanion.hasNoMusic(app, it.hash) }
                 if (next == null) {
@@ -219,6 +220,13 @@ private suspend fun <T> kotlinx.coroutines.sync.Mutex.withLockOn(dispatcher: Cor
         unlock()
     }
 }
+
+/**
+ * The PDFs of [sheets] in the order their music is read: the most recently opened first
+ * ([openedAt], 0 for never), then the ones never opened, newest import first.
+ */
+internal fun readingOrder(sheets: List<Sheet>, openedAt: (Sheet) -> Long): List<Sheet> =
+    sheets.sortedWith(compareByDescending<Sheet> { openedAt(it) }.thenByDescending { it.id })
 
 /** What ▶ does on the score shown. */
 internal enum class PlayAction { PLAY, NOTHING, WAIT_FOR_COMPANION, READ, METRONOME }

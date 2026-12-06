@@ -86,6 +86,7 @@ import com.musigatto.fosscore.ui.viewer.PdfMusicReading
 import com.musigatto.fosscore.ui.viewer.PdfViewerScreen
 import com.musigatto.fosscore.ui.viewer.ScoreView
 import com.musigatto.fosscore.ui.viewer.CompareScreen
+import com.musigatto.fosscore.ui.viewer.chromeOnOpen
 import com.musigatto.fosscore.ui.viewer.SetlistPlace
 import com.musigatto.fosscore.ui.viewer.Settings
 import com.musigatto.fosscore.ui.viewer.viewedFile
@@ -387,6 +388,8 @@ private fun FOSScoreNav(
                 playback.state.first { musicViewReopens(wanted != shown, it) || wanted == shown }
                 shown = wanted
             }
+            // the top bar as it was left, when the same score opens again (a page more of its music read)
+            var chromeBefore by remember(sheet.hash, s.playItem) { mutableStateOf<Boolean?>(null) }
             // opened again on what came next of the same score: on the page it was at
             val firstShown = remember(sheet.hash, s.playItem, musicView) { shown }
             val asMusic = shown != File(sheet.path)
@@ -437,7 +440,8 @@ private fun FOSScoreNav(
                     onBeforeStart = openPlace(neighbour(playingIds, s.playItem, -1), StartPage.LAST),
                     start = if (shown == firstShown) s.start else StartPage.REMEMBERED,
                     setlistPlace = place,
-                    chromeShown = s.chromeShown,
+                    chromeShown = chromeOnOpen(s.chromeShown, chromeBefore),
+                    onChromeShown = { chromeBefore = it },
                     // the PDF's sounds and tempo in its MusicXML view too
                     settingsKey = settingsKey,
                     scoreView = view,

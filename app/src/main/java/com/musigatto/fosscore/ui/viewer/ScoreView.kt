@@ -59,7 +59,25 @@ fun PdfLayoutOverlay(view: ScoreView, onDismiss: () -> Unit, modifier: Modifier 
 /**
  * The file the viewer shows for the score at [path]: the score itself, or the music read from it
  * ([companion]) when the MusicXML view is chosen ([musicView]) and that music is there. A
- * MusicXML score is always itself.
+ * MusicXML score is always itself. While its music is read, the pages read so far ([part],
+ * [PdfCompanion.partFile]) are newer than the music kept: the music view shows them, growing.
  */
-internal fun viewedFile(path: String, musicView: Boolean, companion: File): File =
-    if (musicView && !SheetFormat.of(path).isMusicXml && companion.isFile) companion else File(path)
+internal fun viewedFile(path: String, musicView: Boolean, companion: File, part: File? = null): File = when {
+    !musicView || SheetFormat.of(path).isMusicXml -> File(path)
+    part?.isFile == true -> part
+    companion.isFile -> companion
+    else -> File(path)
+}
+
+// the pages read so far of a reading going on ([PdfCompanion.partFile]): "<name>.part-<pages>.musicxml"
+private val PART = Regex("""\.part-\d+(\.[^.]+)$""")
+
+/**
+ * The music of the whole reading [file] is of: itself, or the companion the pages read so far
+ * ([PdfCompanion.partFile]) will become. The page reached is remembered by it, kept from one
+ * part to the next.
+ */
+internal fun wholeReadingOf(file: File): File = File(file.path.replace(PART, "$1"))
+
+/** Where the notes of the music in [file] (a companion or the pages read so far) are on the PDF: the file beside it. */
+internal fun placesBeside(file: File): File = File(file.parent, file.nameWithoutExtension + "." + PdfCompanion.PLACES_EXTENSION)

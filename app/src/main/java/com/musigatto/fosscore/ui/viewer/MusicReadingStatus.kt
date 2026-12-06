@@ -95,25 +95,29 @@ internal fun readingMarkPlace(barsShown: Boolean, editing: Boolean, loupe: Boole
     else -> MarkPlace.CORNER
 }
 
+/** Whether the music view of a PDF has its music read now: not read by this reader, music found in it or not tried. */
+internal fun musicToRead(current: Boolean, noMusic: Boolean): Boolean = !current && !noMusic
+
 private val READ = Color(0xFF43A047)
 private val NOT_READ = Color(0xFFE53935)
 
 /**
- * Prototype: the music view of a PDF read by an older reader has its music read again at once
- * (its note shows in the playback band while it is read).
+ * Prototype: the music view of a PDF ([musicView] chosen) not read yet, or read by an older
+ * reader, has its music read at once (its note shows in the playback band while it is read), its
+ * pages shown as they are read ([viewedFile]).
  */
 @Composable
-internal fun MusicReadingRefresh(sheet: Sheet, asMusic: Boolean) {
+internal fun MusicReadingRefresh(sheet: Sheet, musicView: Boolean) {
     val context = LocalContext.current
     val key = sheet.hash
     val progress by PdfMusicReading.progressing.collectAsState()
     val going = progress[key]
     val kept = rememberKept(key, going != null)
-    // the music of an older reader shown: the newest is read now, without waiting for the user to
-    // leave the tablet, and shown once the music heard stops
-    LaunchedEffect(key, asMusic, kept) {
+    // no music, or an older reader's: the newest is read now, without waiting for the user to
+    // leave the tablet, and shown as it is read once the music heard stops
+    LaunchedEffect(key, musicView, kept) {
         val k = kept ?: return@LaunchedEffect
-        if (asMusic && k.file && !k.current) {
+        if (musicView && musicToRead(k.current, k.noMusic)) {
             PdfMusicReading.readNow(context, (context.applicationContext as FOSScoreApp).applicationScope, sheet)
         }
     }

@@ -27,6 +27,30 @@ class ScoreViewTest {
         assertEquals(File("/scores/song.pdf"), viewedFile("/scores/song.pdf", musicView = true, companion = missing))
     }
 
+    /**
+     * While a PDF is read again, its music view shows the pages read so far, newer than the music
+     * kept (2026-12-06: nothing changed in the music view until the whole PDF was read).
+     */
+    @Test
+    fun theMusicViewShowsThePagesReadSoFar() {
+        val companion = folder.newFile("abc.musicxml")
+        val part = folder.newFile("abc.part-2.musicxml")
+        assertEquals(part, viewedFile("/scores/song.pdf", musicView = true, companion = companion, part = part))
+        assertEquals(part, viewedFile("/scores/song.pdf", musicView = true, companion = File(folder.root, "none.musicxml"), part = part))
+        assertEquals(File("/scores/song.pdf"), viewedFile("/scores/song.pdf", musicView = false, companion = companion, part = part))
+        // the part gone (the whole reading kept): its whole music
+        assertEquals(companion, viewedFile("/scores/song.pdf", musicView = true, companion = companion, part = File(folder.root, "abc.part-3.musicxml")))
+    }
+
+    /** The pages read so far stand for the whole reading: its page is remembered, its places beside it. */
+    @Test
+    fun thePagesReadSoFarAreOfTheWholeReading() {
+        assertEquals(File("/c/abc.musicxml"), wholeReadingOf(File("/c/abc.part-3.musicxml")))
+        assertEquals(File("/c/abc.musicxml"), wholeReadingOf(File("/c/abc.musicxml")))
+        assertEquals(File("/c/abc.part-3.places"), placesBeside(File("/c/abc.part-3.musicxml")))
+        assertEquals(File("/c/abc.places"), placesBeside(File("/c/abc.musicxml")))
+    }
+
     @Test
     fun aMusicXmlScoreIsAlwaysItself() {
         val companion = folder.newFile("abc.musicxml")

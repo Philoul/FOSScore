@@ -95,8 +95,7 @@ internal object PdfCompanion {
     private fun placesFile(context: Context, key: String): File = File(dir(context), name(key) + "." + PLACES_EXTENSION)
 
     /** Where the companion's notes are on the PDF; null when they were not kept. */
-    fun places(context: Context, key: String): CompanionPlaces? =
-        placesFile(context, key).takeIf { it.isFile }?.let { f -> runCatching { CompanionPlaces.read(f.readText()) }.getOrNull() }
+    fun places(context: Context, key: String): CompanionPlaces? = readPlaces(placesFile(context, key))
 
     /**
      * Whether the PDF has a companion read by this reader ([READER_VERSION]): one read by an older
@@ -125,8 +124,7 @@ internal object PdfCompanion {
         File(dir(context), "${name(key)}.part-$pages.$PLACES_EXTENSION")
 
     /** Where the notes of the part read ([partFile]) are on the PDF. */
-    fun partPlaces(context: Context, key: String, pages: Int): CompanionPlaces? =
-        partPlacesFile(context, key, pages).takeIf { it.isFile }?.let { f -> runCatching { CompanionPlaces.read(f.readText()) }.getOrNull() }
+    fun partPlaces(context: Context, key: String, pages: Int): CompanionPlaces? = readPlaces(partPlacesFile(context, key, pages))
 
     /** Keeps the music of the first [pages] pages ([partFile]); the parts kept before go. */
     fun keepPart(context: Context, key: String, pages: Int, xml: String, places: String) {
@@ -230,6 +228,10 @@ internal object PdfCompanion {
         noMusic(context, key).writeText(READER_VERSION.toString())
     }
 }
+
+/** The places kept in [file] ([CompanionPlaces]); null when there are none or they cannot be read. */
+internal fun readPlaces(file: File): CompanionPlaces? =
+    file.takeIf { it.isFile }?.let { f -> runCatching { CompanionPlaces.read(f.readText()) }.getOrNull() }
 
 /** SMuFL's code points and names, from the Bravura index Verovio's data ships in the assets. */
 private object SmuflIndex {

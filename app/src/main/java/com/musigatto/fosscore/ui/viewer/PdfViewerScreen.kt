@@ -358,8 +358,13 @@ fun PdfViewerScreen(
     val format = remember(pdfUri) { SheetFormat.of(pdfUri.path.orEmpty()) }
     // bumped when a MusicXML score is laid out again: its pages changed under the same numbers
     var layoutVersion by remember { mutableIntStateOf(0) }
+    // the page reached is remembered by the score; the pages of a PDF read so far, by its whole
+    // reading: the music view keeps its page as the reading grows
+    val pageKey = remember(pdfUri) {
+        pdfUri.path?.takeIf { format.isMusicXml }?.let { Uri.fromFile(wholeReadingOf(File(it))).toString() } ?: pdfUri.toString()
+    }
     var currentPage by rememberSaveable(pdfUri) {
-        mutableIntStateOf(if (start == StartPage.REMEMBERED) Settings.lastPage(context, pdfUri.toString()) else 0)
+        mutableIntStateOf(if (start == StartPage.REMEMBERED) Settings.lastPage(context, pageKey) else 0)
     }
     // opened from the score after it in a setlist: its last page, once its pages are counted
     var toLastPage by rememberSaveable(pdfUri) { mutableStateOf(start == StartPage.LAST) }
@@ -1052,10 +1057,10 @@ fun PdfViewerScreen(
     // the page reached and when, on every turn and when the score closes: back to it if the
     // score opens again a short while later (Settings.lastPage)
     LaunchedEffect(currentPage) {
-        Settings.setLastPage(context, pdfUri.toString(), currentPage)
+        Settings.setLastPage(context, pageKey, currentPage)
     }
     DisposableEffect(pdfUri) {
-        onDispose { Settings.setLastPage(context, pdfUri.toString(), currentPage) }
+        onDispose { Settings.setLastPage(context, pageKey, currentPage) }
     }
 
     // the DB no longer has what we hid: clear the optimistic delete (and the drag preview)
@@ -1110,7 +1115,10 @@ fun PdfViewerScreen(
         // annotating spaces the lines of music out: room to write, and a clear line between them
         // the MusicXML view of a PDF is laid out like the PDF: its lines, its pages, its size
         val look = if (scoreView?.musicXml == true) {
-            withContext(Dispatchers.IO) { PdfCompanion.places(context, companionKey)?.look() }
+            // the places of the music shown (the pages read so far have their own), else the companion's
+            withContext(Dispatchers.IO) {
+                (pdfUri.path?.let { readPlaces(placesBeside(File(it))) } ?: PdfCompanion.places(context, companionKey))?.look()
+            }
         } else null
         val spec = screen.spec(scoreLayout, parts, annotating = editing, look = look)
         // the other scores get laid out and drawn ahead for this screen too

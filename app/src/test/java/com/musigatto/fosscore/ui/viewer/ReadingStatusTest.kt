@@ -57,6 +57,17 @@ class ReadingStatusTest {
         assertEquals(false, musicViewReopens(newReading = false, state = PlayState.STOPPED))
     }
 
+    /**
+     * The music view chosen on a PDF not read yet reads it at once, its pages shown as they are
+     * read (2026-12-06: only one read by an older reader was, the view stayed the PDF meanwhile).
+     */
+    @Test
+    fun theMusicViewChosenReadsTheMusicNotReadYet() {
+        assertEquals(true, musicToRead(current = false, noMusic = false))
+        assertEquals(false, musicToRead(current = true, noMusic = false))
+        assertEquals(false, musicToRead(current = false, noMusic = true))
+    }
+
     @Test
     fun theNoteOfAReadingShowsInTheBandOrTheEmptyCornerNeverUnderTheAnnotationBar() {
         assertEquals(MarkPlace.BAND, readingMarkPlace(barsShown = true, editing = false, loupe = false))

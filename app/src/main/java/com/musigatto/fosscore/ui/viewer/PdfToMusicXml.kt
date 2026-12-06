@@ -416,9 +416,10 @@ private fun containsImage(svg: ByteArray): Boolean {
  * an invisible clef, the room between staves written as the staff distance; 10: no tie drawn in
  * short pieces read as letters of the lyrics; 11: a word of letters named as symbols on a line's
  * baseline is lyrics, a chord's 7 read "1" and its flat ">" in parentheses mended, a word read in
- * capitals shaped as small letters made small).
+ * capitals shaped as small letters made small; 12: a small note set off left against a chord a
+ * second under it struck with it, not a grace note).
  */
-internal const val READER_VERSION = 11
+internal const val READER_VERSION = 12
 
 /**
  * Reads [doc] page by page under the viewer's lock ([lock]), so the pages keep being drawn between

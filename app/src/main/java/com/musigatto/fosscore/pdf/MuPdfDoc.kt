@@ -271,7 +271,7 @@ class MuPdfDoc private constructor(
             val pixels = if (stride == width) samples else ByteArray(width * height).also { out ->
                 for (y in 0 until height) System.arraycopy(samples, y * stride, out, y * width, width)
             }
-            GrayPage(width, height, pixels)
+            GrayPage(width, height, pixels, pix.x, pix.y)
         } catch (e: Exception) {
             Log.e(LOG_TAG, "no gray picture of page $index: ${e.message}", e)
             null
@@ -317,8 +317,35 @@ class MuPdfDoc private constructor(
         }
     }
 
-    /** A page in 8-bit gray: [pixels] row after row, [width] each. */
-    class GrayPage(val width: Int, val height: Int, val pixels: ByteArray)
+    /**
+     * A page in 8-bit gray: [pixels] row after row, [width] each, its top left pixel at [x], [y]
+     * of the page drawn (the page's origin may not be its corner).
+     */
+    class GrayPage(val width: Int, val height: Int, val pixels: ByteArray, val x: Int = 0, val y: Int = 0) {
+        /**
+         * The part [left]..[right] × [top]..[bottom] (points) of this page drawn at [dpi], as
+         * [cropGray] draws it, white past the page's edges: the pieces of text of a page are cut
+         * from it drawn once, each drawing of a piece running the whole page.
+         */
+        fun crop(dpi: Double, left: Double, top: Double, right: Double, bottom: Double): GrayPage {
+            val scale = dpi / POINTS_PER_INCH
+            val x0 = floor(left * scale).toInt()
+            val y0 = floor(top * scale).toInt()
+            val w = (ceil(right * scale).toInt() - x0).coerceAtLeast(1)
+            val h = (ceil(bottom * scale).toInt() - y0).coerceAtLeast(1)
+            val out = ByteArray(w * h) { WHITE.toByte() }
+            val from = maxOf(x0, x)
+            val to = minOf(x0 + w, x + width)
+            if (to > from) {
+                for (row in 0 until h) {
+                    val sy = y0 + row - y
+                    if (sy !in 0 until height) continue
+                    System.arraycopy(pixels, sy * width + (from - x), out, row * w + (from - x0), to - from)
+                }
+            }
+            return GrayPage(w, h, out, x0, y0)
+        }
+    }
 
     /**
      * Drops what is cached for a page (display list + bitmaps) so it gets parsed and drawn again.

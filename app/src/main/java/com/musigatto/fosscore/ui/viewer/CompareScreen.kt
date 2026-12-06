@@ -45,6 +45,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.musigatto.fosscore.FOSScoreApp
 import com.musigatto.fosscore.R
@@ -77,6 +78,8 @@ internal fun CompareScreen(pdf: File, key: String, title: String, playback: Play
                 Text(
                     stringResource(R.string.compare_title, title),
                     style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
                 // the score's own playback: the music heard as read, the bar across both strips

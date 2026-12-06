@@ -16,7 +16,9 @@ import org.json.JSONObject
  * [fromPdf] hides the staves its PDF hides on its first line too, however it is laid out.
  * [linesAt], when not 0, is the scale of the music size of 100 % of a PDF's music, from which it
  * is made as large as fills as many lines as the file writes, but no larger than the file's
- * fullest page fits the screen ([fitted]): [scale] goes on from it.
+ * fullest page fits the screen ([fitted]): [scale] goes on from it. [lineByLine] lays each line
+ * the file writes on a page of its own, as high as the line, without the title: a PDF's lines one
+ * by one, to be shown under the PDF's own (the comparative view).
  */
 data class LayoutSpec(
     val width: Int,
@@ -31,7 +33,8 @@ data class LayoutSpec(
     val annotating: Boolean = false,
     val fileBreaks: Boolean = false,
     val fromPdf: Boolean = false,
-    val linesAt: Int = 0
+    val linesAt: Int = 0,
+    val lineByLine: Boolean = false
 ) {
     /**
      * This layout with the music size of 100 % as large as fills [fileLines] lines (the file's)
@@ -157,7 +160,18 @@ internal object VerovioOptions {
             // the room the PDF leaves between the staves of a line (Verovio counts half spaces)
             staffDistance?.let { put("spacingStaff", Math.round(it * 2).toInt().coerceIn(MIN_SPACING_STAFF, MAX_SPACING_STAFF)) }
         }
+        // each line of the file on a page of its own, as high as it: pages too short for two
+        if (spec.lineByLine) {
+            put("breaks", "line")
+            put("pageHeight", LINE_PAGE_HEIGHT)
+            put("adjustPageHeight", true)
+            put("header", "none")
+            put("justifyVertically", false)
+        }
     }
+
+    // a page shorter than any line of music (Verovio units): one line a page
+    private const val LINE_PAGE_HEIGHT = 100
 
     /**
      * The options that count the lines Verovio makes of the music at [LayoutSpec.linesAt], on the

@@ -1,0 +1,55 @@
+package com.musigatto.fosscore.ui.viewer
+
+import com.musigatto.fosscore.musicxml.PageGeometry
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+/**
+ * The comparative view shows each line of a PDF with the same line of its music read just under
+ * it, every barline under the PDF's (maintainer, 2026-12-06): the reading's errors seen measure by
+ * measure.
+ */
+class CompareLinesTest {
+    private fun m(rank: Int, page: Int, left: Double, right: Double, top: Double = 100.0) = PdfMeasure(rank, page, left, right, top, top + 60.0)
+
+    @Test
+    fun aPdfsMeasuresMakeItsLines() {
+        val measures = listOf(
+            m(1, 0, 40.0, 200.0), m(2, 0, 200.0, 380.0), m(3, 0, 380.0, 550.0),
+            m(4, 0, 40.0, 300.0, top = 250.0), m(5, 0, 300.0, 550.0, top = 250.0),
+            m(6, 1, 40.0, 300.0), m(7, 1, 300.0, 550.0),
+        )
+        assertEquals(listOf(listOf(1, 2, 3), listOf(4, 5), listOf(6, 7)), pdfLines(measures.shuffled()).map { line -> line.measures.map { it.rank } })
+        val second = pdfLines(measures)[1]
+        assertEquals(250.0, second.top, 0.0)
+        assertEquals(310.0, second.bottom, 0.0)
+    }
+
+    private fun xml(rank: Int, left: Float, right: Float) =
+        PageGeometry.Measure(rank.toString(), listOf(PageGeometry.StaffBox(1, left, right, 0f, 40f, 10f)), rank)
+
+    /** Each measure of the MusicXML stretched over the PDF's, the margins over the margins. */
+    @Test
+    fun eachMeasureIsDrawnUnderThePdfs() {
+        val line = PdfLine(listOf(m(4, 0, 40.0, 300.0), m(5, 0, 300.0, 550.0)))
+        // the PDF 595 units wide drawn 1190 px wide; the MusicXML 2000 units wide drawn 1000 px wide
+        val cut = slices(line, 2f, 1190f, listOf(xml(4, 100f, 1200f), xml(5, 1200f, 1900f)), 0.5f, 1000f)
+        assertEquals(
+            listOf(
+                Slice(0f, 50f, 0f, 80f),
+                Slice(50f, 600f, 80f, 600f),
+                Slice(600f, 950f, 600f, 1100f),
+                Slice(950f, 1000f, 1100f, 1190f),
+            ),
+            cut,
+        )
+    }
+
+    /** A measure the MusicXML puts on another line is left out; none at all, nothing is drawn. */
+    @Test
+    fun aMeasureNotOnTheLineIsLeftOut() {
+        val line = PdfLine(listOf(m(4, 0, 40.0, 300.0), m(5, 0, 300.0, 550.0)))
+        assertEquals(3, slices(line, 2f, 1190f, listOf(xml(4, 100f, 1200f)), 0.5f, 1000f).size)
+        assertEquals(emptyList<Slice>(), slices(line, 2f, 1190f, listOf(xml(9, 100f, 1200f)), 0.5f, 1000f))
+    }
+}

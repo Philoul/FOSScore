@@ -181,6 +181,10 @@
     <string name="view_section_label">Affichage</string>
     <string name="view_pdf">PDF</string>
     <string name="view_musicxml">MusicXML, la musique lue dans le PDF</string>
+    <string name="view_compare">Comparer le PDF et sa musique lue, ligne par ligne</string>
+    <string name="compare_title">%1$s : PDF et musique lue</string>
+    <string name="compare_close">Fermer</string>
+    <string name="compare_not_read">La musique de ce PDF est relue, avec la place de ses mesures : la comparaison s’affiche une fois la lecture finie.</string>
     <string name="view_layout_note">Les réglages de mise en page s’appliquent à la vue MusicXML.</string>
     <string name="menu_hint_not_on_musicxml">Pas encore pour les partitions MusicXML</string>
     <string name="transposition_section_label">Transposition</string>

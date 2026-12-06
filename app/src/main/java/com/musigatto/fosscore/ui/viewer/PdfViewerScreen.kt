@@ -2068,7 +2068,7 @@ fun PdfViewerScreen(
             parts = parts,
             // switched with the first note of the page: the other view opens on its page
             view = scoreView?.let { v ->
-                ScoreView(v.musicXml) { on, _ -> v.onChoose(on, places?.geometry(currentPage)?.noteIds?.let(::anchorNote)) }
+                ScoreView(v.musicXml, v.compare) { on, _ -> v.onChoose(on, places?.geometry(currentPage)?.noteIds?.let(::anchorNote)) }
             },
             heardPicked = heardPicked,
             shownIds = shownIds,

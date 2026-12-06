@@ -68,6 +68,17 @@ data class ScoreReading(val parts: List<Part>, val measures: List<ScoreMeasure>,
         return places
     }
 
+    /**
+     * Where each measure is drawn, by its rank: its page, from its left to its right barline, its
+     * staves from the top line of the first to the bottom line of the last ([MeasurePlace]); the
+     * staves left out of its line (hidden) are drawn nowhere.
+     */
+    fun measurePlaces(): Map<Int, MeasurePlace> = measures.mapNotNull { m ->
+        val drawn = m.staves.filter { !it.hidden }.map { it.box }
+        if (drawn.isEmpty()) return@mapNotNull null
+        m.rank to MeasurePlace(m.page, drawn.minOf { it.left }, drawn.maxOf { it.right }, drawn.minOf { it.top }, drawn.maxOf { it.bottom })
+    }.toMap()
+
     companion object {
         /** The id of a measure (rank 1 up), as `:musicxml` names them so annotations hang on either. */
         fun measureId(rank: Int): String = "fosscore-measure-$rank"
@@ -76,6 +87,9 @@ data class ScoreReading(val parts: List<Part>, val measures: List<ScoreMeasure>,
         fun noteId(rank: Int, staff: Int, event: Int, k: Int): String = "fosscore-note-$rank-$staff-$event-$k"
     }
 }
+
+/** Where a measure is drawn, in points on its [page] (0 up): from its [left] to its [right] barline, its staves from [top] to [bottom]. */
+data class MeasurePlace(val page: Int, val left: Double, val right: Double, val top: Double, val bottom: Double)
 
 /**
  * Where a note is drawn, in points on its [page] (0 up): the centre of its head ([x], [y]), the

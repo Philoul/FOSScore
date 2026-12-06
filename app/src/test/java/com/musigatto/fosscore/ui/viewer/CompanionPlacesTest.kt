@@ -36,6 +36,20 @@ class CompanionPlacesTest {
         assertEquals(-1, read.pageOf("elsewhere"))
     }
 
+    /** The measures are kept too, for the comparative view (2026-12-06); older places have none. */
+    @Test
+    fun theMeasuresAreKeptWhereTheyAreDrawn() {
+        val measures = mapOf(
+            2 to com.musigatto.fosscore.pdfscore.MeasurePlace(0, 200.0, 380.5, 100.0, 160.0),
+            1 to com.musigatto.fosscore.pdfscore.MeasurePlace(0, 40.0, 200.0, 100.0, 160.0),
+        )
+        assertEquals(
+            listOf(PdfMeasure(1, 0, 40.0, 200.0, 100.0, 160.0), PdfMeasure(2, 0, 200.0, 380.5, 100.0, 160.0)),
+            CompanionPlaces.read(CompanionPlaces.write(pages, places, 5, measures)).measures(),
+        )
+        assertEquals(emptyList<PdfMeasure>(), CompanionPlaces.read(CompanionPlaces.write(pages, places, 4)).measures())
+    }
+
     /** A page where no music was read (a title page) has nothing to follow. */
     @Test
     fun aPageWithoutMusicHasNoPlaces() {

@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -65,7 +66,8 @@ internal fun CompareScreen(pdf: File, key: String, title: String, onClose: () ->
     val context = LocalContext.current
     BackHandler(onBack = onClose)
     Surface(Modifier.fillMaxSize(), color = Color.White) {
-        Column(Modifier.fillMaxSize()) {
+        // clear of the status and navigation bars (the app draws edge to edge)
+        Column(Modifier.fillMaxSize().systemBarsPadding()) {
             Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     stringResource(R.string.compare_title, title),

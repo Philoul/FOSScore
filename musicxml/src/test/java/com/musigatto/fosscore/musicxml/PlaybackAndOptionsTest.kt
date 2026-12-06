@@ -122,6 +122,9 @@ class PlaybackAndOptionsTest {
         assertEquals(34, heights.getInt("scale"))
         assertEquals(15, heights.getInt("spacingStaff"))
         assertEquals(40, heights.getInt("pageMarginTop"))
+        // its lines not spread over the page: a page so spread is as high as it is let be (the
+        // S22 and the Tab 3, 2026-12-07: pages 27000 px high, the music made as small as can be)
+        assertFalse(heights.getBoolean("justifyVertically"))
         // its fullest page 1251 px high at 45, 980 px between the bars: 35
         assertEquals(35, fitScale(listOf(926, 1251, 1207), at = 45, room = 980))
         // the lines filled at 45, the pages fitting at 39: 39, and the music size on it

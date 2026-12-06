@@ -1029,6 +1029,27 @@ class RhythmsTest {
     }
 
     /**
+     * A small note a second over the other voice's chord is set off left of it, against it, as
+     * heads a second apart are: it is still struck with the chord, not a grace note before it (J'ai
+     * encore rêvé d'elle, measure 20: the synth's A flat over the piano's G flat, read as a
+     * slashed grace eighth, the synth's line a beat short).
+     */
+    @Test
+    fun aSmallNoteSetOffAgainstAChordASecondUnderItIsStruckWithIt() {
+        val e5 = top + 0.5 * space
+        val upperRest = DrawnGlyph("restQuarter", Box(100.0, top - 0.5 * space, 100.0 + 1.1 * space, top + 1.5 * space))
+        val lowerRest = DrawnGlyph("restQuarter", Box(100.0, top + 2.5 * space, 100.0 + 1.1 * space, top + 4.5 * space))
+        // the piano's chords: its top note a G4, then an E5 a second under the cue's F5
+        val notes = listOf(head(150.0, g4), head(200.0, e5), head(250.0, g4))
+        // the middle one set off left, its right side (its stem) 0.25 space from the chord's head (its stem)
+        val cues = listOf(150.0, 200.0 - 1.3 * 0.65 * space - 0.25 * space, 250.0).map { head(it, top, height = 0.65) }
+        val measure = read(listOf(upperRest, lowerRest) + cues + notes, cues.map { stemUp(it) } + notes.map { stemDown(it) }).single()
+        val cueChords = measure.events.filter { (it.event as? Chord)?.pitches?.single()?.toString() == "F5" }.map { it.event as Chord }
+        assertEquals(listOf(false, false, false), cueChords.map { it.grace })
+        assertEquals(listOf(Fraction.of(1, 4), Fraction.of(1, 2), Fraction.of(3, 4)), cueChords.map { it.onset })
+    }
+
+    /**
      * A whole note over chords with a rest beside it: a rest further on, among the chords, is
      * theirs (it went to the whole note's voice, the chords' measure a beat too long: J'ai encore
      * rêvé d'elle, measure 19).

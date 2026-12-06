@@ -36,6 +36,12 @@ object Rhythms {
     /** How near (in spaces) a small note is to a normal note or rest struck with it: a cue line, not grace notes. */
     private const val CUE_ALIGN = 0.6
 
+    /** How far apart (in spaces) a head set off by a second stands from the other head, at most. */
+    private const val SECOND_TOUCH = 0.3
+
+    /** How far apart (in spaces) the middles of two heads a second apart are, at most. */
+    private const val SECOND_STEP = 0.75
+
     /** How high a tie may bulge for its length. */
     private const val TIE_BULGE = 0.12
 
@@ -65,7 +71,15 @@ object Rhythms {
         // small notes struck with a normal note or rest (at its x) are a cue line, played; the
         // others are grace notes, before the note they lead to
         val normal = chords.filterNot(::small) + rests
-        val struck = { chord: Draft -> normal.any { abs(it.box.left - chord.box.left) < CUE_ALIGN * space } }
+        // or set off left of a normal head a second from it, against it, as heads a second apart
+        // are (J'ai encore rêvé d'elle, 20: a cue's A flat over the piano's G flat, 0.2 space off)
+        fun secondAside(chord: Draft, other: Draft) = chord.notes.any { small ->
+            other.notes.any { head ->
+                head.head.box.left - small.head.box.right in -SECOND_TOUCH * space..SECOND_TOUCH * space &&
+                    abs(head.head.box.centerY - small.head.box.centerY) <= SECOND_STEP * space
+            }
+        }
+        val struck = { chord: Draft -> normal.any { abs(it.box.left - chord.box.left) < CUE_ALIGN * space || secondAside(chord, it) } }
         // a grace note leads to the normal note close after it, maybe by other grace notes close
         // after it; small notes spaced as notes are, leading to none, are a voice of their own (the
         // choirs' small notes of Pas de boogie woogie, measure 41)

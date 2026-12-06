@@ -31,6 +31,13 @@ internal fun anchorNote(ids: Collection<String>): String? = ids.mapNotNull { id 
 // the id a reading gives a note: measure, staff, event, pitch (ScoreReading.noteId)
 private val ID = Regex("""fosscore-note-(\d+)-(\d+)-(\d+)-(\d+)""")
 
+/**
+ * Whether the top bar shows on opening the score: as it was left when the same score opens again
+ * ([shownBefore]: its music view, a page more read, 2026-12-06: the bar hid at each page read),
+ * else as asked ([asked]: a setlist's score as the one before was left).
+ */
+internal fun chromeOnOpen(asked: Boolean, shownBefore: Boolean?): Boolean = shownBefore ?: asked
+
 /** The choice between the PDF and the MusicXML view of it, at the top of the layout panel. */
 @Composable
 internal fun ViewChoice(view: ScoreView) {

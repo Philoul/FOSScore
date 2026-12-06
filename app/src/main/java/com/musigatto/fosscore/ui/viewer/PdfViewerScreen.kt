@@ -270,8 +270,10 @@ fun PdfViewerScreen(
     start: StartPage = StartPage.REMEMBERED,
     /** In a setlist, its name and the score's place in it, recalled next to the title. */
     setlistPlace: SetlistPlace? = null,
-    /** The top bar shows on opening: the score before in the setlist was left with it. */
+    /** The top bar shows on opening: the score before in the setlist was left with it, or this one opened again. */
     chromeShown: Boolean = false,
+    /** The top bar shown or hidden: kept for the score opened again (its music view, as its music is read). */
+    onChromeShown: (Boolean) -> Unit = {},
     /**
      * What the playback settings (sounds, parts heard, tempo, transposition heard) are kept under:
      * the MusicXML view of a PDF shares the PDF's.
@@ -375,6 +377,7 @@ fun PdfViewerScreen(
     var halfTurned by rememberSaveable { mutableStateOf(false) }
     // the chrome starts hidden: the app is the page (spec §0); in a setlist, as the score before left it
     var navVisible by rememberSaveable { mutableStateOf(chromeShown) }
+    LaunchedEffect(navVisible) { onChromeShown(navVisible) }
     // the paper: the document, its bitmaps, the cut of a half page and the lock MuPDF needs
     val paper = rememberPagePaper(pdfUri)
     // the paper that is open: how many pages it has, and why it is not there if it is not.

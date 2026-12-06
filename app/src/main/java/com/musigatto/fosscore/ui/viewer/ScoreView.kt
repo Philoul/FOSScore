@@ -16,9 +16,10 @@ import java.io.File
  * How a PDF whose music is read is shown: as itself, or as that music laid out as a MusicXML
  * score ([musicXml]), which its layout panel then sets (size, transposition written, lyrics,
  * parts). [onChoose] switches from one to the other, with the note the other opens on (its page,
- * [anchorNote]); the choice is kept per score.
+ * [anchorNote]); the choice is kept per score. [compare], when the music is read, opens the
+ * comparative view of the PDF and its music ([CompareScreen]).
  */
-class ScoreView(val musicXml: Boolean, val onChoose: (musicXml: Boolean, anchor: String?) -> Unit)
+class ScoreView(val musicXml: Boolean, val compare: (() -> Unit)? = null, val onChoose: (musicXml: Boolean, anchor: String?) -> Unit)
 
 /**
  * The first note of a page, the one its other view opens on: the lowest measure, then staff, then
@@ -37,6 +38,7 @@ internal fun ViewChoice(view: ScoreView) {
     SectionLabel(stringResource(R.string.view_section_label))
     OptionRow(stringResource(R.string.view_pdf), !view.musicXml, Role.RadioButton) { if (view.musicXml) view.onChoose(false, null) }
     OptionRow(stringResource(R.string.view_musicxml), view.musicXml, Role.RadioButton) { if (!view.musicXml) view.onChoose(true, null) }
+    view.compare?.let { compare -> OptionRow(stringResource(R.string.view_compare), false, Role.Button) { compare() } }
 }
 
 /**

@@ -1,0 +1,265 @@
+package com.musigatto.fosscore.ui.viewer
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.RectF
+import android.net.Uri
+import android.util.Log
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import com.musigatto.fosscore.FOSScoreApp
+import com.musigatto.fosscore.R
+import com.musigatto.fosscore.musicxml.LayoutSpec
+import com.musigatto.fosscore.pdf.MuPdfDoc
+import com.musigatto.fosscore.pdf.MuPdfLock
+import com.musigatto.fosscore.score.MusicXmlPages
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.io.File
+
+/**
+ * Prototype: the comparative view of a PDF and its music read (maintainer, 2026-12-06). Each line
+ * of the PDF, then the same line of its music laid out by Verovio just under it, stretched measure
+ * by measure so that every barline stands under the PDF's: the reading's errors are seen measure
+ * by measure, on every score. What matters is the horizontal scale, not the size.
+ */
+@Composable
+internal fun CompareScreen(pdf: File, key: String, title: String, onClose: () -> Unit) {
+    val context = LocalContext.current
+    BackHandler(onBack = onClose)
+    Surface(Modifier.fillMaxSize(), color = Color.White) {
+        Column(Modifier.fillMaxSize()) {
+            Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    stringResource(R.string.compare_title, title),
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = onClose) { Text(stringResource(R.string.compare_close)) }
+            }
+            BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+                val width = constraints.maxWidth
+                val height = constraints.maxHeight
+                // null while it opens; a comparison without lines when the music was not read (with
+                // where its measures are: an older reader's, read again soon)
+                // read by an older reader (without where its measures are): read again now, and
+                // shown once read
+                val readings = musicReadingsEnded(key)
+                LaunchedEffect(key) {
+                    if (!withContext(Dispatchers.IO) { PdfCompanion.isCurrent(context, key) }) {
+                        PdfMusicReading.readNow(context, (context.applicationContext as FOSScoreApp).applicationScope, key, Uri.fromFile(pdf), title)
+                    }
+                }
+                val opened by produceState<Comparison?>(null, pdf, key, width, readings) {
+                    value = withContext(Dispatchers.IO) {
+                        runCatching { Comparison.open(context, pdf, key, width, height) }
+                            .onFailure { Log.e("FOSScore-Compare", "comparison not opened: ${it.message}", it) }
+                            .getOrNull() ?: Comparison.NONE
+                    }
+                }
+                val comparison = opened
+                DisposableEffect(comparison) { onDispose { comparison?.close() } }
+                when {
+                    comparison == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                    comparison.lines.isEmpty() -> Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+                        Text(stringResource(R.string.compare_not_read))
+                    }
+                    else -> LazyColumn(Modifier.fillMaxSize()) {
+                        items(comparison.lines.size) { i -> CompareLine(comparison, i) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Line [index] of the PDF, then the same line of its music just under it. */
+@Composable
+private fun CompareLine(comparison: Comparison, index: Int) {
+    val strips by produceState<Pair<Bitmap, Bitmap?>?>(null, comparison, index) {
+        value = comparison.strips(index)
+    }
+    val density = LocalDensity.current
+    val (pdf, music) = strips ?: run {
+        // a line not drawn yet: about as high as it will be
+        Spacer(Modifier.fillMaxWidth().height(with(density) { comparison.estimatedHeight(index).toDp() }))
+        return
+    }
+    Column(Modifier.fillMaxWidth()) {
+        Image(pdf.asImageBitmap(), null, Modifier.fillMaxWidth(), contentScale = ContentScale.FillWidth)
+        if (music != null) {
+            Image(music.asImageBitmap(), null, Modifier.fillMaxWidth().background(MUSIC_BACKGROUND), contentScale = ContentScale.FillWidth)
+        }
+        Spacer(Modifier.fillMaxWidth().height(2.dp).background(Color.LightGray))
+    }
+}
+
+// the music read drawn on a faint tint: told from the PDF at a glance
+private val MUSIC_BACKGROUND = Color(0xFFF3F7FF)
+
+/**
+ * What the comparative view of a PDF draws from: the PDF ([doc]), where its measures are
+ * ([lines]), and its music laid out on its lines, one a page ([music]), [width] px wide.
+ */
+internal class Comparison private constructor(
+    private val doc: MuPdfDoc?,
+    private val music: MusicXmlPages?,
+    val lines: List<PdfLine>,
+    private val width: Int,
+    // the PDF's units (points) to the screen's pixels, by page
+    private val pdfScale: (Int) -> Float,
+    // the PDF's staff space, in its units
+    private val space: Double,
+) {
+    // one at a time: the PDF's page drawn last, kept for its next line
+    private val lock = Mutex()
+    private var page: Pair<Int, Bitmap>? = null
+
+    /** About how high line [index] is drawn, before it is. */
+    fun estimatedHeight(index: Int): Float {
+        val line = lines[index]
+        return ((line.bottom - line.top + 2 * LINE_AIR * space) * pdfScale(line.page) * 2).toFloat()
+    }
+
+    /** Line [index]: the PDF's strip, and the music's stretched under it (null when it cannot be drawn). */
+    suspend fun strips(index: Int): Pair<Bitmap, Bitmap?>? = lock.withLock {
+        withContext(Dispatchers.IO) {
+            val line = lines[index]
+            val scale = pdfScale(line.page)
+            val pdf = doc ?: return@withContext null
+            val pageBitmap = page?.takeIf { it.first == line.page }?.second
+                ?: (MuPdfLock.mutex.withLock { pdf.render(line.page, width, width * PAGE_TALL) } ?: return@withContext null)
+                    .also { page = line.page to it }
+            // from halfway to the line over it to halfway to the line under it, on its page
+            val before = lines.getOrNull(index - 1)?.takeIf { it.page == line.page }
+            val after = lines.getOrNull(index + 1)?.takeIf { it.page == line.page }
+            val top = (before?.let { (it.bottom + line.top) / 2 } ?: (line.top - LINE_AIR * space)) * scale
+            val bottom = (after?.let { (line.bottom + it.top) / 2 } ?: (line.bottom + LINE_AIR * space)) * scale
+            val y0 = top.toInt().coerceIn(0, pageBitmap.height - 1)
+            val y1 = bottom.toInt().coerceIn(y0 + 1, pageBitmap.height)
+            val strip = Bitmap.createBitmap(pageBitmap, 0, y0, pageBitmap.width, y1 - y0)
+            strip to runCatching { musicStrip(index, line, scale, pageBitmap.width) }
+                .onFailure { Log.w(LOG_TAG, "line $index of the music not drawn: ${it.message}") }.getOrNull()
+        }
+    }
+
+    // the music's line [index] (a page of its own), each measure stretched over the PDF's
+    private suspend fun musicStrip(index: Int, line: PdfLine, scale: Float, pdfWidth: Int): Bitmap? {
+        val music = music ?: return null
+        if (index >= music.pageCount) return null
+        val picture = music.render(index, width, width * PAGE_TALL) ?: return null
+        // the measures of the page: known once it is drawn (read from its SVG)
+        var geometry = music.geometry(index)
+        var waited = 0
+        while (geometry == null && waited < GEOMETRY_WAIT_MS) {
+            delay(GEOMETRY_POLL_MS)
+            waited += GEOMETRY_POLL_MS.toInt()
+            geometry = music.geometry(index)
+        }
+        val measures = geometry?.measures ?: return null
+        val cut = slices(line, scale, pdfWidth.toFloat(), measures, picture.width / geometry.width, picture.width.toFloat())
+        if (cut.isEmpty()) return null
+        val out = Bitmap.createBitmap(pdfWidth, picture.height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+        val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+        for (s in cut) {
+            if (s.fromRight <= s.fromLeft || s.toRight <= s.toLeft) continue
+            canvas.drawBitmap(
+                picture,
+                Rect(s.fromLeft.toInt(), 0, s.fromRight.toInt(), picture.height),
+                RectF(s.toLeft, 0f, s.toRight, picture.height.toFloat()),
+                paint,
+            )
+        }
+        return out
+    }
+
+    fun close() {
+        val doc = doc ?: return
+        runCatching { music?.close() }
+        // off the main thread: the PDF's lock may be held by a reading going on
+        kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch { runCatching { MuPdfLock.mutex.withLock { doc.close() } } }
+    }
+
+    companion object {
+        /** No comparison: the music was not read, or not with where its measures are. */
+        val NONE = Comparison(null, null, emptyList(), 0, { 1f }, 1.0)
+
+        /**
+         * The comparative view of the PDF [pdf], whose music is kept under [key], [width] × [height]
+         * px; its lines empty when the music was not read with where its measures are (an older
+         * reader: read again soon).
+         */
+        suspend fun open(context: Context, pdf: File, key: String, width: Int, height: Int): Comparison? {
+            val places = PdfCompanion.places(context, key) ?: return null
+            val look = places.look() ?: return null
+            val measures = places.measures().takeIf { it.isNotEmpty() } ?: return null
+            val companion = PdfCompanion.file(context, key).takeIf { it.isFile } ?: return null
+            val doc = MuPdfLock.mutex.withLock { MuPdfDoc.open(context, Uri.fromFile(pdf)) }
+            val sizes = HashMap<Int, Float>()
+            val pdfScale = { page: Int ->
+                sizes.getOrPut(page) { (doc.pageSize(page)?.width ?: 0f).takeIf { it > 0f }?.let { width / it } ?: 1f }
+            }
+            // every page's size known before the lines are drawn
+            MuPdfLock.mutex.withLock { (0 until doc.pageCount).forEach { doc.ensurePageSize(it) } }
+            val music = MusicXmlPages.open(context, companion)
+            // the music's staff space the PDF's, on the screen: its lines as long as the PDF's
+            val spacePx = width / look.width
+            val scale = (spacePx / VEROVIO_SPACE_PX * 100).toInt().coerceIn(LayoutSpec.MIN_SCALE, LayoutSpec.MAX_SCALE)
+            music.layout(LayoutSpec(width, height, scale, fileBreaks = true, fromPdf = true, lineByLine = true))
+            val space = (doc.pageSize(0)?.width?.toDouble() ?: 595.0) / look.width
+            return Comparison(doc, music, pdfLines(measures), width, pdfScale, space)
+        }
+
+        // Verovio's staff space at a scale of 100, in px
+        private const val VEROVIO_SPACE_PX = 18.0
+
+        // around a line, the room kept for what is over and under it (chords, lyrics), in staff spaces
+        private const val LINE_AIR = 6.0
+
+        // a page drawn as wide as the screen: the hole it is drawn in is that many widths high
+        private const val PAGE_TALL = 4
+
+        private const val GEOMETRY_WAIT_MS = 3000
+        private const val GEOMETRY_POLL_MS = 50L
+
+        private const val LOG_TAG = "FOSScore-Compare"
+    }
+}

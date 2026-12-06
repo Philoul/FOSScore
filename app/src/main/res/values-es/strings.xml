@@ -160,6 +160,10 @@
     <string name="view_section_label">Vista</string>
     <string name="view_pdf">PDF</string>
     <string name="view_musicxml">MusicXML, la música leída del PDF</string>
+    <string name="view_compare">Comparar el PDF y su música leída, línea por línea</string>
+    <string name="compare_title">%1$s: PDF y música leída</string>
+    <string name="compare_close">Cerrar</string>
+    <string name="compare_not_read">La música de este PDF se está leyendo de nuevo, con el lugar de sus compases: la comparación se muestra cuando termine la lectura.</string>
     <string name="view_layout_note">Los ajustes de diseño se aplican a la vista MusicXML.</string>
     <string name="menu_hint_not_on_musicxml">Aún no en partituras MusicXML</string>
     <string name="transposition_section_label">Transposición</string>

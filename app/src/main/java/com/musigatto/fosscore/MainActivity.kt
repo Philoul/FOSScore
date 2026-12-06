@@ -85,6 +85,7 @@ import com.musigatto.fosscore.ui.viewer.PdfCompanion
 import com.musigatto.fosscore.ui.viewer.PdfMusicReading
 import com.musigatto.fosscore.ui.viewer.PdfViewerScreen
 import com.musigatto.fosscore.ui.viewer.ScoreView
+import com.musigatto.fosscore.ui.viewer.CompareScreen
 import com.musigatto.fosscore.ui.viewer.SetlistPlace
 import com.musigatto.fosscore.ui.viewer.Settings
 import com.musigatto.fosscore.ui.viewer.viewedFile
@@ -399,7 +400,10 @@ private fun FOSScoreNav(
             LaunchedEffect(shown, asMusic == musicView) {
                 if (startNote != null && startNoteOn == null && asMusic == musicView) startNoteOn = shown
             }
-            val view = if (SheetFormat.of(sheet.path).isMusicXml) null else ScoreView(asMusic || musicComing) { on, anchor ->
+            // the comparative view of the PDF and its music read, over the score while it is open
+            var comparing by remember(sheet.hash) { mutableStateOf(false) }
+            val compare = { comparing = true }.takeIf { companion.isFile }
+            val view = if (SheetFormat.of(sheet.path).isMusicXml) null else ScoreView(asMusic || musicComing, compare) { on, anchor ->
                 startNote = anchor
                 startNoteOn = null
                 Settings.setMusicView(context, sheet.hash, on)
@@ -441,6 +445,7 @@ private fun FOSScoreNav(
                 )
             }
             if (view != null) MusicReadingRefresh(sheet, musicView)
+            if (comparing) CompareScreen(File(sheet.path), sheet.hash, sheet.title) { comparing = false }
         }
 
         // ponytail: the library covers the whole screen. The sliding/tiled sidebar and its animation

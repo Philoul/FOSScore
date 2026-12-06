@@ -159,6 +159,10 @@
     <string name="view_section_label">View</string>
     <string name="view_pdf">PDF</string>
     <string name="view_musicxml">MusicXML, the music read from the PDF</string>
+    <string name="view_compare">Compare the PDF and its music read, line by line</string>
+    <string name="compare_title">%1$s: PDF and music read</string>
+    <string name="compare_close">Close</string>
+    <string name="compare_not_read">The music of this PDF is being read again, with where its measures are: the comparison shows once it is read.</string>
     <string name="view_layout_note">The layout settings apply to the MusicXML view.</string>
     <string name="menu_hint_not_on_musicxml">Not on MusicXML scores yet</string>
     <string name="transposition_section_label">Transposition</string>

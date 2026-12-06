@@ -5,6 +5,21 @@ enum class TextKind { LINE, DIGITS }
 
 /** What is read, cleaned of the usual misreadings of the text of a score. */
 object OcrText {
+    // the languages the build ships, as tessdata names them, by their two letters
+    private val SHIPPED = mapOf("en" to "eng", "fr" to "fra", "it" to "ita", "de" to "deu")
+
+    /**
+     * The languages the text is read in, as Tesseract takes them, for a device in [language] (its
+     * two letters): that language and English when the build ships it, else all it ships. Each
+     * language read takes its time: the four at once made reading a page's text take 15 to 30 s
+     * on the Tab 3.
+     */
+    fun languagesFor(language: String): String = when (val code = SHIPPED[language.lowercase()]) {
+        null -> SHIPPED.values.joinToString("+")
+        "eng" -> "eng"
+        else -> "$code+eng"
+    }
+
     // the letters a digit is often read as, in a printed score's fonts
     private val AS_DIGIT = mapOf('O' to '0', 'o' to '0', 'D' to '0', 'l' to '1', 'I' to '1', '|' to '1', 'i' to '1', 'S' to '5', 's' to '5', 'B' to '8', 'Z' to '2', 'z' to '2')
     private val SPACES = Regex("""\s+""")

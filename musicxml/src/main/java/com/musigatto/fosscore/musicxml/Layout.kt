@@ -140,6 +140,18 @@ internal object VerovioOptions {
         put("lyricWordSpace", LYRIC_WORD_SPACE)
         // no "//" between lines hiding staves: a PDF draws none
         put("systemDivider", "none")
+        // Verovio keeps the options it was given until given others: what a layout may set below
+        // is set every time, Verovio's own when it does not apply (a layout measuring a PDF's
+        // music left its lines spread over the page to the music laid out after it)
+        put("spacingSystem", DEFAULT_SPACING_SYSTEM)
+        put("condenseFirstPage", false)
+        put("justifyVertically", false)
+        put("justificationMaxVertical", DEFAULT_JUSTIFICATION_MAX_VERTICAL)
+        put("justificationBraceGroup", DEFAULT_JUSTIFICATION_GROUP)
+        put("justificationBracketGroup", DEFAULT_JUSTIFICATION_GROUP)
+        put("justificationStaff", DEFAULT_JUSTIFICATION_GROUP)
+        put("minLastJustification", DEFAULT_MIN_LAST_JUSTIFICATION)
+        put("spacingStaff", DEFAULT_SPACING_STAFF)
         if (spec.annotating) put("spacingSystem", ANNOTATION_SYSTEM_SPACING)
         // the staves the PDF hides on a line (a part resting there) hidden on its first page
         // too: Verovio leaves that page whole otherwise
@@ -171,6 +183,13 @@ internal object VerovioOptions {
 
     // a page shorter than any line of music (Verovio units)
     private const val LINES_COUNT_HEIGHT = 100
+
+    // Verovio's own values of the options a layout may set (Verovio 6.3, options.cpp)
+    private const val DEFAULT_SPACING_SYSTEM = 4
+    private const val DEFAULT_JUSTIFICATION_MAX_VERTICAL = 0.2
+    private const val DEFAULT_JUSTIFICATION_GROUP = 1.0
+    private const val DEFAULT_MIN_LAST_JUSTIFICATION = 0.8
+    private const val DEFAULT_SPACING_STAFF = 12
 
     /**
      * The options that lay the music out at [LayoutSpec.linesAt] on the page width of [spec] as

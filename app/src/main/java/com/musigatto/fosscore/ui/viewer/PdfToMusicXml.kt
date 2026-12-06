@@ -287,15 +287,19 @@ private suspend fun readOutlineText(
     val (lines, spots) = OutlineText.spots(page).partition { it.kind == OutlineText.Kind.LYRICS }
     if (spots.isEmpty() && lines.isEmpty()) return page
     val reader = withContext(Dispatchers.IO) { Ocr.get(context) } ?: return page
+    // the page drawn in gray once, its pieces of text cut from it: drawing each piece ran the whole
+    // page, and reading a page's text took 18 s on the Tab 3 (each piece drawn alone if it fails)
+    val whole = lock { withContext(work()) { doc.pageGray(index, OCR_DPI) } } as? MuPdfDoc.GrayPage
+    suspend fun pieceOf(left: Double, top: Double, right: Double, bottom: Double): MuPdfDoc.GrayPage? =
+        whole?.crop(OCR_DPI, left, top, right, bottom)
+            ?: lock { withContext(work()) { doc.cropGray(index, OCR_DPI, left, top, right, bottom) } } as? MuPdfDoc.GrayPage
     // the lines of lyrics: each drawn once, its syllables set apart in one picture, read word by
     // word, each word given back to its syllable's place
     val scale = OCR_DPI / POINTS_PER_INCH
     val lyrics = lines.mapNotNull { spot ->
         val box = spot.box
         val margin = OCR_MARGIN * box.height
-        val crop = lock {
-            withContext(work()) { doc.cropGray(index, OCR_DPI, box.left - margin, box.top - margin, box.right + margin, box.bottom + margin) }
-        } as? MuPdfDoc.GrayPage ?: return@mapNotNull null
+        val crop = pieceOf(box.left - margin, box.top - margin, box.right + margin, box.bottom + margin) ?: return@mapNotNull null
         val words = withContext(work()) {
             val picture = spreadPicture(GrayCrop(crop.width, crop.height, crop.pixels), box.left - margin, scale, spot, margin)
             reader.readWords(picture, OCR_DPI.toInt())
@@ -319,9 +323,7 @@ private suspend fun readOutlineText(
     val read = spots.mapNotNull { spot ->
         val box = spot.box
         val margin = OCR_MARGIN * box.height
-        val crop = lock {
-            withContext(work()) { doc.cropGray(index, OCR_DPI, box.left - margin, box.top - margin, box.right + margin, box.bottom + margin) }
-        } as? MuPdfDoc.GrayPage ?: return@mapNotNull null
+        val crop = pieceOf(box.left - margin, box.top - margin, box.right + margin, box.bottom + margin) ?: return@mapNotNull null
         val text = withContext(work()) { reader.readLine(GrayCrop(crop.width, crop.height, crop.pixels), OCR_DPI.toInt()) }
         // what the music needs of it, written as a PDF with fonts would
         val meant = text?.let { read ->

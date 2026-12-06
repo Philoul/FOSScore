@@ -2,6 +2,7 @@ package com.musigatto.fosscore.ui.viewer
 
 import com.musigatto.fosscore.musicxml.PageGeometry
 import com.musigatto.fosscore.pdfscore.FollowPlace
+import com.musigatto.fosscore.pdfscore.MeasurePlace
 import com.musigatto.fosscore.score.MusicPlaces
 import java.util.Locale
 
@@ -17,6 +18,7 @@ internal class CompanionPlaces private constructor(
     private val pages: Map<Int, PageGeometry>,
     private val pageOfNote: Map<String, Int>,
     private val look: PdfLook? = null,
+    private val measures: List<PdfMeasure> = emptyList(),
 ) : MusicPlaces {
     override fun geometry(index: Int): PageGeometry? = pages[index]
 
@@ -25,19 +27,26 @@ internal class CompanionPlaces private constructor(
     /** How the PDF lays its music out ([PdfLook]); null when no music was read on it. */
     fun look(): PdfLook? = look
 
+    /** Where each measure is drawn on the PDF, in the music's order; none when they were not kept (an older reader). */
+    fun measures(): List<PdfMeasure> = measures
+
     companion object {
         private const val HEADER = "fosscore-places 1"
 
         private const val READER = "reader"
 
-        /** [places] of the notes on the PDF [pages] (by PDF page index), as text to keep, read by the [reader] of that version. */
-        fun write(pages: Map<Int, PageSize>, places: Map<String, FollowPlace>, reader: Int = 0): String = buildString {
+        /**
+         * [places] of the notes on the PDF [pages] (by PDF page index), and of its [measures] (by
+         * rank), as text to keep, read by the [reader] of that version.
+         */
+        fun write(pages: Map<Int, PageSize>, places: Map<String, FollowPlace>, reader: Int = 0, measures: Map<Int, MeasurePlace> = emptyMap()): String = buildString {
             append(HEADER).append('\n')
             append("$READER $reader\n")
             for ((index, size) in pages.toSortedMap()) append("page $index ${n(size.width)} ${n(size.height)}\n")
             for ((id, p) in places) {
                 append("note $id ${p.page} ${n(p.x)} ${n(p.y)} ${n(p.top)} ${n(p.bottom)} ${n(p.space)} ${n(p.lineEnd)} ${n(p.measureEnd)}\n")
             }
+            for ((rank, m) in measures.toSortedMap()) append("measure $rank ${m.page} ${n(m.left)} ${n(m.right)} ${n(m.top)} ${n(m.bottom)}\n")
         }
 
         private fun n(v: Double) = String.format(Locale.ROOT, "%.2f", v)
@@ -53,6 +62,7 @@ internal class CompanionPlaces private constructor(
             val sizes = HashMap<Int, PageSize>()
             val heads = HashMap<Int, HashMap<String, PageGeometry.Head>>()
             val pageOf = HashMap<String, Int>()
+            val measures = mutableListOf<PdfMeasure>()
             for (line in lines) {
                 val f = line.trim().split(' ')
                 when {
@@ -70,12 +80,19 @@ internal class CompanionPlaces private constructor(
                         heads.getOrPut(page) { HashMap() }[f[1]] = PageGeometry.Head(v[0], v[1], v[2], v[3], v[4], v[5], v.getOrElse(6) { v[5] })
                         pageOf[f[1]] = page
                     }
+                    f[0] == "measure" && f.size == 7 -> {
+                        val rank = f[1].toIntOrNull() ?: continue
+                        val page = f[2].toIntOrNull() ?: continue
+                        val v = f.subList(3, 7).map { it.toDoubleOrNull() ?: Double.NaN }
+                        if (v.any { it.isNaN() }) continue
+                        measures += PdfMeasure(rank, page, v[0], v[1], v[2], v[3])
+                    }
                 }
             }
             val pages = sizes.mapValues { (index, size) ->
                 PageGeometry.of(size.width.toFloat(), size.height.toFloat(), heads[index].orEmpty())
             }
-            return CompanionPlaces(pages, pageOf.filterValues { it in pages }, lookOf(sizes, heads))
+            return CompanionPlaces(pages, pageOf.filterValues { it in pages }, lookOf(sizes, heads), measures.sortedBy { it.rank })
         }
 
         /** The look ([PdfLook]) of the pages of [sizes] whose notes are [heads]; null without notes. */

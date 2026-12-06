@@ -91,6 +91,23 @@ class PlaybackAndOptionsTest {
     }
 
     /**
+     * The comparative view shows each line of a PDF with the same line of its music read under it
+     * (2026-12-06): the music laid out on the PDF's lines, each on a page of its own as high as
+     * it, without the title over the first.
+     */
+    @Test
+    fun theLinesOfTheFileCanBeLaidOutOneAPage() {
+        val options = VerovioOptions.layout(LayoutSpec(width = 800, height = 1280, scale = 45, fileBreaks = true, lineByLine = true))
+        assertEquals("line", options.getString("breaks"))
+        assertEquals(100, options.getInt("pageHeight"))
+        assertTrue(options.getBoolean("adjustPageHeight"))
+        assertEquals("none", options.getString("header"))
+        assertFalse(options.getBoolean("justifyVertically"))
+        // as wide as the screen
+        assertEquals(800 * 100 / 45, options.getInt("pageWidth"))
+    }
+
+    /**
      * Music read from a PDF is no larger than its fullest page fits the screen, measured as
      * Verovio lays it out (2026-12-06: J'ai encore rêvé d'elle at the size filling its lines,
      * 45, made three lines of a page of four on the Tab 3; at 90 % they fitted). The pages are

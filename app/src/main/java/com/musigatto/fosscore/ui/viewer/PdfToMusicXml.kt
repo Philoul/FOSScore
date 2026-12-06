@@ -324,9 +324,10 @@ private fun containsImage(svg: ByteArray): Boolean {
  * in; lyrics stacked by verse, none between a piano's staves under a voice; the staves a system
  * leaves out hidden, around a keyboard too, a staff drawn resting kept by an invisible clef;
  * tuplet brackets; the room between staves written as the staff distance; 4: a small note set off
- * left against a chord a second under it struck with it, not a grace note).
+ * left against a chord a second under it struck with it, not a grace note; 5: where each measure
+ * is drawn kept with the places, for the comparative view).
  */
-internal const val READER_VERSION = 4
+internal const val READER_VERSION = 5
 
 /**
  * Reads [doc] page by page under the viewer's lock ([lock]), so the pages keep being drawn between
@@ -456,13 +457,15 @@ private const val LOG_TAG = "FOSScore-PdfScore"
 
 /**
  * [score] (read from [pages], PDF pages [pdfPages]) written as MusicXML, and where each of its
- * notes is on the PDF, for the playback bar and the page turns.
+ * notes is on the PDF, for the playback bar and the page turns, and each of its measures, for the
+ * comparative view.
  */
 private fun written(score: ScoreReading, title: String, pages: List<PageDrawing>, pdfPages: List<Int>): Pair<String, String> =
     MusicXmlWriter.write(score, title) to CompanionPlaces.write(
         pages.indices.associate { pdfPages[it] to PageSize(pages[it].width, pages[it].height) },
         score.followPlaces().mapValues { (_, place) -> place.copy(page = pdfPages[place.page]) },
         READER_VERSION,
+        score.measurePlaces().mapValues { (_, place) -> place.copy(page = pdfPages[place.page]) },
     )
 
 private fun seconds(ms: Long): String = String.format(Locale.getDefault(), "%.1f", ms / 1000.0)

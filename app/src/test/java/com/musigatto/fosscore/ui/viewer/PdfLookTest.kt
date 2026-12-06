@@ -9,8 +9,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * The MusicXML view of a PDF is laid out like the PDF (maintainer, 2026-11-20): the same lines, the
- * music as large as fills them (2026-12-06), its pages the screen's.
+ * The MusicXML view of a PDF is laid out like the PDF (maintainer, 2026-11-20): the same lines and
+ * pages, the music as large as fills them (2026-12-06) while its pages fit the screen.
  */
 class PdfLookTest {
 
@@ -60,9 +60,9 @@ class PdfLookTest {
     }
 
     /**
-     * The notes not shrunk for a page of the PDF to fit the screen (J'ai encore rêvé d'elle on the
-     * Tab 3, 2026-12-06): the PDF's lines at the PDF's size are filled less than Verovio's, and
-     * the pages are the screen's.
+     * The size laid out from is the PDF's own, not shrunk by an estimate of its pages' height
+     * (J'ai encore rêvé d'elle on the Tab 3, 2026-12-06): the pages are measured as Verovio lays
+     * them out ([com.musigatto.fosscore.musicxml.LayoutSpec.fitted]).
      */
     @Test
     fun theSizeOfAPdfFullOfMusicIsNotShrunk() {

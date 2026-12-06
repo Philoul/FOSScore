@@ -79,15 +79,39 @@ class PlaybackAndOptionsTest {
     }
 
     /**
-     * The MusicXML view of a PDF keeps the PDF's lines (maintainer, 2026-11-20), where a score of
-     * its own is broken to fit the screen. Its pages are the screen's: the PDF's lines at the
-     * size they fill (2026-12-06) do not hold on a screen as many as on a PDF's page.
+     * The MusicXML view of a PDF keeps the PDF's lines and pages (maintainer, 2026-11-20), where a
+     * score of its own is broken to fit the screen: at 100 %, its music is no larger than its
+     * fullest page fits the screen ([LayoutSpec.fitted]).
      */
     @Test
-    fun aScoreCanKeepTheLinesItsFileWrites() {
+    fun aScoreCanKeepTheBreaksItsFileWrites() {
         val spec = LayoutSpec(width = 1200, height = 1800)
         assertEquals("auto", VerovioOptions.layout(spec).getString("breaks"))
-        assertEquals("line", VerovioOptions.layout(spec.copy(fileBreaks = true)).getString("breaks"))
+        assertEquals("encoded", VerovioOptions.layout(spec.copy(fileBreaks = true)).getString("breaks"))
+    }
+
+    /**
+     * Music read from a PDF is no larger than its fullest page fits the screen, measured as
+     * Verovio lays it out (2026-12-06: J'ai encore rêvé d'elle at the size filling its lines,
+     * 45, made three lines of a page of four on the Tab 3; at 90 % they fitted). The pages are
+     * laid out as the file breaks them, each as high as its music, measured at [LayoutSpec.linesAt].
+     */
+    @Test
+    fun musicReadFromAPdfIsNoLargerThanItsFullestPageFits() {
+        val spec = LayoutSpec(width = 800, height = 1180, scale = 34, linesAt = 34, marginTop = 88, marginBottom = 112)
+        val heights = VerovioOptions.pageHeights(spec, staffDistance = 7.6)
+        assertEquals("encoded", heights.getString("breaks"))
+        assertTrue(heights.getBoolean("adjustPageHeight"))
+        assertEquals(34, heights.getInt("scale"))
+        assertEquals(15, heights.getInt("spacingStaff"))
+        assertEquals(40, heights.getInt("pageMarginTop"))
+        // its fullest page 1251 px high at 45, 980 px between the bars: 35
+        assertEquals(35, fitScale(listOf(926, 1251, 1207), at = 45, room = 980))
+        // the lines filled at 45, the pages fitting at 39: 39, and the music size on it
+        assertEquals(39, spec.fitted(fileLines = 20, verovioLines = 15, fitScale = 39).scale)
+        assertEquals(42, spec.copy(scale = 37).fitted(fileLines = 20, verovioLines = 15, fitScale = 39).scale)
+        // the pages fitting at a larger size than the lines fill: the lines' size
+        assertEquals(45, spec.fitted(fileLines = 20, verovioLines = 15, fitScale = 60).scale)
     }
 
     /**
@@ -118,6 +142,7 @@ class PlaybackAndOptionsTest {
                 """<measure number="3"><print new-page="yes"/></measure><measure number="4"/></part></score-partwise>""").toByteArray()
         )
         assertEquals(3, score.lines)
+        assertEquals(listOf(2, 1), score.pageLines)
     }
 
     /**

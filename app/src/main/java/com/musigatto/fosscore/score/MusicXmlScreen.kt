@@ -27,9 +27,10 @@ data class MusicXmlScreen(
     /**
      * The layout of a score with [layout] and [parts] on this screen, spaced out when [annotating].
      * The music read from a PDF of [look] is laid out like the PDF at a note size of 100 %: its
-     * lines, the music as large as fills them (from the PDF's own size, [LayoutSpec.linesAt]), its
-     * pages the screen's. Larger or smaller, or annotating, the music is broken to fit the
-     * screen, its size going on from there: fewer measures on a line, or more.
+     * lines and pages, the music as large as fills its lines but no larger than its fullest page
+     * fits the screen (from the PDF's own size, [LayoutSpec.linesAt]). Larger or smaller, or
+     * annotating, the music is broken to fit the screen, its size going on from there: fewer
+     * measures on a line, or more.
      */
     fun spec(layout: ScoreLayout, parts: List<Part>, annotating: Boolean = false, look: PdfLook? = null) = LayoutSpec(
         width = pageWidth,

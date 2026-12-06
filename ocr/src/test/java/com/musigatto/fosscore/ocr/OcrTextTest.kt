@@ -40,4 +40,19 @@ class OcrTextTest {
         assertNull(OcrText.perMinute("Allegro"))
         assertNull(OcrText.perMinute("= 7"))
     }
+
+    /**
+     * The text is read in the device's language and English, not in the four shipped at once:
+     * each language read takes its time, and on the Tab 3 reading a page's text took 15 to 30 s
+     * (2026-12-06). French and English read the maintainer's scores as well, a third faster.
+     */
+    @Test
+    fun theTextIsReadInTheDevicesLanguageAndEnglish() {
+        assertEquals("fra+eng", OcrText.languagesFor("fr"))
+        assertEquals("ita+eng", OcrText.languagesFor("it"))
+        assertEquals("deu+eng", OcrText.languagesFor("de"))
+        assertEquals("eng", OcrText.languagesFor("en"))
+        // a language not shipped: all of them, as before
+        assertEquals("eng+fra+ita+deu", OcrText.languagesFor("es"))
+    }
 }

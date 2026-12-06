@@ -79,8 +79,6 @@ class TesseractReader private constructor(private val api: TessBaseAPI) : TextRe
         private const val LOG_TAG = "FOSScore-Ocr"
         private const val DIGITS = "0123456789"
 
-        /** The languages read, as tessdata names them: the build ships their data. */
-        const val LANGUAGES = "eng+fra+ita+deu"
 
         /**
          * The reader, its language data installed from the assets into [Context.getFilesDir] the
@@ -90,7 +88,8 @@ class TesseractReader private constructor(private val api: TessBaseAPI) : TextRe
             val root = File(context.filesDir, "ocr")
             install(context, File(root, "tessdata"))
             val api = TessBaseAPI()
-            if (api.init(root.absolutePath, LANGUAGES, TessBaseAPI.OEM_LSTM_ONLY)) {
+            // the device's language and English ([OcrText.languagesFor]): each one read takes its time
+            if (api.init(root.absolutePath, OcrText.languagesFor(java.util.Locale.getDefault().language), TessBaseAPI.OEM_LSTM_ONLY)) {
                 TesseractReader(api)
             } else {
                 api.recycle()

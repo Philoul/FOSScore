@@ -125,7 +125,8 @@ Next stage:
 Later, more to read and to play:
 - Accents (the horizontal V over or under a note): played louder than the notes around it.
 - Crescendo and decrescendo (hairpins and their words) and the dynamics they lead between.
-- Tempo words such as "Rall." or "rit." (the music slows down) and "a tempo".
+- Tempo words such as "Rall." or "rit." (the music slows down) and "a tempo": played since
+  2026-12-06 (roadmap 97).
 
 Steps: (1) companion file and playback from it, (2) red bar on the PDF, (3) streaming decode while
 playing, (4) the MusicXML view on demand (transposition, zoom), (5) instruments, (6) annotations.
@@ -279,6 +280,7 @@ the benchmark before it is installed.
 | 94 | J'ai encore rêvé d'elle (outlines) | measure 20, the piano's upper staff: the quarter A flat after the rest, its head against the eighths' chord, read as a slashed grace eighth: its voice a rest and two quarters | the cue line's small heads are struck with the piano's chords, but this one, a second over the chord's top note, is set off left against it, so not aligned with it | 2026-12-06: a small head set off left of a normal head a second from it, against it, is struck with that chord (measures 20 and 24) |
 | 95 | J'ai encore rêvé d'elle (playback) | the grace note of measure 40 not heard | Verovio plays a grace note 29 ms long: the voice's sound takes longer to rise | 2026-12-06: a note is held at least 80 ms (at the written tempo), never past the next start of its key |
 | 96 | all PDFs (MusicXML view, Tab 3) | while the music is read, the music view's top bar hides at each page read: the layout panel out of reach | the view opened again on the pages read so far opened with its bar hidden, as a score does | 2026-12-06: the score opened again keeps its top bar as it was left |
+| 97 | J'ai encore rêvé d'elle (playback) | "Rall." (measure 73), "rit." (41) read and shown, but played in time | the player knew only fermatas | 2026-12-06: "rall.", "rit." and their kin slow the music down little by little, a step a quarter note, to two thirds of the tempo, from the words to the end of the measure after theirs, or to a new tempo or "a tempo" before |
 | 31 | Pas de boogie woogie (MusicXML view) | the arpeggios of the start, across several voices, read wrong | the right hand of an arpeggio going on from the left hand started with it (13/16 of a measure); small choir notes read as grace notes; an eighth rest in a whole note's voice; two whole notes side by side played one after the other | fixed 2026-11-21 (reader 28): time runs left to right on a piano's two staves; every voice fills its measure (an event moves to the voice it makes fit); small notes leading to no normal note are a voice; whole notes side by side are struck together; rests beside both stems tell the voices. Overflowing measures 9 -> 4 (14, 17, 47, 87 left) |
 
 Speed requirement (maintainer, 2026-11-18): reading must go faster than the music at the

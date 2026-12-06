@@ -45,6 +45,15 @@ class MidiSongHoldTest {
         assertEquals(500_000, song.microsPerQuarter(2.5))
     }
 
+    /** A step of a slowing down ("rall.") lasts as much longer as it says, whatever its length. */
+    @Test
+    fun aSlowingDownsStepLastsAsMuchLongerAsItSays() {
+        val song = MidiSong.read(midi).holding(listOf(Hold(0.0, 1.0, 1.25), Hold(1.0, 2.0, 1.5)))
+        assertEquals(1_250_000, song.microsPerQuarter(0.5))
+        assertEquals(1_500_000, song.microsPerQuarter(1.5))
+        assertEquals(500_000, song.microsPerQuarter(2.0))
+    }
+
     @Test
     fun noFermataLeavesTheSongAsItIs() {
         val song = MidiSong.read(midi)

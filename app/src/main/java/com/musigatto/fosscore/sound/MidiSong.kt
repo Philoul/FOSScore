@@ -47,7 +47,8 @@ class MidiSong private constructor(
         val micros = points.map { q ->
             val written = microsPerQuarter(q)
             val hold = holds.firstOrNull { q >= it.from - EPSILON && q < it.to - EPSILON }
-            if (hold != null) (written * stretch(hold.to - hold.from)).roundToInt() else written
+            // a step of a slowing down says how much longer it lasts; a fermata, its length
+            if (hold != null) (written * (hold.stretch ?: stretch(hold.to - hold.from))).roundToInt() else written
         }
         return MidiSong(events, points.toDoubleArray(), micros.toIntArray(), length, trackChannels)
     }

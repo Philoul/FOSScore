@@ -33,6 +33,14 @@ class MusicXmlScore private constructor(private val doc: Document) {
     /** The room the file asks between the staves of a line, in staff spaces (its defaults' staff distance); null when it says none. */
     val staffDistance: Double? = root.child("defaults")?.child("staff-layout")?.child("staff-distance")?.text()?.toDoubleOrNull()?.let { it / 10 }
 
+    /**
+     * The lines of music the file writes (its first part's breaks: a new line or a new page, and
+     * the first line); null when it writes none, leaving the lines to the layout.
+     */
+    val lines: Int? = root.child("part")?.children("measure").orEmpty()
+        .count { m -> m.children("print").any { it.getAttribute("new-system") == "yes" || it.getAttribute("new-page") == "yes" } }
+        .takeIf { it > 0 }?.let { it + 1 }
+
     val parts: List<Part> = run {
         val hidden = root.children("part").filter { it.allStavesHidden() }.map { it.getAttribute("id") }.toSet()
         root.child("part-list")?.children("score-part").orEmpty().map {

@@ -168,6 +168,7 @@ class ScoreEngine(
         executor.execute {
             loadedFor = null
             laidOut = null
+            linesMade.clear()
             busy.decrementAndGet()
         }
         val doc = scope.async(soundDispatcher) {
@@ -205,23 +206,47 @@ class ScoreEngine(
     suspend fun layout(spec: LayoutSpec): Int {
         // the room its PDF leaves between staves, for a score laid out like its PDF
         val staffDistance = if (spec.fileBreaks) score().staffDistance else null
-        return run { layOut(spec, staffDistance) }
+        // the lines a PDF's music is to fill ([LayoutSpec.linesAt])
+        val fileLines = if (spec.linesAt > 0) score().lines else null
+        return run { layOut(spec, staffDistance, fileLines) }
     }
 
-    private fun layOut(spec: LayoutSpec, staffDistance: Double?): Int {
+    // the lines Verovio made of the music, by what it was loaded for and the options that counted them
+    private val linesMade = HashMap<String, Int>()
+
+    // the text loaded is transposed already: it must not be transposed again
+    private var textTransposed = false
+
+    private fun layOut(spec: LayoutSpec, staffDistance: Double?, fileLines: Int?): Int {
         val t = toolkit()
         val wanted = listOf(spec.semitones, spec.parts, spec.lyrics, spec.hiddenLyrics)
-        val options = VerovioOptions.layout(spec, staffDistance)
-        if (loadedFor != wanted) {
+        // a PDF's music: as large as fills its PDF's lines, counted once for each page width and size
+        val counting = if (fileLines != null && spec.linesAt > 0) VerovioOptions.linesCount(spec) else null
+        val countKey = counting?.let { "$wanted $it" }
+        var made = countKey?.let { linesMade[it] }
+        val toCount = counting != null && made == null
+        fun set(options: JSONObject) = t.setOptions((if (textTransposed) options.put("transpose", "") else options).toString())
+        fun final() = VerovioOptions.layout(spec.fitted(fileLines, made ?: 0), staffDistance)
+        val loading = loadedFor != wanted
+        if (loading) {
             loadedFor = null
             val (text, transposed) = textToLayOut(t, spec)
-            // the MEI is already transposed: it must not be transposed again
-            if (transposed) options.put("transpose", "")
-            t.setOptions(options.toString())
+            textTransposed = transposed
+            // laid out as it loads: its lines counted first, when they are to be
+            set(if (toCount && counting != null) counting else final())
             load(t, text)
             loadedFor = wanted
-        } else if (laidOut != spec) {
-            t.setOptions(options.toString())
+        } else if (toCount && counting != null) {
+            set(counting)
+            t.redoLayout("""{"resetCache": true}""")
+        }
+        if (toCount && countKey != null) {
+            // a page of each line
+            made = t.pageCount.also { linesMade[countKey] = it }
+            set(final())
+            t.redoLayout("""{"resetCache": true}""")
+        } else if (!loading && laidOut != spec) {
+            set(final())
             t.redoLayout("""{"resetCache": true}""")
         }
         laidOut = spec

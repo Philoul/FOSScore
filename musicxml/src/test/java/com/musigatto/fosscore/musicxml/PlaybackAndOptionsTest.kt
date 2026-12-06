@@ -79,14 +79,45 @@ class PlaybackAndOptionsTest {
     }
 
     /**
-     * The MusicXML view of a PDF keeps the PDF's lines and pages (maintainer, 2026-11-20): the
-     * breaks its file writes are kept, where a score of its own is broken to fit the screen.
+     * The MusicXML view of a PDF keeps the PDF's lines (maintainer, 2026-11-20), where a score of
+     * its own is broken to fit the screen. Its pages are the screen's: the PDF's lines at the
+     * size they fill (2026-12-06) do not hold on a screen as many as on a PDF's page.
      */
     @Test
-    fun aScoreCanKeepTheBreaksItsFileWrites() {
+    fun aScoreCanKeepTheLinesItsFileWrites() {
         val spec = LayoutSpec(width = 1200, height = 1800)
         assertEquals("auto", VerovioOptions.layout(spec).getString("breaks"))
-        assertEquals("encoded", VerovioOptions.layout(spec.copy(fileBreaks = true)).getString("breaks"))
+        assertEquals("line", VerovioOptions.layout(spec.copy(fileBreaks = true)).getString("breaks"))
+    }
+
+    /**
+     * Music read from a PDF is as large as fills as many lines as its PDF (2026-12-06): at the
+     * PDF's own size, Verovio packed five measures a line where the PDF has three or four, so 105 %
+     * showed more measures a line than 100 % (the PDF's lines), and 125 % to 130 % looked like the
+     * PDF. Its lines are counted laid out at that size on pages too short for two.
+     */
+    @Test
+    fun musicReadFromAPdfFillsAsManyLinesAsItsPdf() {
+        val spec = LayoutSpec(width = 800, height = 1180, scale = 34, linesAt = 34, marginTop = 88, marginBottom = 112)
+        val count = VerovioOptions.linesCount(spec)
+        assertEquals("auto", count.getString("breaks"))
+        assertEquals(34, count.getInt("scale"))
+        assertTrue(count.getInt("pageHeight") < 200)
+        // 20 lines in the PDF, 15 in Verovio at its size: a third larger, and the music size on it
+        assertEquals(45, spec.fitted(fileLines = 20, verovioLines = 15).scale)
+        assertEquals(0, spec.fitted(fileLines = 20, verovioLines = 15).linesAt)
+        assertEquals(54, spec.copy(scale = 41).fitted(fileLines = 20, verovioLines = 15).scale)
+        // nothing to go by: as it is
+        assertEquals(34, spec.fitted(fileLines = null, verovioLines = 15).scale)
+        val score = MusicXmlScore.parse(
+            ("""<score-partwise version="4.0"><part-list><score-part id="P1"><part-name>A</part-name></score-part>""" +
+                """<score-part id="P2"><part-name>B</part-name></score-part></part-list>""" +
+                """<part id="P1"><measure number="1"/><measure number="2"><print new-system="yes"/></measure>""" +
+                """<measure number="3"><print new-page="yes"/></measure><measure number="4"/></part>""" +
+                """<part id="P2"><measure number="1"/><measure number="2"><print new-system="yes"/></measure>""" +
+                """<measure number="3"><print new-page="yes"/></measure><measure number="4"/></part></score-partwise>""").toByteArray()
+        )
+        assertEquals(3, score.lines)
     }
 
     /**

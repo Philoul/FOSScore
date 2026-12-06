@@ -501,8 +501,12 @@ internal suspend fun convertPdfToMusicXml(
                     val outlines = withContext(Dispatchers.IO) { Outlines.get(context) }
                     Log.i(LOG_TAG, "page $index: references ready in ${SystemClock.elapsedRealtime() - t2} ms")
                     val named = withContext(work()) { outlines.name(raw) }
+                    val tNamed = SystemClock.elapsedRealtime()
                     // its text drawn as outlines too: what the music needs of it is read from the pixels
-                    readOutlineText(context, doc, index, named, lock, work)
+                    readOutlineText(context, doc, index, named, lock, work).also {
+                        // how long naming the symbols and reading the text each took (the Tab 3 took 40 s a page)
+                        Log.i(LOG_TAG, "page $index: symbols named in ${tNamed - t2} ms, text read in ${SystemClock.elapsedRealtime() - tNamed} ms")
+                    }
                 }
             }
             Log.i(LOG_TAG, "page $index: svg ${t1 - t0} ms (${svg.size} bytes), parsed ${t2 - t1} ms, named ${SystemClock.elapsedRealtime() - t2} ms")

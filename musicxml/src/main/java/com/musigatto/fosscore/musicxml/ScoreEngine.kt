@@ -243,11 +243,14 @@ class ScoreEngine(
                         .distinct().filter { it in 1..t.pageCount }
                     val heights = pages.mapNotNull { page -> PAGE_SIZE.find(t.renderSvg(page))?.groupValues?.get(1)?.toDoubleOrNull()?.toInt() }
                     linesMade[measureKey!!] = fitScale(heights, spec.linesAt, room)
+                    android.util.Log.i("FOSScore-Layout", "pages $pages ${heights} px high at ${spec.linesAt} for $room px: fit at ${linesMade[measureKey]}")
                 }
             },
         )
         fun final() = VerovioOptions.layout(
-            spec.fitted(pageLines?.sum(), countKey?.let { linesMade[it] } ?: 0, measureKey?.let { linesMade[it] } ?: LayoutSpec.MAX_SCALE),
+            spec.fitted(pageLines?.sum(), countKey?.let { linesMade[it] } ?: 0, measureKey?.let { linesMade[it] } ?: LayoutSpec.MAX_SCALE).also {
+                if (sizing) android.util.Log.i("FOSScore-Layout", "lines ${pageLines?.sum()} in the file, ${countKey?.let { k -> linesMade[k] }} at ${spec.linesAt}: scale ${spec.scale} -> ${it.scale}")
+            },
             staffDistance,
         )
         val loading = loadedFor != wanted

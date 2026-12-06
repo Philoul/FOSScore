@@ -200,6 +200,8 @@ internal object VerovioOptions {
         layout(spec.copy(scale = spec.linesAt, fileBreaks = true, annotating = false, marginTop = 0, marginBottom = 0), staffDistance).apply {
             put("pageHeight", PAGE_HEIGHTS_HEIGHT)
             put("adjustPageHeight", true)
+            // its lines not spread over the page: Verovio then leaves a page as high as it is let be
+            put("justifyVertically", false)
         }
 
     // a page higher than any page of music (Verovio units)

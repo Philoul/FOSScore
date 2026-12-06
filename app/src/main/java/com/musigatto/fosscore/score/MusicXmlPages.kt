@@ -42,7 +42,8 @@ private const val MAX_CACHED_BITMAPS = 4
 
 // bumped when what is kept in the cache is drawn or read differently, so old files are not used
 // (9: the layouts measuring a PDF's music no longer spread the music laid out after them)
-private const val CACHE_VERSION = 9
+// (10: a PDF's music sized by its pages measured unspread)
+private const val CACHE_VERSION = 10
 
 // the layouts whose pages are kept: portrait, landscape, two-up, and annotating in both orientations
 private const val KEPT_LAYOUTS = 5

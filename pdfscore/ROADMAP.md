@@ -147,6 +147,35 @@ Progress:
 | 1b. Reading at import, companion in the export | done 2026-11-18 (proto): the library's PDFs read in the background, newest import first, on a thread at the background priority, page by page while the tablet is left alone and nothing plays; ▶ on a PDF being read waits for that reading and hurries it, on one not read reads it at once. One MuPDF lock for the process (the viewer and the background reading take turns). Companions named by the PDF's MD5 (they survive export/import), in the export by default (`companions/<hash>.musicxml` and `.places`), deleted with their sheet. Tab 3: the 19 PDFs of the library read in about 5 minutes, export with 19 companions |
 | 2. Red bar on the PDF, page turns | done 2026-11-18 (proto): the places of the notes on the PDF kept beside the companion (`ScoreReading.followPlaces`, `CompanionPlaces`); the bar and the page turns follow `MusicPlaces` (a MusicXML layout or a PDF's companion). Tab 3: Je suis malade plays from its PDF with the bar on the notes, the half page turns at measure 19 and the page at 32. Seen on the way: a PDF engraved by Verovio (staff lines drawn measure by measure) is read with its first system cut (14 of 16 measures): to fix on track 1 |
 
+## Work branches and next steps (2026-12-06)
+
+Each correction is a commit on the branch of its kind; the branches go on in parallel, and when a
+pull request is merged upstream they are all brought onto the new base (by merging, never by
+rewriting). The work of a few sessions may be grouped into one commit when a pull request is
+prepared.
+
+| Branch | What goes in it | State |
+|---|---|---|
+| `feature/play-pdf` (PR #80) | reading of PDFs with a music font, background reading, playback of a PDF's music, its MusicXML view (layout, live update, size) | open |
+| `proto/pdf-to-musicxml` | the OCR: the text of PDFs printed without fonts (tempos, endings, words, chord symbols, lyrics), on top of `feature/play-pdf` | prototype |
+| comparative view (to start) | a "PDF / MusicXML" view: each line of the PDF with the same line of its music read just under it, at the same horizontal scale, every barline aligned, to compare them and report the reading's errors | to start |
+| annotations (later) | the annotations of a PDF carried onto its MusicXML view, and back | later |
+
+The comparative view, step by step:
+1. the display: for each system of the PDF, its strip, then the MusicXML laid out with the PDF's
+   lines and stretched to the PDF's measure widths, so that the measures line up; the size of
+   the music matters less than the horizontal scale;
+2. playback: the playback bar across both strips of a line, the music heard as read;
+3. later, simple editing, to correct what the reading cannot get right by itself.
+
+To watch between branches: an annotation placed by hand on the wrong line or staff (above or
+under), seen in the comparative view; how annotations are kept on the MusicXML when parts or
+voices are hidden. Whether "show / hide annotations" belongs to the layout or to the settings is
+for the maintainer.
+
+The Tab 3 is tested with a local build of `proto/pdf-to-musicxml` with the branch being worked
+on merged in (not pushed as a work branch).
+
 ## Reading problems reported (maintainer's tests on the Tab 3)
 
 Kept here as they are reported; worked on in the order that helps playback most, not the order

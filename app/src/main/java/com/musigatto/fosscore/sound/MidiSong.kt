@@ -151,25 +151,60 @@ class MidiSong private constructor(
                 }
                 chunk = end
             }
-            // at one moment: notes off first, then programs and controllers, then notes on, so a
-            // repeated note is not cut by its own end
-            fun rank(type: Int, d2: Int) = when {
-                type == NOTE_OFF || (type == NOTE_ON && d2 == 0) -> 0
-                type == NOTE_ON -> 2
-                else -> 1
-            }
             val events = raws.sortedWith(compareBy<Raw>({ it.tick }, { rank(it.type, it.d2) }, { it.order }))
                 .map { Event(it.tick.toDouble() / perQuarter, it.type, it.channel, it.d1, it.d2) }
             val at = (listOf(0L) + tempos.keys.filter { it > 0 }).distinct()
             val micros = at.map { tick -> tempos[tick] ?: tempos.headMap(tick + 1).values.lastOrNull() ?: DEFAULT_TEMPO }
+            // the written tempo at a place, in microseconds per quarter note
+            fun microsAt(quarters: Double): Int = micros[at.indexOfLast { it.toDouble() / perQuarter <= quarters + EPSILON }.coerceAtLeast(0)]
             return MidiSong(
-                events,
+                shortNotesHeard(events) { q -> SHORTEST_HEARD_MICROS / microsAt(q) },
                 DoubleArray(at.size) { at[it].toDouble() / perQuarter },
                 micros.toIntArray(),
                 lastTick.toDouble() / perQuarter,
                 trackChannels,
             )
         }
+
+        // at one moment: notes off first, then programs and controllers, then notes on, so a
+        // repeated note is not cut by its own end
+        private fun rank(type: Int, d2: Int) = when {
+            type == NOTE_OFF || (type == NOTE_ON && d2 == 0) -> 0
+            type == NOTE_ON -> 2
+            else -> 1
+        }
+
+        private fun Event.starts() = type == NOTE_ON && data2 > 0
+
+        private fun Event.ends() = type == NOTE_OFF || (type == NOTE_ON && data2 == 0)
+
+        /**
+         * [events] (in time order) with each note shorter than [shortest] quarter notes (a function
+         * of where it starts) held that long, but never past the next start of its key on its
+         * channel: a grace note Verovio plays 29 ms long was never heard, an instrument's sound
+         * taking longer than that to rise (J'ai encore rêvé d'elle, measure 40, 2026-12-06).
+         */
+        internal fun shortNotesHeard(events: List<Event>, shortest: (Double) -> Double): List<Event> {
+            var moved: MutableList<Event>? = null
+            for (i in events.indices) {
+                val start = events[i]
+                if (!start.starts()) continue
+                val sameKey = { e: Event -> e.channel == start.channel && e.data1 == start.data1 && (e.starts() || e.ends()) }
+                val j = (i + 1 until events.size).firstOrNull { sameKey(events[it]) } ?: continue
+                val end = events[j]
+                val least = start.quarters + shortest(start.quarters)
+                if (!end.ends() || end.quarters >= least - EPSILON) continue
+                val next = (j + 1 until events.size).firstOrNull { events[it].starts() && sameKey(events[it]) }?.let { events[it].quarters }
+                val to = minOf(least, next ?: least)
+                if (to <= end.quarters) continue
+                (moved ?: events.toMutableList().also { moved = it })[j] = Event(to, end.type, end.channel, end.data1, end.data2)
+            }
+            return moved?.withIndex()?.sortedWith(compareBy({ it.value.quarters }, { rank(it.value.type, it.value.data2) }, { it.index }))
+                ?.map { it.value } ?: events
+        }
+
+        // the shortest a note is held, in microseconds: an acciaccatura's
+        private const val SHORTEST_HEARD_MICROS = 80_000.0
 
         private fun u16(b: ByteArray, at: Int) = (b[at].toInt() and 0xFF shl 8) or (b[at + 1].toInt() and 0xFF)
 

@@ -35,6 +35,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -44,6 +45,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.musigatto.fosscore.library.GroupKind
 import com.musigatto.fosscore.library.GenreRepository
 import com.musigatto.fosscore.library.ImportResult
@@ -75,7 +77,12 @@ import com.musigatto.fosscore.ui.settings.PreferencesScreen
 import com.musigatto.fosscore.ui.theme.FOSScoreTheme
 import com.musigatto.fosscore.ui.viewer.AppLanguage
 import com.musigatto.fosscore.ui.viewer.InkPerfMetrics
+import com.musigatto.fosscore.ui.viewer.MusicReadingRefresh
+import com.musigatto.fosscore.ui.viewer.PlaybackViewModel
+import com.musigatto.fosscore.ui.viewer.musicViewReopens
+import com.musigatto.fosscore.ui.viewer.musicReadingsEnded
 import com.musigatto.fosscore.ui.viewer.PdfCompanion
+import com.musigatto.fosscore.ui.viewer.PdfMusicReading
 import com.musigatto.fosscore.ui.viewer.PdfViewerScreen
 import com.musigatto.fosscore.ui.viewer.ScoreView
 import com.musigatto.fosscore.ui.viewer.SetlistPlace
@@ -85,6 +92,7 @@ import com.musigatto.fosscore.ui.viewer.StartPage
 import com.musigatto.fosscore.ui.viewer.ThemeMode
 import java.io.File
 import java.util.Locale
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -367,13 +375,45 @@ private fun FOSScoreNav(
             // out as a MusicXML score): the choice is kept per score, in the layout panel
             var musicView by remember(sheet.hash) { mutableStateOf(Settings.musicView(context, sheet.hash)) }
             val companion = remember(sheet.hash) { PdfCompanion.file(context, sheet.hash) }
-            val shown = viewedFile(sheet.path, musicView, companion)
+            val settingsKey = Uri.fromFile(File(sheet.path)).toString()
+            val playback: PlaybackViewModel = viewModel(key = "playback:$settingsKey", factory = PlaybackViewModel.factory(context, settingsKey))
+            // while its music is read, the music view shows the pages read so far, then the next
+            // ones, each time once the music heard stops: never in the middle of it
+            val partRead by remember(sheet.hash) { PdfMusicReading.partsRead.map { it[sheet.hash] } }.collectAsState(null)
+            val wanted = viewedFile(sheet.path, musicView, companion, partRead?.let { PdfCompanion.partFile(context, sheet.hash, it) })
+            var shown by remember(sheet.hash, musicView) { mutableStateOf(wanted) }
+            LaunchedEffect(wanted) {
+                playback.state.first { musicViewReopens(wanted != shown, it) || wanted == shown }
+                shown = wanted
+            }
+            // opened again on what came next of the same score: on the page it was at
+            val firstShown = remember(sheet.hash, s.playItem, musicView) { shown }
             val asMusic = shown != File(sheet.path)
-            val view = if (SheetFormat.of(sheet.path).isMusicXml) null else ScoreView(asMusic) { on ->
+            // the music view chosen, its music being read: it shows as soon as a page is read
+            val readingNow by PdfMusicReading.progressing.collectAsState()
+            val musicComing = musicView && readingNow[sheet.hash] != null
+            // the note the view switched to opens on: the page with the first measure of the page left
+            var startNote by remember(sheet.hash) { mutableStateOf<String?>(null) }
+            // the view it opened on, the first of the view chosen: the pages read after it keep their own page
+            var startNoteOn by remember(sheet.hash) { mutableStateOf<File?>(null) }
+            LaunchedEffect(shown, asMusic == musicView) {
+                if (startNote != null && startNoteOn == null && asMusic == musicView) startNoteOn = shown
+            }
+            val view = if (SheetFormat.of(sheet.path).isMusicXml) null else ScoreView(asMusic || musicComing) { on, anchor ->
+                startNote = anchor
+                startNoteOn = null
                 Settings.setMusicView(context, sheet.hash, on)
                 musicView = on
             }
-            key(sheet.hash, s.playItem, asMusic) {
+            // the music view opens again on each new reading of the PDF's music (read again by a newer
+            // reader), once the music heard stops: never in the middle of it
+            val readings = if (asMusic) musicReadingsEnded(sheet.hash) else 0
+            var shownReading by remember(sheet.hash, asMusic) { mutableIntStateOf(readings) }
+            LaunchedEffect(readings) {
+                playback.state.first { musicViewReopens(readings != shownReading, it) || readings == shownReading }
+                shownReading = readings
+            }
+            key(sheet.hash, s.playItem, shown, shownReading) {
                 PdfViewerScreen(
                     pdfUri = Uri.fromFile(shown),
                     title = sheet.title,
@@ -391,14 +431,16 @@ private fun FOSScoreNav(
                     onOpenSetlist = { nav = nav.toGroups(s.playKind, s.playGroup, s.playFacet) },
                     onPastEnd = openPlace(neighbour(playingIds, s.playItem, 1), StartPage.FIRST),
                     onBeforeStart = openPlace(neighbour(playingIds, s.playItem, -1), StartPage.LAST),
-                    start = s.start,
+                    start = if (shown == firstShown) s.start else StartPage.REMEMBERED,
                     setlistPlace = place,
                     chromeShown = s.chromeShown,
                     // the PDF's sounds and tempo in its MusicXML view too
-                    settingsKey = Uri.fromFile(File(sheet.path)).toString(),
+                    settingsKey = settingsKey,
                     scoreView = view,
+                    startNote = startNote.takeIf { startNoteOn == null || startNoteOn == shown },
                 )
             }
+            if (view != null) MusicReadingRefresh(sheet, musicView)
         }
 
         // ponytail: the library covers the whole screen. The sliding/tiled sidebar and its animation

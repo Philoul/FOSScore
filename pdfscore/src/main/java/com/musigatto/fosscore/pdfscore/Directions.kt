@@ -11,8 +11,14 @@ sealed interface Direction {
 /** A metronome mark: [perMinute] [beat]s a minute, the beat [dots] times dotted ("♩. = 40"). */
 data class TempoMark(override val x: Double, val beat: NoteType, val dots: Int, val perMinute: Int) : Direction
 
-/** Words over the music that say how to play it ("Rall.", "a tempo", "cresc.", "D.S. al Coda"). */
-data class Words(override val x: Double, val text: String) : Direction
+/**
+ * Words that say how to play the music ("Rall.", "a tempo", "cresc.", "D.S. al Coda"): over it, or
+ * [below] the staff (between a keyboard's staves: "caisse claire").
+ */
+data class Words(override val x: Double, val text: String, val below: Boolean = false) : Direction
+
+/** A chord symbol over the music ("Gb/Ab"), where it is written. */
+data class Harmony(override val x: Double, val chord: ChordSymbol) : Direction
 
 /** A sign a jump goes to: a segno ("D.S." jumps back to it) or a coda ("To Coda" jumps on to it). */
 data class Mark(override val x: Double, val kind: Kind) : Direction {
@@ -33,6 +39,51 @@ data class Ending(val x: Double, val right: Double, val numbers: String, val clo
  */
 object Directions {
     /** Each system's directions, left to right, as [Staves.find] gives the systems. */
+    /**
+     * The words written between the staves of a keyboard under a voice ([system], by staff): no
+     * lyric is sung there ([Lyrics]), but a line of words says how to play ("caisse claire",
+     * "cresc."); they go under its upper staff. Accents and the like read as letters ("a", "TT")
+     * are no words: a line of them has a word of three letters at least, and letters only.
+     */
+    fun between(page: PageDrawing, system: StaffSystem): List<List<Direction>> {
+        val voices = system.staves.indices.any { s -> system.braces.none { s in it } }
+        return system.staves.indices.map { s ->
+            if (!voices || system.braces.none { it.first == s && it.last > s }) return@map emptyList()
+            val upper = system.staves[s]
+            val lower = system.staves[s + 1]
+            val space = upper.space
+            val texts = page.texts.filter { it.y > upper.bottom + 0.5 * space && it.y <= lower.top + 0.5 * space && it.x >= upper.left && it.x <= upper.right }
+            val rows = mutableListOf<MutableList<DrawnText>>()
+            for (text in texts.sortedBy { it.y }) {
+                rows.lastOrNull()?.takeIf { text.y - it.first().y <= ROW * space }?.add(text) ?: rows.add(mutableListOf(text))
+            }
+            rows.flatMap { row ->
+                // the words of a row close to each other are one line of them
+                val lines = mutableListOf<MutableList<DrawnText>>()
+                for (text in row.sortedBy { it.x }) {
+                    val last = lines.lastOrNull()?.last()
+                    val end = last?.let { it.x + (it.width ?: (CHAR_WIDTH * it.size * it.text.length)) }
+                    if (end != null && text.x - end <= LINE_GAP * space) lines.last() += text else lines += mutableListOf(text)
+                }
+                lines.map { line -> Words(line.first().x, line.joinToString(" ") { it.text.trim() }, below = true) }
+            }.filter { isPlaying(it.text) }
+        }
+    }
+
+    // a line of words, not of accents, slurs or ledger lines read as letters ("TT", "Use"):
+    // letters only, a word of four at least, or one of the short words that say how to play
+    private fun isPlaying(text: String): Boolean {
+        val tokens = text.split(Regex("""\s+""")).filter { it.isNotEmpty() }
+        return tokens.isNotEmpty() && tokens.all { t -> t.all { it.isLetter() || it in ".'’-" } } &&
+            tokens.any { t -> t.count { it.isLetter() } >= 4 || t.trimEnd('.').lowercase() in SHORT_PLAYING }
+    }
+
+    // the short words that say how to play
+    private val SHORT_PLAYING = setOf("rit", "rall", "dim", "pizz", "arco", "sim", "solo", "cresc", "decresc", "accel")
+
+    // the gap (in spaces) between two words of one line written between staves
+    private const val LINE_GAP = 3.0
+
     fun read(page: PageDrawing, systems: List<StaffSystem>): List<List<Direction>> = systems.map { system ->
         val staff = system.staves.first()
         val space = staff.space
@@ -51,7 +102,11 @@ object Directions {
                 ?.let { PER_MINUTE.find(it.text)?.groupValues?.get(1)?.toIntOrNull() }
                 ?.let { TempoMark(note.box.left, beat, dots, it) }
         }
+        // the same words read twice at one place (outlines read as words and as a line of text): once
         val words = page.texts.filter { over(it.y) && across(it.x) && isWords(it.text) }.map { Words(it.x, it.text.trim()) }
+            .sortedBy { it.x }
+            .fold(listOf<Words>()) { kept, w -> if (kept.any { it.text.equals(w.text, ignoreCase = true) && abs(it.x - w.x) <= TWICE * space }) kept else kept + w }
+        val harmonies = harmonies(page.texts.filter { over(it.y) && across(it.x) }, space)
         val marks = page.glyphs.filter { over(it.box.bottom) && across(it.box.left) }.mapNotNull { glyph ->
             when (glyph.name) {
                 "segno" -> Mark(glyph.box.left, Mark.Kind.SEGNO)
@@ -71,7 +126,40 @@ object Directions {
                 else -> null
             }
         }
-        (tempos + words + marks + margin).sortedBy { it.x }
+        (tempos + words + harmonies + marks + margin).sortedBy { it.x }
+    }
+
+    /**
+     * The chord symbols of [texts] (over a staff): their words in rows, each word where it is
+     * written (by its share of a text read with its width, else by its characters); a row of chords
+     * ([ChordSymbols.isRow]) gives one for each, the same chord read twice at one place once.
+     */
+    private fun harmonies(texts: List<DrawnText>, space: Double): List<Harmony> {
+        val words = texts.flatMap { text ->
+            val read = text.text
+            val char = text.width?.let { it / read.length.coerceAtLeast(1) } ?: (CHAR_WIDTH * text.size)
+            Regex("""\S+""").findAll(read).map { m -> Triple(text.y, text.x + m.range.first * char, m.value) to char }.toList()
+        }
+        val rows = mutableListOf<MutableList<Pair<Triple<Double, Double, String>, Double>>>()
+        for (word in words.sortedBy { it.first.first }) {
+            val row = rows.lastOrNull()?.takeIf { word.first.first - it.first().first.first <= ROW * space }
+            if (row != null) row += word else rows += mutableListOf(word)
+        }
+        val found = rows.flatMap { row ->
+            val ordered = row.sortedBy { it.first.second }
+            // a row of chords may say how to play too ("rall.", "a tempo"): those words are no chords
+            if (!ChordSymbols.isRow(ordered.map { it.first.third }.filterNot { isWords(it) })) return@flatMap emptyList()
+            ordered.mapNotNull { (word, char) ->
+                val (_, left, text) = word
+                val chord = ChordSymbols.withoutNumber(text)
+                val symbol = ChordSymbols.parse(chord) ?: ChordSymbols.parse(chord.trimEnd('?', '’', '\'', ')', '.')) ?: return@mapNotNull null
+                // where it stands: a little into it, up to its middle, as a chord written centred
+                // over its beat may start left of it, before the barline of its measure (Gb/Ab
+                // over measure 53 of J'ai encore rêvé d'elle went into 52)
+                Harmony(left + (text.length - chord.length) * char + minOf(chord.length * char / 2, CHORD_INSET * space), symbol)
+            }
+        }
+        return found.sortedBy { it.x }.fold(listOf()) { kept, h -> if (kept.any { it.chord == h.chord && abs(it.x - h.x) <= TWICE * space }) kept else kept + h }
     }
 
     /**
@@ -105,6 +193,18 @@ object Directions {
 
     /** Whether [text] is a tempo or expression word ("Rall.", "a tempo"), not a lyric. */
     fun isWords(text: String): Boolean = WORDS.containsMatchIn(text)
+
+    /** How near (in spaces) the same words or chord read twice are: one. */
+    private const val TWICE = 1.5
+
+    /** How far under a row of chords (in spaces) a text is still on it. */
+    private const val ROW = 1.0
+
+    // how far into a chord symbol (in spaces, its middle at most) is where it stands
+    private const val CHORD_INSET = 1.0
+
+    /** A character's width, as a share of the text's size (a guess good enough to place a chord). */
+    private const val CHAR_WIDTH = 0.5
 
     /** How far left of a system (in spaces) a coda or segno in its margin may be. */
     private const val MARGIN_REACH = 8.0

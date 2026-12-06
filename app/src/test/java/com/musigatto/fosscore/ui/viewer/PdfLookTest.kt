@@ -10,7 +10,7 @@ import org.junit.Test
 
 /**
  * The MusicXML view of a PDF is laid out like the PDF (maintainer, 2026-11-20): the same lines and
- * pages, the music the size it is on the PDF, unless a page of it would not fit the screen.
+ * pages, the music as large as fills them (2026-12-06) while its pages fit the screen.
  */
 class PdfLookTest {
 
@@ -50,8 +50,9 @@ class PdfLookTest {
         val spec = tablet.spec(ScoreLayout(), parts, look = look)
         assertTrue(spec.fileBreaks)
         // the PDF shown on the whole screen: 800 px for 85 spaces, a space of 9.4 px; Verovio's is
-        // 18 px at a scale of 100
+        // 18 px at a scale of 100. Laid out, as large as fills the PDF's lines from there
         assertEquals(52, spec.scale)
+        assertEquals(52, spec.linesAt)
         // a score of its own is broken to fit the screen, at the screen's own size
         val own = tablet.spec(ScoreLayout(), parts)
         assertEquals(false, own.fileBreaks)
@@ -59,43 +60,37 @@ class PdfLookTest {
     }
 
     /**
-     * The notes as large as the PDF's when the PDF's page fits the screen (J'te l'dis quand même,
-     * measured on the Tab 3, 2026-11-21): a space of 5.5 px on the PDF, 4.9 px in its MusicXML view,
-     * shrunk for room Verovio did not take (its lines of music took 3 % less height than the PDF's,
-     * not 20 % more).
+     * The size laid out from is the PDF's own, not shrunk by an estimate of its pages' height
+     * (J'ai encore rêvé d'elle on the Tab 3, 2026-12-06): the pages are measured as Verovio lays
+     * them out ([com.musigatto.fosscore.musicxml.LayoutSpec.fitted]).
      */
     @Test
-    fun theNotesAreAsLargeAsThePdfsWhenItsPageFits() {
-        // 842 × 1190 units, spaces of 5.85, the music from 144 to 1090
-        val look = PdfLook(width = 842 / 5.85, height = 1190 / 5.85, music = 946 / 5.85)
-        val spec = tablet.spec(ScoreLayout(), parts, look = look)
-        // the PDF shown 800 px wide: a space of 5.56 px, 18 px at a scale of 100
-        assertEquals(30, spec.scale)
-    }
-
-    @Test
-    fun aPageOfThePdfAlwaysFitsOnTheScreen() {
+    fun theSizeOfAPdfFullOfMusicIsNotShrunk() {
         // a page full of music, the screen shorter than the PDF's page shape
         val look = PdfLook(width = 85.0, height = 120.3, music = 110.0)
         val wide = MusicXmlScreen(1280, 800, 1280, 44, 88, 112, twoUp = false)
-        val spec = wide.spec(ScoreLayout(), parts, look = look)
-        assertTrue(spec.fileBreaks)
-        val needed = (110.0 * PDF_MUSIC_ROOM + PDF_MUSIC_AIR) * 18 * spec.scale / 100 + 0.8 * spec.scale
-        assertTrue("$needed px for ${800 - 88 - 112}", needed <= 800 - 88 - 112)
+        // shown whole: 800 px for 120.3 spaces
+        assertEquals(36, wide.spec(ScoreLayout(), parts, look = look).scale)
     }
 
+    /**
+     * The music size goes on from 100 % both ways: larger, fewer measures on a line, smaller, more
+     * (2026-12-06: 105 % showed more measures a line than 100 %, the PDF's lines kept down to the
+     * smallest size). Only 100 % keeps the PDF's lines, and annotating spaces them out.
+     */
     @Test
-    fun aLargerSizeOrAnnotatingBreaksTheMusicAgain() {
+    fun theMusicSizeGoesOnFromThePdfsLinesBothWays() {
         val look = PdfLook(width = 85.0, height = 120.3, music = 70.0)
-        // larger than the PDF: its lines no longer fit, the music is broken to fit the screen
-        val larger = tablet.spec(ScoreLayout(musicSize = 120), parts, look = look)
+        val larger = tablet.spec(ScoreLayout(musicSize = 105), parts, look = look)
         assertEquals(false, larger.fileBreaks)
-        assertEquals(52 * 120 / 100, larger.scale)
-        // smaller: the same lines and pages, the music smaller
-        val smaller = tablet.spec(ScoreLayout(musicSize = 80), parts, look = look)
-        assertEquals(true, smaller.fileBreaks)
-        assertEquals(52 * 80 / 100, smaller.scale)
-        // annotating spaces the lines out: they would not fit the PDF's pages
+        assertEquals(52 * 105 / 100, larger.scale)
+        assertEquals(52, larger.linesAt)
+        val smaller = tablet.spec(ScoreLayout(musicSize = 95), parts, look = look)
+        assertEquals(false, smaller.fileBreaks)
+        assertEquals(52 * 95 / 100, smaller.scale)
+        assertEquals(52, smaller.linesAt)
         assertEquals(false, tablet.spec(ScoreLayout(), parts, annotating = true, look = look).fileBreaks)
+        // a score of its own has no lines to fill
+        assertEquals(0, tablet.spec(ScoreLayout(), parts).linesAt)
     }
 }

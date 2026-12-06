@@ -138,4 +138,90 @@ class DirectionsTest {
             Directions.endings(page, Staves.find(page)).single(),
         )
     }
+
+    /**
+     * The row of chord symbols over the staff gives its chords, each where it is written; a
+     * measure's number before it is none (Né en 17 à Leidenstadt: "25 D A Bm").
+     */
+    @Test
+    fun aRowOfChordSymbolsGivesItsChords() {
+        val y = top - 2 * space
+        val texts = listOf(DrawnText("25", "ocr", 60.0, y, 8.0), DrawnText("D", "ocr", 100.0, y, 8.0), DrawnText("A", "ocr", 150.0, y, 8.0), DrawnText("Bm", "ocr", 200.0, y, 8.0))
+        assertEquals(
+            listOf(Harmony(102.0, ChordSymbol('D', 0, "", ChordSymbol.Kind.MAJOR)), Harmony(152.0, ChordSymbol('A', 0, "", ChordSymbol.Kind.MAJOR)), Harmony(204.0, ChordSymbol('B', 0, "m", ChordSymbol.Kind.MINOR))),
+            read(emptyList(), texts),
+        )
+    }
+
+    /** A run of chords read as one text, with its width: each chord at its share of it. */
+    @Test
+    fun aRunOfChordsIsSplitWhereEachIsWritten() {
+        val text = DrawnText("Ebm  Gb/Ab", "ocr-lyrics", 100.0, top - 2 * space, 8.0, width = 100.0)
+        assertEquals(listOf("E" to 105.0, "G" to 155.0), read(emptyList(), listOf(text)).map { (it as Harmony).chord.step.toString() to it.x })
+    }
+
+    /** A line of lyrics over the staff gives no chord, its lone capital "A" no more than the rest. */
+    @Test
+    fun aLineOfLyricsOverTheStaffGivesNoChord() {
+        val y = top - 2 * space
+        val texts = listOf("A", "la", "claire", "fon-", "taine").mapIndexed { i, w -> DrawnText(w, "font_1", 100.0 + 30 * i, y, 10.0) }
+        assertEquals(emptyList<Direction>(), read(emptyList(), texts))
+    }
+
+    /**
+     * The same words read twice at one place (outlines read as words and as a line of text) are
+     * written once: J'ai encore rêvé d'elle, measure 73, had two "Rall." one over the other.
+     */
+    @Test
+    fun wordsReadTwiceAreOneDirection() {
+        val texts = listOf(DrawnText("rall.", "ocr", 200.0, top - 2 * space, 8.0), DrawnText("rall.", "ocr-lyrics", 200.5, top - 2.2 * space, 8.0, width = 15.0))
+        assertEquals(listOf(Words(200.0, "rall.")), read(emptyList(), texts))
+    }
+
+    /**
+     * A chord stands a little into its text, up to its middle: written centred over its beat it
+     * may start left of the barline of its measure (Gb/Ab over measure 53 of J'ai encore rêvé
+     * d'elle, 3 points before it, went into measure 52, 2026-12-03).
+     */
+    @Test
+    fun aChordStandsALittleIntoItsText() {
+        val y = top - 2 * space
+        val texts = listOf(DrawnText("Ebm", "ocr", 100.0, y, 8.0), DrawnText("Gb/Ab", "ocr", 197.0, y, 8.0))
+        // over a barline at 200: one space into it, past the barline
+        assertEquals(listOf(105.0, 202.0), read(emptyList(), texts).map { it.x })
+    }
+
+    /** A row of chords may say how to play as well ("a tempo"): still a row of chords, its words a direction. */
+    @Test
+    fun aRowOfChordsWithDirectionsGivesBoth() {
+        val y = top - 2 * space
+        val texts = listOf(DrawnText("Bm", "ocr", 100.0, y, 8.0), DrawnText("a tempo", "ocr", 150.0, y, 8.0))
+        assertEquals(listOf(Harmony(104.0, ChordSymbol('B', 0, "m", ChordSymbol.Kind.MINOR)), Words(150.0, "a tempo")), read(emptyList(), texts))
+    }
+
+    /**
+     * Between the staves of a keyboard under a voice nothing is sung, but words written there say
+     * how to play ("caisse claire", J'ai encore rêvé d'elle measure 41, 2026-12-04, lost): they
+     * are the upper staff's, under it. Accents read as letters ("a", "TT") are no words.
+     */
+    @Test
+    fun wordsBetweenAKeyboardsStavesUnderAVoiceSayHowToPlay() {
+        fun staff(top: Double) = Staff((0..4).map { top + it * space }, 50.0, 550.0)
+        val system = StaffSystem(listOf(staff(100.0), staff(150.0), staff(200.0)), listOf(1..2))
+        val y = 185.0
+        val texts = listOf(
+            DrawnText("caisse", "ocr-lyrics", 300.0, y, 6.0), DrawnText("claire", "ocr-lyrics", 325.0, y, 6.0),
+            DrawnText("a", "ocr-lyrics", 120.0, y, 6.0), DrawnText("TT", "ocr-lyrics", 140.0, y, 6.0),
+            // slurs and ledger lines read as a word (Né en 17 à Leidenstadt, measure 16)
+            DrawnText("Use", "ocr-lyrics", 450.0, y, 6.0),
+        )
+        val page = PageDrawing(600.0, 800.0, emptyList(), emptyList(), emptyList(), texts)
+        assertEquals(listOf(emptyList(), listOf(Words(300.0, "caisse claire", below = true)), emptyList()), Directions.between(page, system))
+        // the short words that say how to play are words all the same
+        val rit = PageDrawing(600.0, 800.0, emptyList(), emptyList(), emptyList(), listOf(DrawnText("rit.", "ocr-lyrics", 300.0, y, 6.0)))
+        assertEquals(listOf(Words(300.0, "rit.", below = true)), Directions.between(rit, system)[1])
+        // a piano alone: what is between its staves may be sung
+        val piano = StaffSystem(listOf(staff(150.0), staff(200.0)), listOf(0..1))
+        assertEquals(listOf(emptyList<Direction>(), emptyList()), Directions.between(page, piano))
+    }
 }

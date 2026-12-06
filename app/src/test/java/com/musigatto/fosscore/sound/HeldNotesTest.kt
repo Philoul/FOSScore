@@ -52,4 +52,15 @@ class HeldNotesTest {
         held.start(Synth.DRUM_CHANNEL, 38, 100, 0.0)
         assertEquals(listOf("on ${Synth.DRUM_CHANNEL} 38"), heard)
     }
+
+    @Test
+    fun aSongMovedInTimeKeepsTheNotesItStillHas() {
+        held.start(0, 60, 100, 4.0)
+        held.start(0, 64, 100, 4.0)
+        heard.clear()
+        // the new song plays the same 60 two quarters later; its 64 is gone
+        held.keepOnly(setOf(Triple(0, 60, 6.0)), shift = 2.0)
+        assertEquals(listOf("off 0 64"), heard)
+        assertEquals(1, held.size)
+    }
 }

@@ -126,7 +126,7 @@ data class MeasureStaff(
     val events: List<PlacedEvent>,
     /** How the barline closing it is drawn; null when none does (the staff's end). */
     val barStyle: BarStyle? = null,
-    /** What is written over it (a tempo, "rall."), left to right: on a system's top staff only. */
+    /** What is written over it (a tempo, "rall.": a system's top staff), or under a keyboard's upper staff ("caisse claire"), left to right. */
     val directions: List<Direction> = emptyList(),
     /** Whether a repeat starts with it, or ends with it (its measures are played twice). */
     val repeatStart: Boolean = false,
@@ -138,6 +138,8 @@ data class MeasureStaff(
     val pedals: List<Pedal> = emptyList(),
     /** Its syllables sung where no note is drawn (lyrics over a piano part), left to right. */
     val lyrics: List<PlacedLyric> = emptyList(),
+    /** Left out of its system (its part rests there): the PDF hides it, and so does its music view. */
+    val hidden: Boolean = false,
 )
 
 /**
@@ -164,9 +166,12 @@ object ScoreReader {
      * staves given to the parts where the music goes on most ([StaffParts]).
      */
     fun read(pages: List<PageDrawing>): ScoreReading {
+        // the words written between a keyboard's staves under a voice, by page, system and staff
+        val between = mutableListOf<List<List<List<Direction>>>>()
         val read = pages.map { page ->
             val systems = Staves.find(page)
             val directions = Directions.read(page, systems).zip(Directions.endings(page, systems))
+            between += systems.map { Directions.between(page, it) }
             // the lyrics go to their notes, system by system
             Triple(systems, StaffNotes.read(page, systems).zip(systems) { system, found -> Lyrics.attach(page, system.map { it to Rhythms.read(page, it) }, singers(systems), found.braces) }, directions)
         }
@@ -217,7 +222,8 @@ object ScoreReader {
                         val right = staff.barlines.getOrNull(m)?.takeIf { m < count - 1 } ?: Double.MAX_VALUE
                         val pedaled = systemPedals[s].orEmpty().filter { (m == 0 || it.x >= left) && it.x < right }
                         val read = rhythms.firstOrNull { it.index == m }
-                        measureStaff(place[s] + 1, staff, read?.events.orEmpty(), m, times, if (s == 0) directions else emptyList(), if (s == 0) endings else emptyList())
+                        val under = between[page].getOrNull(si)?.getOrNull(s).orEmpty()
+                        measureStaff(place[s] + 1, staff, read?.events.orEmpty(), m, times, (if (s == 0) directions else emptyList()) + under, if (s == 0) endings else emptyList())
                             .copy(pedals = pedaled, lyrics = read?.lyrics.orEmpty())
                     }
                     drawn.forEach { staff -> (staff.clefChanges.lastOrNull()?.value ?: staff.clef)?.let { clefs[staff.box.n - 1] = it } }
@@ -233,7 +239,8 @@ object ScoreReader {
         val first = read.firstOrNull()?.first?.firstOrNull()
         val header = first?.let { header(pages[0], it) } ?: Header()
         val named = first?.takeIf { it.staves.size == parts.sumOf { p -> p.staves } }?.let { named(parts, pages[0], it) } ?: parts
-        return ScoreReading(named, tiedAlterations(fitVoices(crossStaffStarts(measures, parts))), header)
+        // the chord symbols weighed against the music under them, once its notes are all read
+        return ScoreReading(named, ChordFit.fit(tiedAlterations(fitVoices(crossStaffStarts(measures, parts)))), header)
     }
 
     /** The staves of [systems] that may sing: all but a keyboard's left hand (the lower staff of a brace). */
@@ -473,6 +480,7 @@ object ScoreReader {
         repeatEnd = near.repeatEnd,
         endingStart = near.endingStart,
         endingStop = near.endingStop,
+        hidden = true,
     )
 
     /** Each part with the name written left of its staves in [system] (its lines joined), if any. */
@@ -497,7 +505,8 @@ object ScoreReader {
      */
     private fun header(page: PageDrawing, system: StaffSystem): Header {
         val space = system.staves.first().space
-        val over = page.texts.filter { it.y < system.top - HEADER * space && words(it.text).isNotEmpty() }
+        // a title, a name has letters: a metronome mark's number ("= 100") is none
+        val over = page.texts.filter { it.y < system.top - HEADER * space && it.text.any { c -> c.isLetter() } }
         val largest = over.maxOfOrNull { it.size } ?: return Header()
         val titles = over.filter { it.size >= largest - 0.5 }
         // a text drawn twice is one text

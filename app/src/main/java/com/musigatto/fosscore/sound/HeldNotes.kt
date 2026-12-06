@@ -37,8 +37,18 @@ internal class HeldNotes(private val keys: Keys) {
     /** A note off of the song. */
     fun stop(channel: Int, key: Int) = release { it.channel == channel && it.key == key }
 
-    /** Ends the notes not in [wanted] (channel, key in the song, start): a new song without them. */
-    fun keepOnly(wanted: Set<Triple<Int, Int, Double>>) = release { Triple(it.channel, it.key, it.quarters) !in wanted }
+    /**
+     * Ends the notes not in [wanted] (channel, key in the song, start): a new song without them. The
+     * new song may play the music [shift] quarter notes later (the same piece read again, with a
+     * measure more before): a note held is that song's when it starts there.
+     */
+    fun keepOnly(wanted: Set<Triple<Int, Int, Double>>, shift: Double = 0.0) {
+        val starts = wanted.mapTo(HashSet()) { (channel, key, quarters) -> Triple(channel, key, rounded(quarters)) }
+        release { Triple(it.channel, it.key, rounded(it.quarters + shift)) !in starts }
+    }
+
+    // a start compared to the microsecond of a quarter note: a shift adds no rounding of its own
+    private fun rounded(quarters: Double) = Math.round(quarters * 1e6)
 
     /** Forgets every note: the synth was silenced. */
     fun clear() = notes.clear()

@@ -1,6 +1,7 @@
 package com.musigatto.fosscore.pdfscore
 
 import com.musigatto.fosscore.pdfscore.music.Articulation
+import com.musigatto.fosscore.pdfscore.music.BeamMark
 import com.musigatto.fosscore.pdfscore.music.Chord
 import com.musigatto.fosscore.pdfscore.music.BarStyle
 import com.musigatto.fosscore.pdfscore.music.Clef
@@ -19,11 +20,25 @@ import com.musigatto.fosscore.pdfscore.music.TimeSignature
  * Writes a [ScoreReading] as a MusicXML 4.0 partwise score. Each measure and note gets an id
  * ([ScoreReading.measureId], [ScoreReading.noteId]) that [ScoreReading.notePlaces] finds on the page.
  * What is not read yet is not written: the accidentals written are the ones drawn (a renderer
- * draws only those), tuplets get their time-modification but no bracket, and there are no slurs,
+ * draws only those), tuplets get their time-modification and a bracket unless one beam holds
+ * them, and there are no slurs,
  * dynamics or lyrics. The pitches are the ones heard: under an octave line they are an octave off
  * what is drawn, and an octave-shift says so.
  */
 object MusicXmlWriter {
+    /**
+     * The groups of all the parts, drawing nothing, that a score whose systems hide staves (a PDF
+     * hiding the empty staves of a line) needs for Verovio to hide them too: it does so in a score
+     * of two groups of staves or more only (Score::ScoreDefNeedsOptimization, "condense": "auto"),
+     * and each part of several staves is one (its brace).
+     */
+    internal fun hidingGroups(score: ScoreReading): Int = when {
+        score.measures.none { m -> m.staves.any { it.hidden } } -> 0
+        // only parts of several staves: their braces are all there is to count
+        score.parts.none { it.staves == 1 } -> 0
+        else -> (2 - score.parts.count { it.staves > 1 }).coerceIn(0, 2)
+    }
+
     fun write(score: ScoreReading, title: String? = null): String {
         val divisions = divisions(score)
         val out = StringBuilder()
@@ -38,9 +53,21 @@ object MusicXmlWriter {
             creators.forEach { (type, name) -> out.append("<creator type=\"$type\">${escape(name)}</creator>") }
             out.append("</identification>\n")
         }
+        staffDistance(score)?.let { out.append("  <defaults><staff-layout><staff-distance>$it</staff-distance></staff-layout></defaults>\n") }
         out.append("  <part-list>\n")
+        // the groups that let Verovio hide the staves left out: around the first run of parts of
+        // one staff, never around a part of several (Verovio then leaves out its brace); the second
+        // one, when needed, around the first of them
+        val groups = hidingGroups(score)
+        val first = score.parts.indexOfFirst { it.staves == 1 }
+        val run = if (first < 0) -1 else (first until score.parts.size).takeWhile { score.parts[it].staves == 1 }.last()
+        val start = { g: Int -> out.append("    <part-group type=\"start\" number=\"$g\"><group-symbol>none</group-symbol><group-barline>no</group-barline></part-group>\n") }
+        val stop = { g: Int -> out.append("    <part-group type=\"stop\" number=\"$g\"/>\n") }
         score.parts.forEachIndexed { p, part ->
+            if (p == first) for (g in 1..groups) start(g)
             out.append("    <score-part id=\"P${p + 1}\"><part-name>${escape(part.name ?: "Part ${p + 1}")}</part-name></score-part>\n")
+            if (p == first && groups >= 2) stop(2)
+            if (p == run && groups >= 1) stop(1)
         }
         out.append("  </part-list>\n")
         var firstStaff = 0
@@ -49,9 +76,16 @@ object MusicXmlWriter {
             var previous: List<MeasureStaff>? = null
             // what runs on from measure to measure on each staff: its octave line, its ties
             val running = Array(part.staves) { Running() }
+            val lines = lines(score.measures)
             score.measures.forEachIndexed { index, measure ->
                 val staves = (0 until part.staves).mapNotNull { measure.staves.getOrNull(firstStaff + it) }
-                writeMeasure(out, measure, staves, previous, firstStaff, part.staves, divisions, running, last = index == score.measures.lastIndex)
+                // the staves the PDF draws on this line though they only rest there, at its first measure
+                val resting = lines.firstOrNull { it.first() == index }?.let { line ->
+                    staves.indices.filter { s ->
+                        !staves[s].hidden && line.none { i -> score.measures[i].staves.getOrNull(firstStaff + s)?.events.orEmpty().any { it.event is Chord } }
+                    }.toSet()
+                }.orEmpty()
+                writeMeasure(out, measure, staves, previous, firstStaff, part.staves, divisions, running, last = index == score.measures.lastIndex, resting = resting)
                 previous = staves
             }
             out.append("  </part>\n")
@@ -71,6 +105,7 @@ object MusicXmlWriter {
         divisions: Long,
         running: Array<Running>,
         last: Boolean,
+        resting: Set<Int> = emptySet(),
     ) {
         out.append("    <measure number=\"${measure.rank}\" id=\"${ScoreReading.measureId(measure.rank)}\">\n")
         if (measure.rank > 1 && (measure.newPage || measure.newSystem)) {
@@ -106,6 +141,19 @@ object MusicXmlWriter {
         val fixed = staves.any { it.time != null }
         var cursor = Fraction.ZERO
         staves.forEachIndexed { s, staff ->
+            // the chord symbols over the staff, each where the music of the whole system is under it
+            val harmonies = staff.directions.filterIsInstance<Harmony>()
+            if (harmonies.isNotEmpty()) {
+                if (cursor > Fraction.ZERO) out.append("      <backup><duration>${units(cursor, divisions)}</duration></backup>\n")
+                cursor = Fraction.ZERO
+                for (harmony in harmonies.sortedBy { it.x }) {
+                    val at = ChordFit.harmonyOnset(harmony.x, measure.staves, length)
+                    if (at > cursor) out.append("      <forward><duration>${units(at - cursor, divisions)}</duration></forward>\n")
+                    if (at < cursor) out.append("      <backup><duration>${units(cursor - at, divisions)}</duration></backup>\n")
+                    cursor = at
+                    out.append(direction(harmony, s + 1, staffCount))
+                }
+            }
             val voices = staff.events.withIndex()
                 .mapNotNull { (index, placed) ->
                     (if (fixed) cut(placed.event, length) else placed.event)?.let { IndexedValue(index, placed.copy(event = it)) }
@@ -115,7 +163,7 @@ object MusicXmlWriter {
                 if (cursor > Fraction.ZERO) out.append("      <backup><duration>${units(cursor, divisions)}</duration></backup>\n")
                 cursor = Fraction.ZERO
                 val changes = if (voice == voices.firstKey()) staff.clefChanges.toMutableList() else mutableListOf()
-                val directions = if (voice == voices.firstKey()) staff.directions.toMutableList() else mutableListOf()
+                val directions = if (voice == voices.firstKey()) staff.directions.filterNot { it is Harmony }.toMutableList() else mutableListOf()
                 val ordered = events.sortedWith(compareBy({ it.value.event.onset }, { if ((it.value.event as? Chord)?.grace == true) 0 else 1 }))
                 val tuplets = tupletMarks(ordered.map { it.value.event })
                 for ((position, indexed) in ordered.withIndex()) {
@@ -153,6 +201,12 @@ object MusicXmlWriter {
                 if (staffCount > 1) out.append("<staff>${s + 1}</staff>")
                 out.append("</note>\n")
                 cursor = length
+            }
+            // a staff with no note on its line, which Verovio would hide where the PDF draws it,
+            // kept by a clef it draws nothing of ("Always show staves with a clef change",
+            // ScoreDefOptimizeFunctor::VisitStaff)
+            if (s in resting) (staff.clefChanges.lastOrNull()?.value ?: staff.clef)?.let { kept ->
+                out.append("      <attributes>\n").append(clef(kept, s + 1, staffCount, shown = false)).append("      </attributes>\n")
             }
             // the syllables sung where no note is drawn: on hidden, silent notes of a voice of their
             // own, when their place says (between the notes around them), on the sixteenth
@@ -314,7 +368,13 @@ object MusicXmlWriter {
         var written = Fraction.ZERO
         var smallest = Fraction.ZERO
         fun close(last: Int) {
-            marks[start] = if (start == last) START + STOP else START
+            // its bracket, unless one beam holds all its notes (a rest in it, or quarters, need it)
+            val notes = events.subList(start, last + 1).filter { (it as? Chord)?.grace != true }
+            val beamed = notes.size > 1 && notes.all { it is Chord } &&
+                (notes.first() as Chord).beams.firstOrNull() == BeamMark.BEGIN && (notes.last() as Chord).beams.firstOrNull() == BeamMark.END &&
+                notes.drop(1).dropLast(1).all { (it as Chord).beams.firstOrNull() == BeamMark.CONTINUE }
+            val opening = if (beamed) START else START_BRACKETED
+            marks[start] = if (start == last) opening + STOP else opening
             if (last != start) marks[last] = STOP
             start = -1
         }
@@ -338,6 +398,7 @@ object MusicXmlWriter {
     }
 
     private const val START = "<tuplet type=\"start\" bracket=\"no\"/>"
+    private const val START_BRACKETED = "<tuplet type=\"start\" bracket=\"yes\"/>"
     private const val STOP = "<tuplet type=\"stop\"/>"
 
     /** MusicXML's accidentals by the alter they show. */
@@ -425,7 +486,14 @@ object MusicXmlWriter {
                 Mark.Kind.SEGNO -> "      <direction placement=\"above\"><direction-type><segno/></direction-type>$on<sound segno=\"segno\"/></direction>\n"
                 Mark.Kind.CODA -> "      <direction placement=\"above\"><direction-type><coda/></direction-type>$on<sound coda=\"coda\"/></direction>\n"
             }
-            is Words -> "      <direction placement=\"above\"><direction-type><words>${escape(direction.text)}</words></direction-type>$on" +
+            // a chord symbol: its root, its kind as written, its bass
+            is Harmony -> with(direction.chord) {
+                "      <harmony placement=\"above\"><root><root-step>$step</root-step>" + (if (alter != 0) "<root-alter>$alter</root-alter>" else "") + "</root>" +
+                    "<kind text=\"${escape(written)}\">${kind.musicXml}</kind>" +
+                    (bassStep?.let { "<bass><bass-step>$it</bass-step>" + (if (bassAlter != 0) "<bass-alter>$bassAlter</bass-alter>" else "") + "</bass>" } ?: "") +
+                    "$on</harmony>\n"
+            }
+            is Words -> "      <direction placement=\"${if (direction.below) "below" else "above"}\"><direction-type><words>${escape(direction.text)}</words></direction-type>$on" +
                 (jump(direction.text)?.let { "<sound $it/>" } ?: "") + "</direction>\n"
             is TempoMark -> {
                 val quarters = Duration(direction.beat, direction.dots).length * Fraction.of(4L * direction.perMinute)
@@ -458,8 +526,8 @@ object MusicXmlWriter {
 
     private fun time(time: TimeSignature) = "        <time><beats>${time.beats}</beats><beat-type>${time.beatType}</beat-type></time>\n"
 
-    private fun clef(clef: Clef, staff: Int, staffCount: Int): String {
-        val number = if (staffCount > 1) " number=\"$staff\"" else ""
+    private fun clef(clef: Clef, staff: Int, staffCount: Int, shown: Boolean = true): String {
+        val number = (if (staffCount > 1) " number=\"$staff\"" else "") + if (shown) "" else " print-object=\"no\""
         val sign = when (clef.sign) {
             Clef.Sign.G -> "G"
             Clef.Sign.F -> "F"
@@ -469,6 +537,26 @@ object MusicXmlWriter {
         val line = if (clef.sign == Clef.Sign.PERCUSSION) "" else "<line>${clef.line}</line>"
         val octave = if (clef.octaveShift != 0) "<clef-octave-change>${clef.octaveShift}</clef-octave-change>" else ""
         return "        <clef$number><sign>$sign</sign>$line$octave</clef>\n"
+    }
+
+    /**
+     * The room between the staves of a line, in tenths of a staff space (MusicXML's staff
+     * distance): the narrowest gap between two staves drawn on each line, the middle one of all
+     * lines; null with one staff to a line.
+     */
+    internal fun staffDistance(score: ScoreReading): Int? {
+        val gaps = lines(score.measures).mapNotNull { line ->
+            val shown = score.measures[line.first()].staves.filterNot { it.hidden }.map { it.box }.sortedBy { it.top }
+            shown.zipWithNext { a, b -> (b.top - a.bottom) / a.space }.filter { it > 0 }.minOrNull()
+        }.sorted()
+        return gaps.getOrNull(gaps.size / 2)?.let { Math.round(it * 10).toInt() }
+    }
+
+    /** The lines of music: the indexes of their measures, in order. */
+    private fun lines(measures: List<ScoreMeasure>): List<List<Int>> {
+        val out = mutableListOf<MutableList<Int>>()
+        measures.forEachIndexed { i, m -> if (i == 0 || m.newSystem || m.newPage) out += mutableListOf(i) else out.last() += i }
+        return out
     }
 
     /**

@@ -502,4 +502,134 @@ class MusicXmlWriterTest {
         val notes = parse(MusicXmlWriter.write(score)).all("note")
         assertEquals(listOf(1, 0, 0), notes.map { it.all("staccato").size })
     }
+
+    /** A chord symbol over the music: a harmony, its root, kind and bass, before the note it stands over. */
+    @Test
+    fun chordSymbolsAreHarmonies() {
+        val events = listOf(
+            placed(Chord(listOf(Pitch(0, 5)), Duration(NoteType.HALF), Stem.UP, Fraction.ZERO, 1), 70.0),
+            placed(Chord(listOf(Pitch(0, 5)), Duration(NoteType.HALF), Stem.UP, Fraction.of(1, 2), 1), 150.0),
+        )
+        val directions = listOf(Harmony(68.0, ChordSymbol('G', -1, "", ChordSymbol.Kind.MAJOR, 'A', -1)), Harmony(148.0, ChordSymbol('B', -1, "m7", ChordSymbol.Kind.MINOR_SEVENTH)))
+        val score = ScoreReading(listOf(Part(1)), listOf(ScoreMeasure(1, 0, true, true, listOf(staff(1, events, time = TimeSignature(4, 4)).copy(directions = directions)))))
+        val xml = MusicXmlWriter.write(score)
+        val doc = parse(xml)
+        assertEquals(listOf("G", "B"), doc.all("root-step").map { it.textContent })
+        assertEquals(listOf("-1", "-1"), doc.all("root-alter").map { it.textContent })
+        assertEquals(listOf("major", "minor-seventh"), doc.all("kind").map { it.textContent })
+        assertEquals(listOf("", "m7"), doc.all("kind").map { it.getAttribute("text") })
+        assertEquals(listOf("A"), doc.all("bass-step").map { it.textContent })
+        // each where the note it stands over starts
+        assertEquals(listOf(Fraction.ZERO, Fraction.of(1, 2)), harmonyTimes(xml, score))
+    }
+
+    /**
+     * A chord symbol goes by its place over the whole system, not by the voice under it: over a
+     * note the voice holds, or a rest, the chord changes with the piano's beat (J'ai encore rêvé
+     * d'elle, 2026-12-03: an Ebm7 a beat early, a Gb/Ab on the next note of the voice).
+     */
+    @Test
+    fun aChordSymbolOverAHeldNoteStartsWithTheNoteOfAnyStaffUnderIt() {
+        val voice = listOf(placed(Chord(listOf(Pitch(0, 5)), Duration(NoteType.WHOLE), Stem.UP, Fraction.ZERO, 1), 70.0))
+        val piano = (0 until 4).map { placed(Chord(listOf(Pitch(0, 3)), Duration(NoteType.QUARTER), Stem.UP, Fraction.of(it.toLong(), 4), 1), 70.0 + 50 * it) }
+        val directions = listOf(Harmony(69.0, ChordSymbol('E', -1, "m7", ChordSymbol.Kind.MINOR_SEVENTH)), Harmony(219.0, ChordSymbol('G', -1, "", ChordSymbol.Kind.MAJOR, 'A', -1)))
+        val score = ScoreReading(
+            listOf(Part(1), Part(1)),
+            listOf(ScoreMeasure(1, 0, true, true, listOf(staff(1, voice, time = TimeSignature(4, 4)).copy(directions = directions), staff(2, piano, time = TimeSignature(4, 4))))),
+        )
+        val xml = MusicXmlWriter.write(score)
+        assertEquals(listOf(Fraction.ZERO, Fraction.of(3, 4)), harmonyTimes(xml, score))
+    }
+
+    // where each harmony of the first part is in its measure: the durations before it, forward and back
+    private fun harmonyTimes(xml: String, score: ScoreReading): List<Fraction> {
+        val divisions = Regex("<divisions>(\\d+)</divisions>").find(xml)!!.groupValues[1].toLong()
+        val part = xml.substringAfter("<part id=\"P1\">").substringBefore("</part>")
+        var at = 0L
+        val times = mutableListOf<Fraction>()
+        Regex("<harmony|<forward><duration>(\\d+)|<backup><duration>(\\d+)|<note[ >](?:(?!</note>).)*?<duration>(\\d+)</duration>").findAll(part).forEach { m ->
+            when {
+                m.value == "<harmony" -> times += Fraction.of(at, 4 * divisions)
+                m.value.startsWith("<forward") -> at += m.groupValues[1].toLong()
+                m.value.startsWith("<backup") -> at -= m.groupValues[2].toLong()
+                "<chord/>" !in m.value -> at += m.groupValues[3].toLong()
+            }
+        }
+        assertEquals(1, score.parts.size.coerceAtMost(1))
+        return times
+    }
+
+    /** Words written under a staff (between a keyboard's staves) are under it in the MusicXML too. */
+    @Test
+    fun wordsUnderAStaffAreBelowIt() {
+        val events = listOf(placed(chord(Pitch(0, 5), type = NoteType.WHOLE, onset = Fraction.ZERO), 70.0))
+        val staff = staff(1, events, time = TimeSignature(4, 4)).copy(directions = listOf(Words(68.0, "caisse claire", below = true)))
+        val xml = MusicXmlWriter.write(ScoreReading(listOf(Part(1)), listOf(ScoreMeasure(1, 0, true, true, listOf(staff)))))
+        assertEquals(true, "<direction placement=\"below\"><direction-type><words>caisse claire</words>" in xml)
+    }
+
+    /**
+     * The room the PDF leaves between the staves of a line is written as the file's staff distance
+     * (in tenths of a staff space): its music view keeps it, where Verovio packed them closer
+     * (J'ai encore rêvé d'elle, 2026-12-04). The narrowest gap of each line, the middle one of
+     * all lines; a staff left out does not count.
+     */
+    @Test
+    fun theRoomBetweenStavesIsTheFilesStaffDistance() {
+        val events = listOf(placed(chord(Pitch(0, 5), type = NoteType.WHOLE, onset = Fraction.ZERO), 70.0))
+        fun at(n: Int, top: Double) = staff(n, events, time = TimeSignature(4, 4)).copy(box = StaffBox(n, 50.0, 300.0, top, top + 20.0, 5.0, 70.0))
+        val measures = listOf(
+            // gaps of 8 and 12 spaces: 8
+            ScoreMeasure(1, 0, true, true, listOf(at(1, 100.0), at(2, 160.0), at(3, 240.0))),
+            // 7.6 spaces, the staff between them left out
+            ScoreMeasure(2, 0, true, false, listOf(at(1, 400.0), at(2, 430.0).copy(hidden = true), at(3, 458.0))),
+            ScoreMeasure(3, 0, true, false, listOf(at(1, 600.0), at(2, 660.0), at(3, 720.0))),
+        )
+        val doc = parse(MusicXmlWriter.write(ScoreReading(listOf(Part(1), Part(1), Part(1)), measures)))
+        assertEquals("80", doc.all("staff-distance").single().textContent)
+        // a single staff: nothing to say
+        val alone = parse(MusicXmlWriter.write(ScoreReading(listOf(Part(1)), listOf(ScoreMeasure(1, 0, true, true, listOf(at(1, 100.0)))))))
+        assertEquals(0, alone.all("staff-distance").size)
+    }
+
+    /**
+     * A staff the PDF draws on a line though it only rests there keeps an invisible clef, at the
+     * line's first measure: Verovio hides a staff with no note on a line, the voice of an
+     * introduction disappeared with its chord symbols and tempo (J'ai encore rêvé d'elle, first
+     * line, 2026-12-04). A staff the PDF leaves out, or one with notes, has none.
+     */
+    @Test
+    fun aStaffDrawnRestingOnALineKeepsAnInvisibleClef() {
+        val rest = { n: Int -> staff(n, listOf(placed(Rest(Duration(NoteType.WHOLE), Fraction.ZERO, 1), 70.0)), time = TimeSignature(4, 4)) }
+        val note = { n: Int -> staff(n, listOf(placed(chord(Pitch(0, 4), type = NoteType.WHOLE, onset = Fraction.ZERO), 70.0)), time = TimeSignature(4, 4)) }
+        val measures = listOf(
+            // the first line: the voice rests, the piano plays
+            ScoreMeasure(1, 0, true, true, listOf(rest(1), note(2))),
+            ScoreMeasure(2, 0, false, false, listOf(rest(1), note(2))),
+            // the second: the voice left out, as the PDF leaves it out
+            ScoreMeasure(3, 0, true, false, listOf(rest(1).copy(hidden = true), note(2))),
+        )
+        val doc = parse(MusicXmlWriter.write(ScoreReading(listOf(Part(1), Part(1)), measures)))
+        val invisible = doc.all("clef").filter { it.getAttribute("print-object") == "no" }
+        assertEquals(listOf("1"), invisible.map { (it.parentNode.parentNode as Element).getAttribute("number") })
+        assertEquals("P1", (invisible.single().parentNode.parentNode.parentNode as Element).getAttribute("id"))
+        assertEquals("G", invisible.single().all("sign").single().textContent)
+    }
+
+    /**
+     * A tuplet has its bracket unless its notes are all under one beam: a triplet of a rest and two
+     * eighths, or of three quarters, could not be read without (J'ai encore rêvé d'elle, measure
+     * 19, 2026-12-03); three eighths beamed together have their number alone.
+     */
+    @Test
+    fun aTupletHasItsBracketUnlessOneBeamHoldsIt() {
+        val third = Fraction.of(2, 3)
+        fun eighth(at: Long, vararg beams: BeamMark) = Chord(listOf(Pitch(0, 5)), Duration(NoteType.EIGHTH, tuplet = third), Stem.UP, Fraction.of(at, 12), 1, beams = beams.toList())
+        val beamed = listOf(eighth(0, BeamMark.BEGIN), eighth(1, BeamMark.CONTINUE), eighth(2, BeamMark.END))
+        assertEquals(false, "bracket=\"yes\"" in MusicXmlWriter.tupletMarks(beamed)[0].orEmpty())
+        val withRest = listOf(Rest(Duration(NoteType.EIGHTH, tuplet = third), Fraction.ZERO, 1), eighth(1, BeamMark.BEGIN), eighth(2, BeamMark.END))
+        assertEquals(true, "bracket=\"yes\"" in MusicXmlWriter.tupletMarks(withRest)[0].orEmpty())
+        val quarters = (0 until 3).map { Chord(listOf(Pitch(0, 5)), Duration(NoteType.QUARTER, tuplet = third), Stem.UP, Fraction.of(it.toLong(), 6), 1) }
+        assertEquals(true, "bracket=\"yes\"" in MusicXmlWriter.tupletMarks(quarters)[0].orEmpty())
+    }
 }

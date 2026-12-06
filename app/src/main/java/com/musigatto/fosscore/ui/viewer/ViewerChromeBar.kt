@@ -748,6 +748,8 @@ internal fun BottomChrome(
     onHeight: (Int) -> Unit,
     notesOnScreen: () -> Set<String>,
     modifier: Modifier = Modifier,
+    // in the band, before its buttons: the note of a PDF's music being read
+    status: (@Composable () -> Unit)? = null,
 ) {
     Column(
         modifier = modifier
@@ -764,6 +766,7 @@ internal fun BottomChrome(
             val tick by playbackVm.tick.collectAsState()
             val bar by playbackVm.bar.collectAsState()
             PlaybackBand(
+                status = status,
                 barText = bar?.let { stringResource(R.string.playback_bar, it + 1) },
                 state = playState,
                 loop = loop,
@@ -797,6 +800,7 @@ internal fun BottomChrome(
             // metronome alone, its beats turning the pages; it has no loop. It shows with the
             // bars, as over the music. ▶ first reads the music, and plays it once read
             PlaybackBand(
+                status = status,
                 // the bar heard, counted from the start of the piece as the score numbers its
                 // bars, once the bars of the pages are counted
                 barText = if (readingMusic) stringResource(R.string.pdf_reading_music) else metronomeVm.barHeard(metronomeTick.value)

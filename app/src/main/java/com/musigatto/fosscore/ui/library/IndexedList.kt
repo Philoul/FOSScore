@@ -35,6 +35,8 @@ import com.musigatto.fosscore.library.Credits
 import com.musigatto.fosscore.library.LibraryRepository
 import com.musigatto.fosscore.library.Sheet
 import com.musigatto.fosscore.score.SheetFormat
+import com.musigatto.fosscore.ui.viewer.MusicMarkIcon
+import com.musigatto.fosscore.ui.viewer.rememberMusicMark
 import kotlinx.coroutines.launch
 
 /**
@@ -142,6 +144,13 @@ fun SheetText(sheet: Sheet, modifier: Modifier = Modifier, bold: Boolean = false
             )
             Spacer(Modifier.width(8.dp))
             FormatBadge(formatLabel(sheet.path))
+            // a PDF: whether its music is read (prototype)
+            if (!SheetFormat.of(sheet.path).isMusicXml) {
+                rememberMusicMark(sheet.hash)?.let { mark ->
+                    Spacer(Modifier.width(6.dp))
+                    MusicMarkIcon(mark)
+                }
+            }
         }
         if (credits.isNotBlank()) {
             Text(credits, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)

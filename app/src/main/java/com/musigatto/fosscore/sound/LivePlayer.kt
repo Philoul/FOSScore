@@ -174,6 +174,39 @@ class LivePlayer(private val font: SoundFont, val sampleRate: Int = AudioTrack.g
     }
 
     /**
+     * Plays [newSong], the same piece read again, from where the music is in it ([moved]: a place
+     * in the song played to the same place in [newSong]), without a gap: nothing written ahead is
+     * dropped, the notes it still has go on, and the music goes on from there at once. Paused, ▶
+     * goes on there. Call [warm] with it first, off the main thread.
+     */
+    fun swapSong(newSong: MidiSong, moved: (Double) -> Double) = run {
+        if (!playing) {
+            song = newSong
+            pausedAt = moved(pausedAt)
+            at = pausedAt
+            next = song.firstEventAt(at)
+            return@run
+        }
+        // counting in: the count goes on, towards where the music starts in the new song
+        val counting = at < countInEnd
+        val to = if (counting) moved(countInEnd) - (countInEnd - at) else moved(at)
+        val shift = to - at
+        val wanted = newSong.events.filter { it.type == MidiSong.NOTE_ON && it.data2 > 0 }
+            .map { Triple(it.channel, it.data1, it.quarters) }.toHashSet()
+        held.keepOnly(wanted, shift)
+        song = newSong
+        if (counting) {
+            countInEnd += shift
+            countInAt = DoubleArray(countInAt.size) { countInAt[it] + shift }
+        }
+        at = to
+        next = song.firstEventAt(at)
+        nextClick = firstClickAt(at)
+        // the instruments as the new song sets them by then (the same, unless read otherwise)
+        for (i in 0 until next) song.events[i].takeIf { it.type == MidiSong.PROGRAM }?.let { synth.programChange(it.channel, it.data1) }
+    }
+
+    /**
      * The instrument of each channel, by channel (null, or a channel left out: the file's own),
      * from the next notes on. Call [warm] with them first, off the main thread: a sample not read
      * yet is not played.

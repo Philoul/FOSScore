@@ -18,6 +18,7 @@ import com.musigatto.fosscore.pdfscore.MusicXmlWriter
 import com.musigatto.fosscore.pdfscore.OutlineSymbols
 import com.musigatto.fosscore.pdfscore.PageDrawing
 import com.musigatto.fosscore.pdfscore.ScoreReader
+import com.musigatto.fosscore.pdfscore.ScoreReading
 import com.musigatto.fosscore.pdfscore.SmuflCodes
 import com.musigatto.fosscore.pdfscore.Staves
 import com.musigatto.fosscore.pdfscore.SymbolClassifier
@@ -26,6 +27,7 @@ import com.musigatto.fosscore.pdfscore.bitmap.GrayImage
 import com.musigatto.fosscore.pdfscore.bitmap.OmrModel
 import com.musigatto.fosscore.pdfscore.music.Chord
 import com.musigatto.fosscore.score.MusicXmlPages
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -88,8 +90,7 @@ internal object PdfCompanion {
     private fun placesFile(context: Context, key: String): File = File(dir(context), name(key) + "." + PLACES_EXTENSION)
 
     /** Where the companion's notes are on the PDF; null when they were not kept. */
-    fun places(context: Context, key: String): CompanionPlaces? =
-        placesFile(context, key).takeIf { it.isFile }?.let { f -> runCatching { CompanionPlaces.read(f.readText()) }.getOrNull() }
+    fun places(context: Context, key: String): CompanionPlaces? = readPlaces(placesFile(context, key))
 
     /**
      * Whether the PDF has a companion read by this reader ([READER_VERSION]): one read by an older
@@ -104,6 +105,49 @@ internal object PdfCompanion {
         placesFile(context, key).delete()
         noMusic(context, key).delete()
         File(context.cacheDir, "scores/" + file(context, key).name).deleteRecursively()
+        dropParts(context, key)
+    }
+
+    /**
+     * The music of the first [pages] pages of the PDF, kept while the rest is read: ▶ plays it
+     * at once, and the music goes on in the whole reading once it is kept. Never taken for the
+     * companion: a reading cut short leaves no partial companion behind as if it were whole.
+     */
+    fun partFile(context: Context, key: String, pages: Int): File = File(dir(context), "${name(key)}.part-$pages.$EXTENSION")
+
+    private fun partPlacesFile(context: Context, key: String, pages: Int): File =
+        File(dir(context), "${name(key)}.part-$pages.$PLACES_EXTENSION")
+
+    /** Where the notes of the part read ([partFile]) are on the PDF. */
+    fun partPlaces(context: Context, key: String, pages: Int): CompanionPlaces? = readPlaces(partPlacesFile(context, key, pages))
+
+    /** Keeps the music of the first [pages] pages ([partFile]); the parts kept before go. */
+    fun keepPart(context: Context, key: String, pages: Int, xml: String, places: String) {
+        dir(context).mkdirs()
+        written(partPlacesFile(context, key, pages), places)
+        written(partFile(context, key, pages), xml)
+        dropParts(context, key, keep = pages)
+    }
+
+    // the parts of the reading of [key] kept so far but [keep], and what playing them kept
+    private fun dropParts(context: Context, key: String, keep: Int? = null) {
+        val prefix = "${name(key)}.part-"
+        dir(context).listFiles { f -> f.name.startsWith(prefix) && !f.name.endsWith(".part") }.orEmpty()
+            .filter { f -> keep == null || !f.name.startsWith("$prefix$keep.") }
+            .forEach { f ->
+                f.delete()
+                File(context.cacheDir, "scores/" + f.name).deleteRecursively()
+            }
+    }
+
+    // written aside, then renamed: never seen half written
+    private fun written(file: File, text: String) {
+        val part = File(file.path + ".part")
+        part.writeText(text)
+        if (!part.renameTo(file)) {
+            part.delete()
+            throw java.io.IOException("${file.name} not kept")
+        }
     }
 
     /** The mark of a PDF read without finding any music, by the reader of its version. */
@@ -129,14 +173,21 @@ internal object PdfCompanion {
             part.delete()
             throw java.io.IOException("companion not kept")
         }
+        // the whole reading kept: its parts are of no more use
+        dropParts(context, key)
     }
 
     /**
      * The companion of [key] opened to be played, never shown: laid out once on a page of its own
      * (playback needs a layout), or null when there is none or it cannot be read.
      */
-    suspend fun open(context: Context, key: String): MusicXmlPages? {
-        val file = file(context, key).takeIf { it.isFile } ?: return null
+    suspend fun open(context: Context, key: String): MusicXmlPages? = open(context, file(context, key))
+
+    /** The part read of [key] ([partFile]) opened to be played, as [open]. */
+    suspend fun openPart(context: Context, key: String, pages: Int): MusicXmlPages? = open(context, partFile(context, key, pages))
+
+    private suspend fun open(context: Context, companion: File): MusicXmlPages? {
+        val file = companion.takeIf { it.isFile } ?: return null
         return try {
             // never drawn: its music is made at once, not after a first page that never comes
             MusicXmlPages.open(context, file, soundFirst = true).also {
@@ -172,6 +223,10 @@ internal object PdfCompanion {
         noMusic(context, key).writeText(READER_VERSION.toString())
     }
 }
+
+/** The places kept in [file] ([CompanionPlaces]); null when there are none or they cannot be read. */
+internal fun readPlaces(file: File): CompanionPlaces? =
+    file.takeIf { it.isFile }?.let { f -> runCatching { CompanionPlaces.read(f.readText()) }.getOrNull() }
 
 /** SMuFL's code points and names, from the Bravura index Verovio's data ships in the assets. */
 private object SmuflIndex {
@@ -263,9 +318,14 @@ private fun containsImage(svg: ByteArray): Boolean {
 /**
  * The reader's version: a PDF in which an older reader found no music is read again by a newer
  * one, and a companion an older reader wrote is read again. Bumped when the reader learns to read
- * pages it could not, or more of them (2: pages printed without their fonts, and scans).
+ * pages it could not, or more of them (2: pages printed without their fonts, and scans; 3: chord
+ * symbols written as harmonies, placed by the music of the whole system and weighed against the
+ * notes under them, a chord symbol written before its barline moved to the measure its notes are
+ * in; lyrics stacked by verse, none between a piano's staves under a voice; the staves a system
+ * leaves out hidden, around a keyboard too, a staff drawn resting kept by an invisible clef;
+ * tuplet brackets; the room between staves written as the staff distance).
  */
-internal const val READER_VERSION = 2
+internal const val READER_VERSION = 3
 
 /**
  * Reads [doc] page by page under the viewer's lock ([lock]), so the pages keep being drawn between
@@ -283,6 +343,12 @@ internal suspend fun convertPdfToMusicXml(
     pause: suspend () -> Unit = {},
     /** Where the reading works: anywhere for ▶, a thread at a low priority in the background. */
     work: () -> CoroutineDispatcher = { Dispatchers.Default },
+    /**
+     * Whether the music of the pages read so far is wanted before the end ([PdfCompanion.keepPart]):
+     * someone waits to play it. Then [onPart] says how many pages it has, after each page but the last.
+     */
+    wantsPart: () -> Boolean = { false },
+    onPart: (pages: Int) -> Unit = {},
     onProgress: (Conversion) -> Unit,
 ): Conversion {
     return try {
@@ -329,6 +395,23 @@ internal suspend fun convertPdfToMusicXml(
             Log.i(LOG_TAG, "page $index: svg ${t1 - t0} ms (${svg.size} bytes), parsed ${t2 - t1} ms, named ${SystemClock.elapsedRealtime() - t2} ms")
             pages += page
             pdfPages += index
+            if (index < doc.pageCount - 1 && wantsPart()) {
+                // the music of the pages read so far, played while the rest is read
+                try {
+                    val part = withContext(work()) { ScoreReader.read(pages) }
+                    if (part.measures.isNotEmpty()) {
+                        val (xml, places) = withContext(work()) { written(part, title, pages, pdfPages) }
+                        withContext(Dispatchers.IO) { PdfCompanion.keepPart(context, key, pages.size, xml, places) }
+                        Log.i(LOG_TAG, "pages 1-${pages.size} read: ${part.measures.size} measures kept to play")
+                        onPart(pages.size)
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // the whole reading goes on: its music plays at its end
+                    Log.w(LOG_TAG, "pages 1-${pages.size} not kept to play: ${e.message}")
+                }
+            }
         }
         val traced = SystemClock.elapsedRealtime()
         onProgress(Conversion.Recognising)
@@ -340,16 +423,8 @@ internal suspend fun convertPdfToMusicXml(
             withContext(Dispatchers.IO) { PdfCompanion.markNoMusic(context, key) }
             return Conversion.Failed(context.getString(R.string.pdf_to_musicxml_no_music))
         }
-        val xml = withContext(work()) { MusicXmlWriter.write(score, title) }
+        val (xml, places) = withContext(work()) { written(score, title, pages, pdfPages) }
         val written = SystemClock.elapsedRealtime()
-        // where each note is on the PDF, for the playback bar and the page turns
-        val places = withContext(work()) {
-            CompanionPlaces.write(
-                pages.indices.associate { pdfPages[it] to PageSize(pages[it].width, pages[it].height) },
-                score.followPlaces().mapValues { (_, place) -> place.copy(page = pdfPages[place.page]) },
-                READER_VERSION,
-            )
-        }
         withContext(Dispatchers.IO) { PdfCompanion.keep(context, key, xml, places) }
         val glyphs = pages.flatMap { it.glyphs }
         val report = ConversionReport(
@@ -377,6 +452,17 @@ internal suspend fun convertPdfToMusicXml(
 }
 
 private const val LOG_TAG = "FOSScore-PdfScore"
+
+/**
+ * [score] (read from [pages], PDF pages [pdfPages]) written as MusicXML, and where each of its
+ * notes is on the PDF, for the playback bar and the page turns.
+ */
+private fun written(score: ScoreReading, title: String, pages: List<PageDrawing>, pdfPages: List<Int>): Pair<String, String> =
+    MusicXmlWriter.write(score, title) to CompanionPlaces.write(
+        pages.indices.associate { pdfPages[it] to PageSize(pages[it].width, pages[it].height) },
+        score.followPlaces().mapValues { (_, place) -> place.copy(page = pdfPages[place.page]) },
+        READER_VERSION,
+    )
 
 private fun seconds(ms: Long): String = String.format(Locale.getDefault(), "%.1f", ms / 1000.0)
 

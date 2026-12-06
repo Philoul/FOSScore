@@ -30,10 +30,12 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -116,6 +118,9 @@ internal fun <T> sameSounds(a: List<T?>, b: List<T?>, same: (T, T) -> Boolean): 
 
 // What the opening of a score warmed: its MIDI, read, with the channels' sounds whose samples are read
 private class Warmed(val midi: ByteArray, val song: MidiSong, val sounds: List<ChannelSound?>)
+
+// a reading heard: its pages, its music, and what the viewer drew it with (PlaybackViewModel.heardToken)
+private class Heard(val pages: MusicXmlPages, val playback: Playback, val song: MidiSong, val token: Any?)
 
 /** Beats per minute shown for a tempo [factor] of the score's [writtenBpm]. */
 fun bpmOf(factor: Float, writtenBpm: Double): Int = (writtenBpm * factor).roundToInt()
@@ -260,6 +265,26 @@ class PlaybackViewModel(app: Application, private val score: String) : AndroidVi
     private var settling: Job? = null
     private var following: Job? = null
     private var warming: Job? = null
+    // a new reading of the music being made ready to take the old one's place
+    private var readingSwap: Job? = null
+    private var swappingTo: MusicXmlPages? = null
+    // the whole reading heard before (an older reader's) while a part of the new one plays: near
+    // the end of the part the music goes back to it, rather than stopping
+    private var whole: Heard? = null
+    // where the part of a reading heard ends (PlayedBars.end); null: a whole reading
+    private var partEnd: Double? = null
+    // the pages attached are a part of a reading: ▶ plays them as such
+    private var attachedPart = false
+    // the music waits at the end of a part read for the next pages, paused
+    private var waitingForPages = false
+
+    private val _heardToken = MutableStateFlow<Any?>(null)
+
+    /**
+     * What the viewer attached the music heard with (a PDF's places of that reading): it draws the
+     * playback bar and turns the pages with it, as the music goes from one reading to another.
+     */
+    val heardToken: StateFlow<Any?> = _heardToken.asStateFlow()
     private var position = 0.0
     // where ▶ starts next, when it is not "the page on screen": after ⏮, or a stop in a loop
     private var resumeAt: Double? = null
@@ -269,11 +294,25 @@ class PlaybackViewModel(app: Application, private val score: String) : AndroidVi
     /**
      * The score to play, with the [shown] parts. [loaded] stands for what the score was loaded
      * with (transposition, parts, lyrics): a new one has new note ids, so the music stops. A new
-     * size or a turned screen keeps the ids, and the music goes on.
+     * size or a turned screen keeps the ids, and the music goes on. [readAgain]: the same piece
+     * read again (a PDF's new reading), which takes the old one's place in the music going on,
+     * without a gap ([swapReading]). [token]: what the viewer draws this music with ([heardToken]);
+     * [part]: the music of the first pages of a reading, the rest being read ([offerPart]).
      */
-    fun attach(pages: MusicXmlPages?, shown: Set<String>, loaded: Any) {
+    fun attach(pages: MusicXmlPages?, shown: Set<String>, loaded: Any, readAgain: Boolean = false, token: Any? = null, part: Boolean = false) {
+        if (pages != null && pages !== this.pages &&
+            readingSwapsInPlace(readAgain && loaded == attachedFor, this.pages != null, _state.value)
+        ) {
+            shownParts = shown
+            swapReading(pages, token, part)
+            return
+        }
         if (pages !== this.pages || loaded != attachedFor) {
             stop()
+            whole = null
+            partEnd = null
+            attachedPart = part
+            _heardToken.value = token
             lastPlayback = null
             // the music stands at the start: the band shows its first bar until it moves
             _bar.value = pages?.let { 0 }
@@ -516,6 +555,7 @@ class PlaybackViewModel(app: Application, private val score: String) : AndroidVi
         followPaused = false
         _ahead.value = emptyList()
         _cursor.value = emptyList()
+        waitingForPages = false
         _state.value = PlayState.STOPPED
     }
 
@@ -579,13 +619,13 @@ class PlaybackViewModel(app: Application, private val score: String) : AndroidVi
 
     // The sound of each channel of [music] from the parts' sounds: a part plays on the channels of
     // its tracks. Reads the banks it needs: off the main thread.
-    private fun channelSounds(pb: Playback, music: MidiSong): List<ChannelSound?> {
+    private fun channelSounds(pb: Playback, music: MidiSong, parts: List<Part> = pages?.parts.orEmpty()): List<ChannelSound?> {
         val out = arrayOfNulls<ChannelSound>(MIDI_CHANNELS)
         val tried = trying
         val sounds = if (tried == null) _partSounds.value
         else tried.second?.let { _partSounds.value + (tried.first to it) } ?: (_partSounds.value - tried.first)
         val default = SoundBank.usable(context, Settings.soundBank(context))
-        for (part in pages?.parts.orEmpty()) {
+        for (part in parts) {
             // what the part plays: its sound, or the score's; from another bank when that one is
             // gone, not ready, or without the instrument (resolveSound)
             val score = part.scoreSound(default)
@@ -653,6 +693,8 @@ class PlaybackViewModel(app: Application, private val score: String) : AndroidVi
                 next.setSong(read)
                 song = read
                 playback = pb
+                // a part of a reading plays no further than its pages read
+                partEnd = if (attachedPart) read.length else null
                 applyClicks(pb, read)
                 playFrom(next, from)
                 Log.i(LOG_TAG, "playing ${SystemClock.uptimeMillis() - tapped} ms after ▶")
@@ -680,6 +722,126 @@ class PlaybackViewModel(app: Application, private val score: String) : AndroidVi
         // the offset of the sound may have changed in the preferences since the last time
         p.offsetMs = Settings.soundOffsetMs(context)
         if (c == null) p.play(from) else p.play(from, c.length, c.at, IntArray(c.kinds.size) { c.kinds[it].ordinal })
+    }
+
+    // The same piece read again ([next]) takes the place of the one heard, where the music is in it
+    // (the same measure, as far into it: PlayedBars), without a gap: its music made and its samples
+    // read first, then handed to the player between two blocks. Paused, ▶ goes on in it. Should it
+    // fail, the old reading goes on: better than silence.
+    private fun swapReading(next: MusicXmlPages, token: Any?, part: Boolean) {
+        if (readingSwap?.isActive == true && swappingTo === next) return
+        readingSwap?.cancel()
+        swappingTo = next
+        readingSwap = viewModelScope.launch { swapTo(next, token, part) }
+    }
+
+    /**
+     * The music of the first pages of a PDF read again ([next], drawn with [token]), offered while
+     * the rest is read: it takes the music when it has enough of it ahead of where the music is
+     * ([PART_AHEAD]); true when it did. The whole reading heard so far is kept aside meanwhile: the
+     * music goes back to it near the end of the part rather than stopping ([partStep]).
+     */
+    suspend fun offerPart(next: MusicXmlPages, token: Any?): Boolean {
+        if (!readingSwapsInPlace(sameMusic = true, attached = pages != null, state = _state.value)) return false
+        // a whole reading taking its place goes first
+        if (readingSwap?.isActive == true) return false
+        swappingTo = next
+        val offered = viewModelScope.async { swapTo(next, token, part = true) }
+        readingSwap = offered
+        return offered.await()
+    }
+
+    // [next] takes the music heard where it is; false when it could not, or a [part] has too little
+    // music ahead: the music heard goes on as it is
+    private suspend fun swapTo(next: MusicXmlPages, token: Any?, part: Boolean): Boolean = try {
+        // a ▶ being prepared plays the old reading first
+        _state.first { it != PlayState.PREPARING }
+        swapped(next, token, part)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.e(LOG_TAG, "the new reading could not take the old one's place: ${e::class.simpleName}: ${e.message}", e)
+        false
+    }
+
+    private suspend fun swapped(next: MusicXmlPages, token: Any?, part: Boolean): Boolean {
+        val old = playback ?: return false
+        val oldSong = song ?: return false
+        val oldPages = pages ?: return false
+        val pb = next.playback(liveSound()) ?: return false
+        val (read, sounds) = withContext(Dispatchers.Default) {
+            val music = MidiSong.read(pb.midi).holding(pb.holds)
+            val chosen = channelSounds(pb, music, next.parts)
+            player?.warm(music, chosen)
+            music to chosen
+        }
+        // stopped, or another start, meanwhile
+        if (playback !== old) return false
+        val p = player ?: return false
+        val from = PlayedBars.of(old.bars, old.onsets, oldSong.length)
+        val to = PlayedBars.of(pb.bars, pb.onsets, read.length)
+        val moved = { q: Double -> swappedPosition(q, from, to) }
+        if (part && !to.coversAhead(moved(p.position), PART_AHEAD)) return false
+        // the whole reading heard is kept aside while parts of the new one play
+        if (part && partEnd == null) whole = Heard(oldPages, old, oldSong, _heardToken.value)
+        if (!part) whole = null
+        partEnd = if (part) to.end else null
+        attachedPart = part
+        hand(p, next, pb, read, sounds, moved, token)
+        Log.i(LOG_TAG, "music read again${if (part) " (a part)" else ""}: heard on from ${p.position} (${old.bars.size} -> ${pb.bars.size} bars)")
+        if (waitingForPages) {
+            waitingForPages = false
+            resume()
+        }
+        return true
+    }
+
+    // the music of another reading ([next]: [pb], [read], [sounds]) to the player, where the music
+    // is in it ([moved]), and everything that follows the music with it
+    private fun hand(p: LivePlayer, next: MusicXmlPages, pb: Playback, read: MidiSong, sounds: List<ChannelSound?>, moved: (Double) -> Double, token: Any?) {
+        p.setSounds(sounds)
+        p.swapSong(read, moved)
+        val loop = _loop.value
+        val movedLoop = loop.copy(a = loop.a?.let(moved), b = loop.b?.let(moved))
+        _loop.value = movedLoop
+        p.setLoop(movedLoop.on, movedLoop.start, movedLoop.b)
+        resumeAt = resumeAt?.let(moved)
+        pages = next
+        song = read
+        playback = pb
+        lastPlayback = pb
+        warmed = Warmed(pb.midi, read, sounds)
+        applyClicks(pb, read)
+        _heardToken.value = token
+    }
+
+    // near the end of a part read: back to the whole reading heard before, where the music is in it
+    private fun backToWhole() {
+        val w = whole ?: return
+        if (readingSwap?.isActive == true) return
+        readingSwap = viewModelScope.launch {
+            val old = playback ?: return@launch
+            val oldSong = song ?: return@launch
+            val sounds = withContext(Dispatchers.Default) { channelSounds(w.playback, w.song, w.pages.parts) }
+            if (playback !== old) return@launch
+            val p = player ?: return@launch
+            val from = PlayedBars.of(old.bars, old.onsets, oldSong.length)
+            val to = PlayedBars.of(w.playback.bars, w.playback.onsets, w.song.length)
+            whole = null
+            partEnd = null
+            attachedPart = false
+            hand(p, w.pages, w.playback, w.song, sounds, { q -> swappedPosition(q, from, to) }, w.token)
+            Log.i(LOG_TAG, "end of the pages read: the whole reading heard before goes on from ${p.position}")
+        }
+    }
+
+    // at the end of a part read with no whole reading to go on with: the music waits, paused, for
+    // the next pages (offerPart), ▶ goes on as from a pause
+    private fun waitForPages() {
+        player?.pause()
+        _state.value = PlayState.PAUSED
+        waitingForPages = true
+        Log.i(LOG_TAG, "end of the pages read: the music waits for the next ones")
     }
 
     // New parts heard: the MIDI is written again (a few milliseconds) once the taps settle, and
@@ -717,9 +879,14 @@ class PlaybackViewModel(app: Application, private val score: String) : AndroidVi
         }
     }
 
-    // the end of the music (the loop wraps in the player itself)
+    // the end of the music (the loop wraps in the player itself); of a part read, the music waits
+    // for the next pages
     private fun onEnd() {
-        if (playback != null) stop()
+        when {
+            playback == null -> Unit
+            partEnd != null -> waitForPages()
+            else -> stop()
+        }
     }
 
     private fun follow() {
@@ -743,6 +910,15 @@ class PlaybackViewModel(app: Application, private val score: String) : AndroidVi
                 }
                 _tick.value = counting?.tickAt(heard) ?: grid?.tickAt(position)
                 _bar.value = pb.barAt(position)
+                // a part of a reading: never played to its end
+                when (partStep(position, partEnd, whole != null)) {
+                    PartStep.GO_ON -> Unit
+                    PartStep.BACK_TO_WHOLE -> backToWhole()
+                    PartStep.WAIT -> {
+                        waitForPages()
+                        break
+                    }
+                }
                 delay(FOLLOW_MS.milliseconds)
             }
         }

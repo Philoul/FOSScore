@@ -168,6 +168,7 @@ class ScoreEngine(
         executor.execute {
             loadedFor = null
             laidOut = null
+            linesMade.clear()
             busy.decrementAndGet()
         }
         val doc = scope.async(soundDispatcher) {
@@ -202,24 +203,78 @@ class ScoreEngine(
      * layout break the lines differently from a score opened at this size (going 90 % → 80 % →
      * 90 %, or turning the screen and back, put one more measure on a line).
      */
-    suspend fun layout(spec: LayoutSpec): Int = run {
+    suspend fun layout(spec: LayoutSpec): Int {
+        // the room its PDF leaves between staves, for a score laid out like its PDF
+        val staffDistance = if (spec.fileBreaks || spec.linesAt > 0) score().staffDistance else null
+        // the lines and pages a PDF's music is to fill and fit ([LayoutSpec.linesAt])
+        val pageLines = if (spec.linesAt > 0) score().pageLines else null
+        return run { layOut(spec, staffDistance, pageLines) }
+    }
+
+    // what Verovio made of the music to size a PDF's ([LayoutSpec.fitted]), by what it was loaded
+    // for and the options that made it: its lines, the scale its fullest page fits the screen at
+    private val linesMade = HashMap<String, Int>()
+
+    // the text loaded is transposed already: it must not be transposed again
+    private var textTransposed = false
+
+    private fun layOut(spec: LayoutSpec, staffDistance: Double?, pageLines: List<Int>?): Int {
         val t = toolkit()
         val wanted = listOf(spec.semitones, spec.parts, spec.lyrics, spec.hiddenLyrics)
-        val options = VerovioOptions.layout(spec)
-        if (loadedFor != wanted) {
+        fun set(options: JSONObject) = t.setOptions((if (textTransposed) options.put("transpose", "") else options).toString())
+        // a PDF's music: as large as fills its PDF's lines, no larger than its fullest page fits
+        // the screen, each measured once for each page width and size
+        val sizing = pageLines != null && spec.linesAt > 0
+        val counting = if (sizing) VerovioOptions.linesCount(spec) else null
+        val countKey = counting?.let { "$wanted $it" }
+        val measuring = if (sizing) VerovioOptions.pageHeights(spec, staffDistance) else null
+        val room = spec.height - spec.marginTop - spec.marginBottom
+        val measureKey = measuring?.let { "$wanted $room $it" }
+        // each measure a layout of its own, then the music's
+        val measures = listOfNotNull(
+            counting?.takeIf { countKey !in linesMade }?.let { options ->
+                options to { linesMade[countKey!!] = t.pageCount }
+            },
+            measuring?.takeIf { measureKey !in linesMade }?.let { options ->
+                options to {
+                    // the first page (it has the title) and the fullest ones
+                    val most = pageLines?.maxOrNull() ?: 0
+                    val pages = (listOf(1) + pageLines.orEmpty().indices.filter { pageLines?.get(it) == most }.map { it + 1 })
+                        .distinct().filter { it in 1..t.pageCount }
+                    val heights = pages.mapNotNull { page -> PAGE_SIZE.find(t.renderSvg(page))?.groupValues?.get(1)?.toDoubleOrNull()?.toInt() }
+                    linesMade[measureKey!!] = fitScale(heights, spec.linesAt, room)
+                }
+            },
+        )
+        fun final() = VerovioOptions.layout(
+            spec.fitted(pageLines?.sum(), countKey?.let { linesMade[it] } ?: 0, measureKey?.let { linesMade[it] } ?: LayoutSpec.MAX_SCALE),
+            staffDistance,
+        )
+        val loading = loadedFor != wanted
+        var laid = false
+        if (loading) {
             loadedFor = null
             val (text, transposed) = textToLayOut(t, spec)
-            // the MEI is already transposed: it must not be transposed again
-            if (transposed) options.put("transpose", "")
-            t.setOptions(options.toString())
+            textTransposed = transposed
+            // laid out as it loads: the first measure, or the music
+            set(measures.firstOrNull()?.first ?: final())
             load(t, text)
             loadedFor = wanted
-        } else if (laidOut != spec) {
-            t.setOptions(options.toString())
+            laid = measures.isEmpty()
+        }
+        measures.forEachIndexed { i, (options, measure) ->
+            if (i > 0 || !loading) {
+                set(options)
+                t.redoLayout("""{"resetCache": true}""")
+            }
+            measure()
+        }
+        if (!laid && (measures.isNotEmpty() || loading || laidOut != spec)) {
+            set(final())
             t.redoLayout("""{"resetCache": true}""")
         }
         laidOut = spec
-        t.pageCount
+        return t.pageCount
     }
 
     /**
@@ -401,6 +456,9 @@ class ScoreEngine(
     private fun load(t: Verovio, data: String) {
         if (!t.load(data)) throw MusicXmlException("Verovio could not load the score: ${t.log.trim()}")
     }
+
+    // the height of a page of Verovio's SVG, in px (its outer view box)
+    private val PAGE_SIZE = Regex("""viewBox="0 0 [0-9.]+ ([0-9.]+)"""")
 
     private fun svgOf(page: Int): String {
         val t = toolkit()

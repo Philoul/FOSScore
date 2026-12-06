@@ -94,7 +94,7 @@ internal class SmuflGlyphs(private val dataDir: File) {
 
     fun inline(svg: String): String {
         if (!svg.contains("font-family=\"")) return svg
-        return LEADING_GLYPHS.replace(svg) { m ->
+        return LEADING_GLYPHS.replace(lettered(svg)) { m ->
             val (x, y, rest, wrappers, font, size, text) = m.destructured
             val parts = codePoints(text).map { code -> glyph(font, "%04X".format(code)) }
             if (parts.any { it == null }) return@replace m.value
@@ -109,6 +109,56 @@ internal class SmuflGlyphs(private val dataDir: File) {
             "$paths<text x=\"$cursor\" y=\"$y\"$rest>$wrappers"
         }
     }
+
+    // The flats and sharps in the middle of a text (a chord symbol's, View::DrawHarmString) drawn
+    // in the music font: the text cut where each stands, what comes before it measured with the
+    // Times metrics MuPDF draws Verovio's text with. Without the font's data, or in a text not
+    // made of plain pieces, they are the letters chord charts write, the size of the text around.
+    private fun lettered(svg: String): String {
+        if (ACCIDENTAL.find(svg) == null) return svg
+        return TEXT.replace(svg) { text ->
+            val element = text.value
+            if (ACCIDENTAL.find(element) == null) return@replace element
+            drawn(element)?.let { return@replace it }
+            val sizes = TEXT_SIZE.findAll(element).map { it.range.first to it.groupValues[1] }.toList()
+            ACCIDENTAL.replace(element) { glyph ->
+                val size = sizes.lastOrNull { it.first < glyph.range.first }?.second ?: sizes.firstOrNull()?.second
+                    ?: return@replace glyph.value
+                "<tspan font-size=\"${size}px\">${LETTERS[glyph.groupValues[1]]}</tspan>"
+            }
+        }
+    }
+
+    /** [element] (a text with music-font glyphs among its pieces) as texts and glyph paths; null if it cannot be. */
+    private fun drawn(element: String): String? {
+        val open = TEXT_OPEN.find(element) ?: return null
+        val (x, y, rest) = open.destructured
+        val inner = element.substring(open.range.last + 1, element.length - "</text>".length)
+            .let { WRAPPER.matchEntire(it)?.groupValues?.get(1) ?: it }
+        val pieces = PIECE.findAll(inner).toList()
+        if (pieces.joinToString("") { it.value } != inner) return null
+        var cursor = x.toDouble()
+        val out = StringBuilder()
+        for (piece in pieces) {
+            val (font, size, content) = piece.destructured
+            val px = size.toDouble()
+            if (font.isEmpty()) {
+                out.append("<text x=\"${rounded(cursor)}\" y=\"$y\"$rest><tspan font-size=\"${size}px\">$content</tspan></text>")
+                cursor += TimesWidths.of(content) * px / 1000
+            } else {
+                for (code in codePoints(content)) {
+                    val g = glyph(font, "%04X".format(code)) ?: return null
+                    val scale = rounded(px / 1000)
+                    out.append("<g transform=\"translate(${rounded(cursor)}, $y) scale($scale, $scale)\">")
+                        .append("<path transform=\"scale(1,-1)\" d=\"").append(g.path).append("\"/></g>")
+                    cursor += g.advance * px / 1000
+                }
+            }
+        }
+        return out.toString()
+    }
+
+    private fun rounded(v: Double): String = (Math.round(v * 100) / 100.0).toString()
 
     // String.codePoints() needs Android 7.
     private fun codePoints(text: String): List<Int> {
@@ -144,6 +194,28 @@ internal class SmuflGlyphs(private val dataDir: File) {
             """<text x="(-?[\d.]+)" y="(-?[\d.]+)"([^>]*)>((?:<tspan[^>]*>)*)<tspan font-family="([A-Za-z]+)" font-size="([\d.]+)px">([^<]+)</tspan>"""
         )
         private val PATH_D = Regex(""" d="([^"]+)"""")
+
+        // a text element (Verovio writes each on one line)
+        private val TEXT = Regex("""<text[^>]*>.*?</text>""")
+
+        // a flat, natural or sharp drawn in a music font in a text: the figured bass ones Verovio
+        // draws a chord symbol's with, and SMuFL's own
+        private val ACCIDENTAL = Regex(
+            """<tspan font-family="[A-Za-z]+" font-size="[\d.]+px"(?: font-style="normal")?>([--])</tspan>"""
+        )
+
+        // a text's opening tag, its one wrapper (Verovio's class="text") and its plain pieces
+        private val TEXT_OPEN = Regex("""^<text x="(-?[\d.]+)" y="(-?[\d.]+)"([^>]*)>""")
+        private val WRAPPER = Regex("""<tspan id="[^"]*" class="text">(.*)</tspan>""")
+        private val PIECE = Regex("""<tspan(?: font-family="([A-Za-z]+)")? font-size="([\d.]+)px"(?: font-style="normal")?>([^<]*)</tspan>""")
+
+        // the size of a piece of text, not of a music font's glyph
+        private val TEXT_SIZE = Regex("""<tspan (?!font-family="(?:Leipzig|Bravura|Leland|Petaluma|Gootville)")[^>]*?font-size="([\d.]+)px"[^>]*>[^<-]""")
+
+        private val LETTERS = mapOf(
+            "" to "bb", "" to "b", "" to "♮", "" to "#", "" to "x",
+            "" to "bb", "" to "b", "" to "♮", "" to "#", "" to "x",
+        )
         private val ADVANCE = Regex("""<g c="([0-9A-F]{4})"[^>]*h-a-x="([\d.]+)"""")
     }
 }

@@ -26,17 +26,21 @@ data class MusicXmlScreen(
 ) {
     /**
      * The layout of a score with [layout] and [parts] on this screen, spaced out when [annotating].
-     * The music read from a PDF of [look] is laid out like the PDF: its lines and pages, its size
-     * at a note size of 100 % (smaller keeps its lines and pages; larger, or annotating, would
-     * not fit them and breaks the music to fit the screen).
+     * The music read from a PDF of [look] is laid out like the PDF at a note size of 100 %: its
+     * lines and pages, the music as large as fills its lines but no larger than its fullest page
+     * fits the screen (from the PDF's own size, [LayoutSpec.linesAt]). Larger or smaller, or
+     * annotating, the music is broken to fit the screen, its size going on from there: fewer
+     * measures on a line, or more.
      */
     fun spec(layout: ScoreLayout, parts: List<Part>, annotating: Boolean = false, look: PdfLook? = null) = LayoutSpec(
         width = pageWidth,
         height = viewportHeight,
         // the music size follows the whole screen, so two-up does not shrink the notes
-        scale = ((look?.scale(pageWidth, viewportHeight, marginTop, marginBottom) ?: baseScale) * layout.musicSize / 100)
+        scale = ((look?.scale(pageWidth, viewportHeight) ?: baseScale) * layout.musicSize / 100)
             .coerceIn(LayoutSpec.MIN_SCALE, LayoutSpec.MAX_SCALE),
-        fileBreaks = look != null && layout.musicSize <= 100 && !annotating,
+        fileBreaks = look != null && layout.musicSize == 100 && !annotating,
+        fromPdf = look != null,
+        linesAt = look?.scale(pageWidth, viewportHeight)?.coerceIn(LayoutSpec.MIN_SCALE, LayoutSpec.MAX_SCALE) ?: 0,
         marginTop = marginTop,
         marginBottom = marginBottom,
         semitones = layout.semitones,

@@ -178,6 +178,21 @@ class ScoreReaderTest {
         assertEquals("Une chanson", ScoreReader.read(listOf(page)).header.title)
     }
 
+    /**
+     * The number of a metronome mark over the first system ("= 100", read from the pixels of a PDF
+     * without fonts) is no title: J'ai encore rêvé d'elle was titled "= 100" (2026-12-03), its
+     * title drawn as outlines and not read. A title has letters.
+     */
+    @Test
+    fun aMetronomeMarkIsNoTitle() {
+        val top = 100.0
+        val mark = DrawnText("= 100", DrawnText.READ_FONT, 140.0, 60.0, 9.0)
+        val page = PageDrawing(600.0, 800.0, listOf(gClef(top), whole(120.0, top + 2 * space)), staffLines(top), emptyList(), listOf(mark))
+        assertEquals(null, ScoreReader.read(listOf(page)).header.title)
+        val titled = PageDrawing(600.0, 800.0, page.glyphs, page.lines, emptyList(), listOf(mark, DrawnText("Une chanson", "font_1", 230.0, 40.0, 8.0)))
+        assertEquals("Une chanson", ScoreReader.read(listOf(titled)).header.title)
+    }
+
     /** A brace joins its staves into one part; a staff alone is a part. */
     @Test
     fun aBraceMakesAPartOfItsStaves() {
@@ -232,5 +247,50 @@ class ScoreReaderTest {
         val xml = MusicXmlWriter.write(score)
         val voice = xml.substringAfter("<part id=\"P1\">").substringBefore("</part>")
         assertEquals(true, "<rest measure=\"yes\"/>" in voice.substringBefore("<measure number=\"2\""))
+        // and hidden there, as the PDF hides it (its MusicXML view had every staff on every line,
+        // and its last lines ran off the page, 2026-12-03)
+        assertEquals(listOf(true, false, false), rests.staves.map { it.hidden })
+        assertEquals(listOf(false, false, false), sings.staves.map { it.hidden })
+    }
+
+    /**
+     * A PDF that hides the empty staves of its systems: Verovio hides them too only in a score of
+     * two groups of staves or more (Score::ScoreDefNeedsOptimization), and a voice over a piano
+     * is one (its brace). The parts are grouped, drawing no bracket, so that it does.
+     */
+    @Test
+    fun aScoreWhoseSystemsHideStavesGroupsItsPartsForTheMusicViewToHideThemToo() {
+        fun measure(hidden: Boolean) = ScoreMeasure(
+            1, 0, true, true,
+            listOf(1, 2, 3).map { n ->
+                MeasureStaff(StaffBox(n, 50.0, 300.0, 100.0 * n, 100.0 * n + 20, 5.0, 70.0), null, Key(0), null, emptyList(), emptyList())
+                    .copy(hidden = hidden && n == 1)
+            },
+        )
+        val groups = { parts: List<Part>, hidden: Boolean ->
+            val xml = MusicXmlWriter.write(ScoreReading(parts, listOf(measure(hidden))))
+            Regex("<part-group type=\"start\"[^>]*><group-symbol>none</group-symbol>").findAll(xml).count()
+        }
+        // a voice over a piano: its brace and one group
+        assertEquals(1, groups(listOf(Part(1), Part(2)), true))
+        // three voices: two groups
+        assertEquals(2, groups(listOf(Part(1), Part(1), Part(1)), true))
+        // nothing hidden: as before
+        assertEquals(0, groups(listOf(Part(1), Part(2)), false))
+        // never around a part of several staves: in a group that draws a symbol (even none),
+        // Verovio leaves out its brace (MusicXmlInput, "if (!m_staffGrpStack.back()->GetChild(0,
+        // GRPSYM))"), and then counts one group only: nothing was hidden (2026-12-04, page 2 of
+        // J'ai encore rêvé d'elle still off the page)
+        for (parts in listOf(listOf(Part(1), Part(2)), listOf(Part(2), Part(1)), listOf(Part(1), Part(1), Part(2)))) {
+            val list = MusicXmlWriter.write(ScoreReading(parts, listOf(measure(true)))).substringAfter("<part-list>").substringBefore("</part-list>")
+            var open = 0
+            Regex("<part-group type=\"(start|stop)\"|<score-part id=\"P(\\d+)\"").findAll(list).forEach { m ->
+                when (m.groupValues[1]) {
+                    "start" -> open++
+                    "stop" -> open--
+                    else -> if (parts[m.groupValues[2].toInt() - 1].staves > 1) assertEquals("$parts: P${m.groupValues[2]} in a group", 0, open)
+                }
+            }
+        }
     }
 }

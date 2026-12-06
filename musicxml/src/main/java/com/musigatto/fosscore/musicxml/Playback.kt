@@ -7,9 +7,11 @@ class Onset(val quarters: Double, val notes: List<String>)
 
 /**
  * Music held longer than written, a fermata: from [from] to [to], in quarter notes. Verovio's MIDI
- * plays fermatas in time; the player slows down over them, every voice together.
+ * plays fermatas in time; the player slows down over them, every voice together. A step of a
+ * slowing down ("rall.") says how many times longer it lasts ([stretch]); a fermata's depends on
+ * its length.
  */
-data class Hold(val from: Double, val to: Double)
+data class Hold(val from: Double, val to: Double, val stretch: Double? = null)
 
 /**
  * What playback needs: a standard MIDI file, a map from audio time to score position, and the
@@ -101,8 +103,8 @@ class Playback internal constructor(
          * measure starts; none when they do not match. Overlapping holds (a chord, voices held
          * together) make one.
          */
-        fun holdsOf(order: List<Int>, bars: List<Double>, fermatas: Map<Int, List<Hold>>): List<Hold> {
-            if (fermatas.isEmpty() || order.size != bars.size) return emptyList()
+        fun holdsOf(order: List<Int>, bars: List<Double>, fermatas: Map<Int, List<Hold>>, slowings: Map<Int, List<Hold>> = emptyMap()): List<Hold> {
+            if ((fermatas.isEmpty() && slowings.isEmpty()) || order.size != bars.size) return emptyList()
             val placed = order.flatMapIndexed { i, m ->
                 fermatas[m].orEmpty().map { Hold(bars[i] + it.from, bars[i] + it.to) }
             }.sortedBy { it.from }
@@ -115,17 +117,22 @@ class Playback internal constructor(
                     out += h
                 }
             }
-            return out
+            // the steps of the slowings down ([MusicXmlScore.slowings]), each its own, where a
+            // fermata does not hold the music already
+            val steps = order.flatMapIndexed { i, m ->
+                slowings[m].orEmpty().map { Hold(bars[i] + it.from, bars[i] + it.to, it.stretch) }
+            }.filter { s -> out.none { s.from < it.to - EPSILON && s.to > it.from + EPSILON } }
+            return (out + steps).sortedBy { it.from }
         }
 
         /** [holds] as JSON, for the cache: [[from, to], ...]. */
         fun holdsJson(holds: List<Hold>): String =
-            JSONArray(holds.map { JSONArray(listOf(it.from, it.to)) }).toString()
+            JSONArray(holds.map { h -> JSONArray(listOfNotNull(h.from, h.to, h.stretch)) }).toString()
 
         /** The holds written by [holdsJson]. */
         fun holdsFromJson(json: String): List<Hold> {
             val a = JSONArray(json)
-            return (0 until a.length()).map { a.getJSONArray(it).let { h -> Hold(h.getDouble(0), h.getDouble(1)) } }
+            return (0 until a.length()).map { a.getJSONArray(it).let { h -> Hold(h.getDouble(0), h.getDouble(1), if (h.length() > 2) h.getDouble(2) else null) } }
         }
 
         /** Where the measures start in a Verovio timemap made with "includeMeasures". */

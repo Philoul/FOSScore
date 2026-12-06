@@ -118,6 +118,68 @@ class MusicXmlScore private constructor(private val doc: Document) {
         return out
     }
 
+    /**
+     * The music slowed down by "rall.", "rit." (and their kin), by measure (0 up, as the parts have
+     * them): from the words to the end of the measure after theirs, or to a new tempo or "a tempo"
+     * before, little by little, a step a quarter note ([Hold.stretch]), to two thirds of the tempo.
+     */
+    val slowings: Map<Int, List<Hold>> by lazy { readSlowings() }
+
+    private fun readSlowings(): Map<Int, List<Hold>> {
+        // where each measure starts and how long it is, in quarter notes (the first part's), and
+        // where the words slowing down and those back in time are
+        val starts = mutableListOf<Double>()
+        val ends = mutableListOf<Double>()
+        val slow = sortedSetOf<Double>()
+        val back = sortedSetOf<Double>()
+        root.children("part").forEachIndexed { p, part ->
+            var divisions = 1
+            var at = 0.0
+            part.children("measure").forEach { measure ->
+                if (p == 0) starts += at
+                var time = 0
+                var length = 0
+                for (e in measure.children()) {
+                    val duration = e.child("duration")?.text()?.toIntOrNull() ?: 0
+                    when (e.tagName) {
+                        "attributes" -> e.child("divisions")?.text()?.toIntOrNull()?.takeIf { it > 0 }?.let { divisions = it }
+                        "backup" -> time -= duration
+                        "forward" -> time += duration
+                        "note" -> if (e.child("grace") == null && e.child("chord") == null) time += duration
+                        "direction" -> {
+                            val q = at + time.toDouble() / divisions
+                            val words = e.children("direction-type").flatMap { it.children("words") }.joinToString(" ") { it.text().trim() }
+                            when {
+                                SLOWING.containsMatchIn(words) -> slow += q
+                                BACK_IN_TIME.containsMatchIn(words) || e.child("sound")?.hasAttribute("tempo") == true -> back += q
+                            }
+                        }
+                    }
+                    length = maxOf(length, time)
+                }
+                at += length.toDouble() / divisions
+                if (p == 0) ends += at
+            }
+        }
+        if (starts.isEmpty()) return emptyMap()
+        val out = sortedMapOf<Int, MutableList<Hold>>()
+        for (from in slow) {
+            val m = starts.indexOfLast { it <= from + 1e-9 }.takeIf { it >= 0 } ?: continue
+            // to the end of the measure after its own (its own, the last), or to the music back in time
+            val to = minOf(ends.getOrElse(m + 1) { ends[m] }, back.firstOrNull { it > from + 1e-9 } ?: Double.MAX_VALUE)
+            if (to <= from) continue
+            val n = kotlin.math.ceil(to - from - 1e-9).toInt().coerceAtLeast(1)
+            val step = (to - from) / n
+            for (k in 0 until n) {
+                val a = from + k * step
+                val b = from + (k + 1) * step
+                val i = starts.indexOfLast { it <= a + 1e-9 }
+                out.getOrPut(i) { mutableListOf() } += Hold(a - starts[i], b - starts[i], 1.0 + SLOWED * (k + 1) / n)
+            }
+        }
+        return out
+    }
+
     /** True when most lyrics of the file ask to be drawn above the staff. */
     private val lyricsAboveInFile: Boolean = doc.getElementsByTagName("lyric").let { lyrics ->
         val places = (0 until lyrics.length).map { (lyrics.item(it) as Element).getAttribute("placement") }
@@ -539,6 +601,13 @@ class MusicXmlScore private constructor(private val doc: Document) {
     }
 
     companion object {
+        // the words that slow the music down, and those that bring it back in time
+        private val SLOWING = Regex("""\b(rall|rit|ritard|ritardando|rallentando|ralent|allarg)""", RegexOption.IGNORE_CASE)
+        private val BACK_IN_TIME = Regex("""\b(a tempo|tempo i|tempo primo)\b""", RegexOption.IGNORE_CASE)
+
+        // a slowing down's last step lasts half as long again: the tempo down to two thirds
+        private const val SLOWED = 0.5
+
         // a note value and the one half as long, for a staccato played (its dots stay)
         private val SHORTER = mapOf(
             "breve" to "whole", "whole" to "half", "half" to "quarter", "quarter" to "eighth",

@@ -97,7 +97,7 @@ class RenderedPage(val bitmap: Bitmap, val geometry: PageGeometry, val svg: Stri
  * bumped when it is made differently, so the old files are not used. The pages kept of a layout
  * follow it, so that they name their notes as the music does.
  */
-const val MUSIC_CACHE_VERSION = 10
+const val MUSIC_CACHE_VERSION = 11
 
 class ScoreEngine(
     context: Context,
@@ -432,7 +432,7 @@ class ScoreEngine(
             val bars = Playback.barsOf(timemap)
             // the fermatas where they are played: the score's own order when it could not be unrolled
             val order = unrolled?.second ?: bars.indices.toList()
-            val holds = Playback.holdsOf(order, bars, synchronized(doc) { doc.fermatas })
+            val holds = synchronized(doc) { Playback.holdsOf(order, bars, doc.fermatas, doc.slowings) }
             cache?.let { keep(it, midi) }
             timemapCache?.let { keep(it, timemap.toByteArray()) }
             holdsCache?.let { keep(it, Playback.holdsJson(holds).toByteArray()) }

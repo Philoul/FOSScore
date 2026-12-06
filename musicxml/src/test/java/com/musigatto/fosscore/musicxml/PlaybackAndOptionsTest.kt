@@ -108,6 +108,23 @@ class PlaybackAndOptionsTest {
     }
 
     /**
+     * Verovio keeps the options it was given until given others: every option a layout may set is
+     * set every time, Verovio's own when it does not apply. The layouts measuring a PDF's music
+     * (laid out like the PDF, its lines spread over its pages) left their spreading to the music
+     * laid out after them at any size (the S22, 2026-12-07: the lines a screen apart).
+     */
+    @Test
+    fun everyOptionALayoutMaySetIsSetEveryTime() {
+        val pdf = VerovioOptions.layout(LayoutSpec(width = 1080, height = 2200, fileBreaks = true, fromPdf = true, annotating = true), staffDistance = 7.6)
+        val plain = VerovioOptions.layout(LayoutSpec(width = 1080, height = 2200))
+        val keys = pdf.keys().asSequence().toSet()
+        assertEquals(keys, plain.keys().asSequence().toSet())
+        assertFalse(plain.getBoolean("justifyVertically"))
+        assertEquals(0.2, plain.getDouble("justificationMaxVertical"), 0.0)
+        assertEquals(1.0, plain.getDouble("justificationStaff"), 0.0)
+    }
+
+    /**
      * Music read from a PDF is no larger than its fullest page fits the screen, measured as
      * Verovio lays it out (2026-12-06: J'ai encore rêvé d'elle at the size filling its lines,
      * 45, made three lines of a page of four on the Tab 3; at 90 % they fitted). The pages are
@@ -189,7 +206,7 @@ class PlaybackAndOptionsTest {
     @Test
     fun theLastLineOfAPdfGoesAcrossThePage() {
         val spec = LayoutSpec(width = 1200, height = 1800)
-        assertFalse(VerovioOptions.layout(spec).has("minLastJustification"))
+        assertEquals(0.8, VerovioOptions.layout(spec).getDouble("minLastJustification"), 0.0)
         assertEquals(0.0, VerovioOptions.layout(spec.copy(fileBreaks = true)).getDouble("minLastJustification"), 0.0)
     }
 
@@ -201,7 +218,7 @@ class PlaybackAndOptionsTest {
     @Test
     fun aPdfsEmptyStavesAreHiddenOnItsFirstPageToo() {
         val spec = LayoutSpec(width = 1200, height = 1800)
-        assertFalse(VerovioOptions.layout(spec).has("condenseFirstPage"))
+        assertFalse(VerovioOptions.layout(spec).getBoolean("condenseFirstPage"))
         assertTrue(VerovioOptions.layout(spec.copy(fileBreaks = true)).getBoolean("condenseFirstPage"))
     }
 
@@ -227,8 +244,8 @@ class PlaybackAndOptionsTest {
     fun aPdfsRoomBetweenStavesIsKept() {
         val spec = LayoutSpec(width = 1200, height = 1800)
         assertEquals(15, VerovioOptions.layout(spec.copy(fileBreaks = true), staffDistance = 7.6).getInt("spacingStaff"))
-        assertFalse(VerovioOptions.layout(spec, staffDistance = 7.6).has("spacingStaff"))
-        assertFalse(VerovioOptions.layout(spec.copy(fileBreaks = true)).has("spacingStaff"))
+        assertEquals(12, VerovioOptions.layout(spec, staffDistance = 7.6).getInt("spacingStaff"))
+        assertEquals(12, VerovioOptions.layout(spec.copy(fileBreaks = true)).getInt("spacingStaff"))
         val score = MusicXmlScore.parse(
             ("""<score-partwise version="4.0"><defaults><staff-layout><staff-distance>76</staff-distance></staff-layout></defaults>""" +
                 """<part-list><score-part id="P1"><part-name>A</part-name></score-part></part-list><part id="P1"/></score-partwise>""").toByteArray()
@@ -246,7 +263,7 @@ class PlaybackAndOptionsTest {
     fun annotatingSpacesTheLinesOfMusicOut() {
         val spec = LayoutSpec(width = 1200, height = 1800)
         // Verovio's own spacing for reading
-        assertFalse(VerovioOptions.layout(spec).has("spacingSystem"))
+        assertEquals(4, VerovioOptions.layout(spec).getInt("spacingSystem"))
         // room to write between two lines of music while annotating
         assertEquals(16, VerovioOptions.layout(spec.copy(annotating = true)).getInt("spacingSystem"))
     }

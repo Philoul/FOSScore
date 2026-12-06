@@ -52,4 +52,18 @@ class CompareLinesTest {
         assertEquals(3, slices(line, 2f, 1190f, listOf(xml(4, 100f, 1200f)), 0.5f, 1000f).size)
         assertEquals(emptyList<Slice>(), slices(line, 2f, 1190f, listOf(xml(9, 100f, 1200f)), 0.5f, 1000f))
     }
+
+    /**
+     * Played, the bar stands across both strips of the line of the notes heard, where the PDF
+     * draws them (step 2: the music heard as read).
+     */
+    @Test
+    fun theBarStandsOnTheLineOfTheNotesHeard() {
+        val lines = listOf(PdfLine(listOf(m(1, 0, 40.0, 200.0), m(2, 0, 200.0, 550.0))), PdfLine(listOf(m(3, 0, 40.0, 550.0, top = 250.0))))
+        val places = mapOf("fosscore-note-3-1-0-0" to (0 to 120.0), "fosscore-note-1-2-1-0" to (0 to 90.0))
+        assertEquals(1 to 120.0, barAt(lines, listOf("fosscore-note-3-1-0-0"), places::get))
+        // a note not placed (a hidden one) is passed over for the next
+        assertEquals(0 to 90.0, barAt(lines, listOf("fosscore-note-2-1-0-0", "fosscore-note-1-2-1-0"), places::get))
+        assertEquals(null, barAt(lines, listOf("n1"), places::get))
+    }
 }

@@ -29,6 +29,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.remember
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
@@ -62,7 +67,7 @@ import java.io.File
  * by measure, on every score. What matters is the horizontal scale, not the size.
  */
 @Composable
-internal fun CompareScreen(pdf: File, key: String, title: String, onClose: () -> Unit) {
+internal fun CompareScreen(pdf: File, key: String, title: String, playback: PlaybackViewModel, onClose: () -> Unit) {
     val context = LocalContext.current
     BackHandler(onBack = onClose)
     Surface(Modifier.fillMaxSize(), color = Color.White) {
@@ -74,6 +79,11 @@ internal fun CompareScreen(pdf: File, key: String, title: String, onClose: () ->
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.weight(1f),
                 )
+                // the score's own playback: the music heard as read, the bar across both strips
+                val playState by playback.state.collectAsState()
+                TextButton(onClick = { playback.playPause(emptySet()) }) {
+                    Text(if (playState == PlayState.PLAYING) "⏸" else "▶", style = MaterialTheme.typography.titleLarge)
+                }
                 TextButton(onClick = onClose) { Text(stringResource(R.string.compare_close)) }
             }
             BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
@@ -103,8 +113,20 @@ internal fun CompareScreen(pdf: File, key: String, title: String, onClose: () ->
                     comparison.lines.isEmpty() -> Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
                         Text(stringResource(R.string.compare_not_read))
                     }
-                    else -> LazyColumn(Modifier.fillMaxSize()) {
-                        items(comparison.lines.size) { i -> CompareLine(comparison, i) }
+                    else -> {
+                        val list = rememberLazyListState()
+                        val playing by playback.cursor.collectAsState()
+                        val bar = remember(playing, comparison) { comparison.barAt(playing) }
+                        // the line played kept in sight
+                        LaunchedEffect(bar?.first) {
+                            val line = bar?.first ?: return@LaunchedEffect
+                            if (list.layoutInfo.visibleItemsInfo.none { it.index == line && it.offset >= 0 && it.offset + it.size <= list.layoutInfo.viewportEndOffset }) {
+                                list.animateScrollToItem(line)
+                            }
+                        }
+                        LazyColumn(Modifier.fillMaxSize(), state = list) {
+                            items(comparison.lines.size) { i -> CompareLine(comparison, i, bar?.takeIf { it.first == i }?.second) }
+                        }
                     }
                 }
             }
@@ -114,7 +136,7 @@ internal fun CompareScreen(pdf: File, key: String, title: String, onClose: () ->
 
 /** Line [index] of the PDF, then the same line of its music just under it. */
 @Composable
-private fun CompareLine(comparison: Comparison, index: Int) {
+private fun CompareLine(comparison: Comparison, index: Int, barX: Float?) {
     val strips by produceState<Pair<Bitmap, Bitmap?>?>(null, comparison, index) {
         value = comparison.strips(index)
     }
@@ -124,7 +146,16 @@ private fun CompareLine(comparison: Comparison, index: Int) {
         Spacer(Modifier.fillMaxWidth().height(with(density) { comparison.estimatedHeight(index).toDp() }))
         return
     }
-    Column(Modifier.fillMaxWidth()) {
+    Column(
+        Modifier.fillMaxWidth().drawWithContent {
+            drawContent()
+            // the playback bar across both strips, where the PDF draws the notes heard
+            barX?.let { x ->
+                val at = x * size.width / pdf.width
+                drawLine(BAR, Offset(at, 0f), Offset(at, size.height), strokeWidth = 3.dp.toPx())
+            }
+        },
+    ) {
         Image(pdf.asImageBitmap(), null, Modifier.fillMaxWidth(), contentScale = ContentScale.FillWidth)
         if (music != null) {
             Image(music.asImageBitmap(), null, Modifier.fillMaxWidth().background(MUSIC_BACKGROUND), contentScale = ContentScale.FillWidth)
@@ -132,6 +163,8 @@ private fun CompareLine(comparison: Comparison, index: Int) {
         Spacer(Modifier.fillMaxWidth().height(2.dp).background(Color.LightGray))
     }
 }
+
+private val BAR = Color(0xCCE53935)
 
 // the music read drawn on a faint tint: told from the PDF at a glance
 private val MUSIC_BACKGROUND = Color(0xFFF3F7FF)
@@ -149,7 +182,13 @@ internal class Comparison private constructor(
     private val pdfScale: (Int) -> Float,
     // the PDF's staff space, in its units
     private val space: Double,
+    // where the reading placed each note: its PDF page and x (the page's units)
+    private val notes: Map<String, Pair<Int, Double>> = emptyMap(),
 ) {
+    /** Where the playback bar stands while the notes [playing] sound: the line, and its x in the PDF strip's pixels. */
+    fun barAt(playing: List<String>): Pair<Int, Float>? =
+        barAt(lines, playing) { notes[it] }?.let { (line, x) -> line to (x * pdfScale(lines[line].page)).toFloat() }
+
     // one at a time: the PDF's page drawn last, kept for its next line
     private val lock = Mutex()
     private var page: Pair<Int, Bitmap>? = null
@@ -247,7 +286,12 @@ internal class Comparison private constructor(
             val scale = (spacePx / VEROVIO_SPACE_PX * 100).toInt().coerceIn(LayoutSpec.MIN_SCALE, LayoutSpec.MAX_SCALE)
             music.layout(LayoutSpec(width, height, scale, fileBreaks = true, fromPdf = true, lineByLine = true))
             val space = (doc.pageSize(0)?.width?.toDouble() ?: 595.0) / look.width
-            return Comparison(doc, music, pdfLines(measures), width, pdfScale, space)
+            val notes = HashMap<String, Pair<Int, Double>>()
+            for (page in 0 until doc.pageCount) {
+                val geometry = places.geometry(page) ?: continue
+                for (id in geometry.noteIds) geometry.head(id)?.let { notes[id] = page to it.x.toDouble() }
+            }
+            return Comparison(doc, music, pdfLines(measures), width, pdfScale, space, notes)
         }
 
         // Verovio's staff space at a scale of 100, in px

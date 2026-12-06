@@ -445,7 +445,7 @@ private fun FOSScoreNav(
                 )
             }
             if (view != null) MusicReadingRefresh(sheet, musicView)
-            if (comparing) CompareScreen(File(sheet.path), sheet.hash, sheet.title) { comparing = false }
+            if (comparing) CompareScreen(File(sheet.path), sheet.hash, sheet.title, playback) { comparing = false }
         }
 
         // ponytail: the library covers the whole screen. The sliding/tiled sidebar and its animation

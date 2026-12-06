@@ -66,3 +66,21 @@ internal fun slices(
     val last = measures.last()
     return listOf(Slice(0f, first.fromLeft, 0f, first.toLeft)) + measures + Slice(last.fromRight, xmlWidth, last.toRight, pdfWidth)
 }
+
+// the id a reading gives a note: measure (its rank), staff, event, pitch (ScoreReading.noteId)
+private val NOTE_ID = Regex("""fosscore-note-(\d+)-\d+-\d+-\d+""")
+
+/**
+ * Where the playback bar stands among [lines] while the notes [playing] sound: the line of the
+ * first of them the reading placed ([placeOf]: its page and x, in the page's units), and its x
+ * there; null when none was placed.
+ */
+internal fun barAt(lines: List<PdfLine>, playing: List<String>, placeOf: (String) -> Pair<Int, Double>?): Pair<Int, Double>? {
+    for (id in playing) {
+        val rank = NOTE_ID.matchEntire(id)?.groupValues?.get(1)?.toIntOrNull() ?: continue
+        val line = lines.indexOfFirst { l -> l.measures.any { it.rank == rank } }.takeIf { it >= 0 } ?: continue
+        val (page, x) = placeOf(id) ?: continue
+        if (page == lines[line].page) return line to x
+    }
+    return null
+}

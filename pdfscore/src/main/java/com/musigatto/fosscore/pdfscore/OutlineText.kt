@@ -159,6 +159,15 @@ object OutlineText {
     }
 
     /**
+     * The parts of a line read ([placed]: each its box and text) to read again alone, drawn larger:
+     * in a row of chord symbols, the parts not read as one. A chord's small raised signs are read
+     * badly at the size lyrics are: "Cm7(b5)" and "F7" side by side were read "Cm765) 7".
+     */
+    fun toReadAgain(placed: List<Pair<Box, String>>): List<Int> =
+        if (!ChordSymbols.isRow(placed.map { it.second })) emptyList()
+        else placed.indices.filter { ChordSymbols.parse(placed[it].second) == null }
+
+    /**
      * [page] with the words read in each line of lyrics ([read]: a line's box, its words' boxes and
      * texts), each a text of its own on its line's bottom, with its width: a lyric is placed by its middle.
      */

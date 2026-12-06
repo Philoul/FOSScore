@@ -51,6 +51,18 @@ class ScoreViewTest {
         assertEquals(File("/c/abc.places"), placesBeside(File("/c/abc.musicxml")))
     }
 
+    /**
+     * The music view opened again on the pages read so far keeps its top bar as it was left: it
+     * hid at each page read, and the layout panel could not be reached (Tab 3, 2026-12-06).
+     */
+    @Test
+    fun theTopBarStaysAsLeftWhenTheScoreOpensAgain() {
+        assertEquals(true, chromeOnOpen(asked = false, shownBefore = true))
+        assertEquals(false, chromeOnOpen(asked = true, shownBefore = false))
+        // opened for the first time: as asked
+        assertEquals(true, chromeOnOpen(asked = true, shownBefore = null))
+    }
+
     @Test
     fun aMusicXmlScoreIsAlwaysItself() {
         val companion = folder.newFile("abc.musicxml")

@@ -15,6 +15,7 @@ import com.musigatto.fosscore.ocr.OcrText
 import com.musigatto.fosscore.ocr.TesseractReader
 import com.musigatto.fosscore.ocr.TextReader
 import com.musigatto.fosscore.pdf.MuPdfDoc
+import com.musigatto.fosscore.pdfscore.ChordSymbols
 import com.musigatto.fosscore.pdfscore.CommonSymbols
 import com.musigatto.fosscore.pdfscore.MuPdfSvg
 import com.musigatto.fosscore.pdfscore.MusicFont
@@ -267,6 +268,9 @@ private const val OCR_DPI = 300.0
 /** Around a piece of text, the white kept when it is drawn to be read, in its heights. */
 private const val OCR_MARGIN = 0.3
 
+/** How much larger a part of a row of chords is drawn to be read again ([OutlineText.toReadAgain]). */
+private const val READ_AGAIN_SCALE = 1.5
+
 /**
  * [page] (page [index] of [doc], printed without its fonts) with what the music needs of its text
  * drawn as outlines, read from its pixels ([OutlineText]): the number of each metronome mark, the
@@ -296,7 +300,19 @@ private suspend fun readOutlineText(
             val picture = spreadPicture(GrayCrop(crop.width, crop.height, crop.pixels), box.left - margin, scale, spot, margin)
             reader.readWords(picture, OCR_DPI.toInt())
         }
-        val placed = OutlineText.spreadWords(spot, words.map { Triple(it.left / scale - margin, it.right / scale - margin, it.text) })
+        val spread = OutlineText.spreadWords(spot, words.map { Triple(it.left / scale - margin, it.right / scale - margin, it.text) })
+        // in a row of chords, a part not read as one read again alone, drawn larger: a chord's small
+        // raised signs are read badly at the size lyrics are ("Cm7(b5) F7" read "Cm765) 7")
+        val placed = OutlineText.toReadAgain(spread).fold(spread) { read, i ->
+            val (partBox, _) = read[i]
+            val partMargin = OCR_MARGIN * partBox.height
+            val dpi = OCR_DPI * READ_AGAIN_SCALE
+            val part = lock {
+                withContext(work()) { doc.cropGray(index, dpi, partBox.left - partMargin, partBox.top - partMargin, partBox.right + partMargin, partBox.bottom + partMargin) }
+            } as? MuPdfDoc.GrayPage ?: return@fold read
+            val again = withContext(work()) { reader.readLine(GrayCrop(part.width, part.height, part.pixels), dpi.toInt()) }?.trim()
+            if (again != null && ChordSymbols.parse(again) != null) read.toMutableList().also { it[i] = partBox to again } else read
+        }
         if (Log.isLoggable(LOG_TAG, Log.DEBUG)) Log.d(LOG_TAG, "page $index: lyrics read \"${placed.joinToString(" ") { it.second }}\"")
         box to placed
     }.toMap()
@@ -417,9 +433,10 @@ private fun containsImage(svg: ByteArray): Boolean {
  * short pieces read as letters of the lyrics; 11: a word of letters named as symbols on a line's
  * baseline is lyrics, a chord's 7 read "1" and its flat ">" in parentheses mended, a word read in
  * capitals shaped as small letters made small; 12: a small note set off left against a chord a
- * second under it struck with it, not a grace note).
+ * second under it struck with it, not a grace note; 13: in a row of chords, a part not read as one
+ * read again alone, drawn larger).
  */
-internal const val READER_VERSION = 12
+internal const val READER_VERSION = 13
 
 /**
  * Reads [doc] page by page under the viewer's lock ([lock]), so the pages keep being drawn between

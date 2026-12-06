@@ -451,4 +451,18 @@ class OutlineTextTest {
         val shouting = OutlineText.withLyrics(page, mapOf(line to listOf(word(0, "SES"), word(1, "COS"))))
         assertEquals(listOf("SES", "COS"), shouting.texts.map { it.text })
     }
+
+    /**
+     * In a row of chord symbols, a part not read as a chord is read again alone, drawn larger: the
+     * small raised signs of "Cm7(b5)" and "F7" side by side were read "Cm765) 7", the F lost, and
+     * drawn half as large again they read "Cm7b5) F7" (J'ai encore rêvé d'elle, measure 26).
+     */
+    @Test
+    fun aPartOfARowOfChordsNotReadAsOneIsReadAgain() {
+        fun at(x: Double) = Box(x, 600.0, x + 20.0, 610.0)
+        assertEquals(listOf(1), OutlineText.toReadAgain(listOf(at(437.0) to "Cm765)", at(496.0) to "7")))
+        // a row of chords read right, a line of lyrics: nothing read again
+        assertEquals(emptyList<Int>(), OutlineText.toReadAgain(listOf(at(437.0) to "Cm765)", at(496.0) to "F7")))
+        assertEquals(emptyList<Int>(), OutlineText.toReadAgain(listOf(at(100.0) to "A", at(130.0) to "la", at(160.0) to "claire", at(190.0) to "fon-")))
+    }
 }

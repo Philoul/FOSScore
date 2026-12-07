@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import com.musigatto.fosscore.FOSScoreApp
 import com.musigatto.fosscore.R
 import com.musigatto.fosscore.musicxml.LayoutSpec
+import com.musigatto.fosscore.pdf.MAX_RENDER_PIXELS
 import com.musigatto.fosscore.pdf.MuPdfDoc
 import com.musigatto.fosscore.pdf.MuPdfLock
 import com.musigatto.fosscore.score.MusicXmlPages
@@ -240,11 +241,12 @@ internal class Comparison private constructor(
             geometry = music.geometry(index)
         }
         val measures = geometry?.measures ?: return null
-        val cut = slices(line, scale, measures, picture.width / geometry.width, picture.width.toFloat())
+        // the picture shown as wide as the page drawn: finer, its pixels smaller
+        val cut = slices(line, scale, measures, picture.width / geometry.width, picture.width.toFloat(), pdfWidth.toFloat() / picture.width)
         if (cut.isEmpty()) return null
         // as high as the picture shown as wide as the screen: its own shape kept (halved blindly,
         // a picture drawn less fine came out half as high)
-        val out = Bitmap.createBitmap(pdfWidth, musicStripHeight(picture.width, picture.height, width), Bitmap.Config.ARGB_8888)
+        val out = Bitmap.createBitmap(pdfWidth, musicStripHeight(picture.width, picture.height, pdfWidth), Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
         val paint = Paint(Paint.FILTER_BITMAP_FLAG)
         for (s in cut) {
@@ -283,8 +285,12 @@ internal class Comparison private constructor(
             val companion = PdfCompanion.file(context, key).takeIf { it.isFile } ?: return null
             val doc = MuPdfLock.mutex.withLock { MuPdfDoc.open(context, Uri.fromFile(pdf)) }
             val sizes = HashMap<Int, Float>()
+            // the page as MuPdfDoc draws it: smaller than the screen when its pixels would be too many
             val pdfScale = { page: Int ->
-                sizes.getOrPut(page) { (doc.pageSize(page)?.width ?: 0f).takeIf { it > 0f }?.let { width / it } ?: 1f }
+                sizes.getOrPut(page) {
+                    doc.pageSize(page)?.takeIf { it.width > 0f }
+                        ?.let { box -> pdfDrawnWidth(width, box.width, box.height, MAX_RENDER_PIXELS) / box.width } ?: 1f
+                }
             }
             // every page's size known before the lines are drawn
             MuPdfLock.mutex.withLock { (0 until doc.pageCount).forEach { doc.ensurePageSize(it) } }

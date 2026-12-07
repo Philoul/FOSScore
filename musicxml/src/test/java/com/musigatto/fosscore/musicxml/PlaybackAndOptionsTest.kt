@@ -79,9 +79,8 @@ class PlaybackAndOptionsTest {
     }
 
     /**
-     * The MusicXML view of a PDF keeps the PDF's lines and pages (maintainer, 2026-11-20), where a
-     * score of its own is broken to fit the screen: at 100 %, its music is no larger than its
-     * fullest page fits the screen ([LayoutSpec.fitted]).
+     * A score can keep the lines and pages its file writes (the comparative view lays a PDF's music
+     * out on the PDF's lines), where a score is otherwise broken to fit the screen.
      */
     @Test
     fun aScoreCanKeepTheBreaksItsFileWrites() {
@@ -105,64 +104,6 @@ class PlaybackAndOptionsTest {
         assertFalse(plain.getBoolean("justifyVertically"))
         assertEquals(0.2, plain.getDouble("justificationMaxVertical"), 0.0)
         assertEquals(1.0, plain.getDouble("justificationStaff"), 0.0)
-    }
-
-    /**
-     * Music read from a PDF is no larger than its fullest page fits the screen, measured as
-     * Verovio lays it out (2026-12-06: J'ai encore rêvé d'elle at the size filling its lines,
-     * 45, made three lines of a page of four on the Tab 3; at 90 % they fitted). The pages are
-     * laid out as the file breaks them, each as high as its music, measured at [LayoutSpec.linesAt].
-     */
-    @Test
-    fun musicReadFromAPdfIsNoLargerThanItsFullestPageFits() {
-        val spec = LayoutSpec(width = 800, height = 1180, scale = 34, linesAt = 34, marginTop = 88, marginBottom = 112)
-        val heights = VerovioOptions.pageHeights(spec, staffDistance = 7.6)
-        assertEquals("encoded", heights.getString("breaks"))
-        assertTrue(heights.getBoolean("adjustPageHeight"))
-        assertEquals(34, heights.getInt("scale"))
-        assertEquals(15, heights.getInt("spacingStaff"))
-        assertEquals(40, heights.getInt("pageMarginTop"))
-        // its lines not spread over the page: a page so spread is as high as it is let be (the
-        // S22 and the Tab 3, 2026-12-07: pages 27000 px high, the music made as small as can be)
-        assertFalse(heights.getBoolean("justifyVertically"))
-        // its fullest page 1251 px high at 45, 980 px between the bars: 35
-        assertEquals(35, fitScale(listOf(926, 1251, 1207), at = 45, room = 980))
-        // the lines filled at 45, the pages fitting at 39: 39, and the music size on it
-        assertEquals(39, spec.fitted(fileLines = 20, verovioLines = 15, fitScale = 39).scale)
-        assertEquals(42, spec.copy(scale = 37).fitted(fileLines = 20, verovioLines = 15, fitScale = 39).scale)
-        // the pages fitting at a larger size than the lines fill: the lines' size
-        assertEquals(45, spec.fitted(fileLines = 20, verovioLines = 15, fitScale = 60).scale)
-    }
-
-    /**
-     * Music read from a PDF is as large as fills as many lines as its PDF (2026-12-06): at the
-     * PDF's own size, Verovio packed five measures a line where the PDF has three or four, so 105 %
-     * showed more measures a line than 100 % (the PDF's lines), and 125 % to 130 % looked like the
-     * PDF. Its lines are counted laid out at that size on pages too short for two.
-     */
-    @Test
-    fun musicReadFromAPdfFillsAsManyLinesAsItsPdf() {
-        val spec = LayoutSpec(width = 800, height = 1180, scale = 34, linesAt = 34, marginTop = 88, marginBottom = 112)
-        val count = VerovioOptions.linesCount(spec)
-        assertEquals("auto", count.getString("breaks"))
-        assertEquals(34, count.getInt("scale"))
-        assertTrue(count.getInt("pageHeight") < 200)
-        // 20 lines in the PDF, 15 in Verovio at its size: a third larger, and the music size on it
-        assertEquals(45, spec.fitted(fileLines = 20, verovioLines = 15).scale)
-        assertEquals(0, spec.fitted(fileLines = 20, verovioLines = 15).linesAt)
-        assertEquals(54, spec.copy(scale = 41).fitted(fileLines = 20, verovioLines = 15).scale)
-        // nothing to go by: as it is
-        assertEquals(34, spec.fitted(fileLines = null, verovioLines = 15).scale)
-        val score = MusicXmlScore.parse(
-            ("""<score-partwise version="4.0"><part-list><score-part id="P1"><part-name>A</part-name></score-part>""" +
-                """<score-part id="P2"><part-name>B</part-name></score-part></part-list>""" +
-                """<part id="P1"><measure number="1"/><measure number="2"><print new-system="yes"/></measure>""" +
-                """<measure number="3"><print new-page="yes"/></measure><measure number="4"/></part>""" +
-                """<part id="P2"><measure number="1"/><measure number="2"><print new-system="yes"/></measure>""" +
-                """<measure number="3"><print new-page="yes"/></measure><measure number="4"/></part></score-partwise>""").toByteArray()
-        )
-        assertEquals(3, score.lines)
-        assertEquals(listOf(2, 1), score.pageLines)
     }
 
     /**

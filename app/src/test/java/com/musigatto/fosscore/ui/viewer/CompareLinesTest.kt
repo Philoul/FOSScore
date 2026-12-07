@@ -99,4 +99,26 @@ class CompareLinesTest {
         // drawn only as fine as the layout
         assertEquals(300, musicStripHeight(800, 300, 800))
     }
+
+    /** A page drawn smaller than the screen when its pixels would be too many: the lines are cut from it as drawn. */
+    @Test
+    fun aPageTooLargeIsDrawnSmaller() {
+        // an A4 page on the Tab 3: drawn as wide
+        assertEquals(800, pdfDrawnWidth(800, 595f, 842f, 4_000_000L))
+        // on a landscape S22: 2340 × 3311 px are too many
+        assertEquals(1681, pdfDrawnWidth(2340, 595f, 842f, 4_000_000L))
+    }
+
+    /**
+     * The picture of the music drawn twice as fine as shown: its margin (the parts' names) and its
+     * line's start moved at the size shown, not twice as wide ("Part 1" stretched, 2026-12-07).
+     */
+    @Test
+    fun theMarginIsMovedAtTheSizeShown() {
+        val line = PdfLine(listOf(m(4, 0, 40.0, 300.0), m(5, 0, 300.0, 550.0)))
+        val cut = slices(line, 2f, listOf(xml(4, 100f, 1200f, music = 300f), xml(5, 1200f, 1900f)), 0.5f, 1000f, shown = 0.5f)
+        assertEquals(Slice(0f, 50f, 55f, 80f), cut[0])
+        assertEquals(Slice(50f, 150f, 80f, 130f), cut[1])
+        assertEquals(Slice(950f, 1000f, 1100f, 1125f), cut.last())
+    }
 }

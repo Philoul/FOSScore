@@ -44,7 +44,9 @@ internal data class Slice(val fromLeft: Float, val fromRight: Float, val toLeft:
  * that every barline stands under the PDF's: each measure's music stretched over the PDF's
  * measure; what is before the first measure (the margin, the brace) and after the last, and the
  * start of the first measure (its clef, key and time, its number), moved but not stretched (they
- * came out deformed and blurred). A measure the MusicXML lays out on another line is left out.
+ * came out deformed and blurred), at the size the picture is shown ([shown] px of the PDF's a
+ * px of the picture: drawn finer, "Part 1" came out twice as wide). A measure the MusicXML lays
+ * out on another line is left out.
  */
 internal fun slices(
     pdf: PdfLine,
@@ -52,6 +54,7 @@ internal fun slices(
     xml: List<PageGeometry.Measure>,
     xmlScale: Float,
     xmlWidth: Float,
+    shown: Float = 1f,
 ): List<Slice> {
     val byRank = xml.filter { it.rank != null && it.staves.isNotEmpty() }.associateBy { it.rank }
     val pairs = pdf.measures.mapNotNull { m -> byRank[m.rank]?.let { m to it } }
@@ -66,12 +69,12 @@ internal fun slices(
     val (pdfFirst, xmlFirst) = pairs.first()
     val start = ((xmlFirst.music ?: xmlFirst.staves.minOf { it.start }) * xmlScale).coerceIn(first.fromLeft, first.fromRight)
     val pdfStart = (pdfFirst.start * pdfScale).toFloat().takeIf { it > first.toLeft && it < first.toRight }
-        ?: (first.toLeft + (start - first.fromLeft)).coerceAtMost(first.toRight)
+        ?: (first.toLeft + (start - first.fromLeft) * shown).coerceAtMost(first.toRight)
     return listOf(
-        Slice(0f, first.fromLeft, first.toLeft - first.fromLeft, first.toLeft),
+        Slice(0f, first.fromLeft, first.toLeft - first.fromLeft * shown, first.toLeft),
         Slice(first.fromLeft, start, first.toLeft, pdfStart),
         Slice(start, first.fromRight, pdfStart, first.toRight),
-    ) + measures.drop(1) + Slice(last.fromRight, xmlWidth, last.toRight, last.toRight + (xmlWidth - last.fromRight))
+    ) + measures.drop(1) + Slice(last.fromRight, xmlWidth, last.toRight, last.toRight + (xmlWidth - last.fromRight) * shown)
 }
 
 // the id a reading gives a note: measure (its rank), staff, event, pitch (ScoreReading.noteId)
@@ -98,3 +101,15 @@ internal fun barAt(lines: List<PdfLine>, playing: List<String>, placeOf: (String
  */
 internal fun musicStripHeight(pictureWidth: Int, pictureHeight: Int, layoutWidth: Int): Int =
     (pictureHeight.toLong() * layoutWidth / pictureWidth.coerceAtLeast(1)).toInt().coerceAtLeast(1)
+
+/**
+ * How wide a PDF's page [pageWidth] × [pageHeight] is drawn for a screen [width] px wide: as wide,
+ * unless its pixels pass [maxPixels] (MuPdfDoc draws it smaller then). The lines are cut from the
+ * page as drawn: cut as if drawn as wide as a landscape S22, they were cut short (2026-12-07).
+ */
+internal fun pdfDrawnWidth(width: Int, pageWidth: Float, pageHeight: Float, maxPixels: Long): Int {
+    if (pageWidth <= 0f || pageHeight <= 0f) return width
+    val height = width.toLong() * pageHeight / pageWidth
+    return if (width * height <= maxPixels) width
+    else kotlin.math.sqrt(maxPixels.toDouble() * pageWidth / pageHeight).toInt().coerceIn(1, width)
+}

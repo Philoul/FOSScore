@@ -14,11 +14,8 @@ import org.json.JSONObject
  * MusicXML read from a PDF keeps the PDF's) and spreads the lines over each page as the PDF
  * does, where the music is otherwise broken to fit the page and packed at its top. Music
  * [fromPdf] hides the staves its PDF hides on its first line too, however it is laid out.
- * [linesAt], when not 0, is the scale of the music size of 100 % of a PDF's music, from which it
- * is made as large as fills as many lines as the file writes, but no larger than the file's
- * fullest page fits the screen ([fitted]): [scale] goes on from it. [lineByLine] lays each line
- * the file writes on a page of its own, as high as the line, without the title: a PDF's lines one
- * by one, to be shown under the PDF's own (the comparative view).
+ * [lineByLine] lays each line the file writes on a page of its own, as high as the line, without
+ * the title: a PDF's lines one by one, to be shown under the PDF's own (the comparative view).
  */
 data class LayoutSpec(
     val width: Int,
@@ -33,23 +30,8 @@ data class LayoutSpec(
     val annotating: Boolean = false,
     val fileBreaks: Boolean = false,
     val fromPdf: Boolean = false,
-    val linesAt: Int = 0,
     val lineByLine: Boolean = false
 ) {
-    /**
-     * This layout with the music size of 100 % as large as fills [fileLines] lines (the file's)
-     * where Verovio makes [verovioLines] of it at [linesAt] (the lines it makes are about as many
-     * as the music is large), and no larger than [fitScale], where the file's fullest page fits
-     * the screen ([fitScale]); [scale] goes on from it. Without lines to go by, as it is.
-     */
-    fun fitted(fileLines: Int?, verovioLines: Int, fitScale: Int = MAX_SCALE): LayoutSpec = copy(
-        scale = if (linesAt > 0 && fileLines != null && fileLines > 0 && verovioLines > 0) {
-            val full = minOf(linesAt * fileLines / verovioLines, fitScale)
-            (scale * full / linesAt).coerceIn(MIN_SCALE, MAX_SCALE)
-        } else scale,
-        linesAt = 0,
-    )
-
     init {
         require(width > 0 && height > 0) { "empty viewport" }
         require(marginTop >= 0 && marginBottom >= 0 && marginTop + marginBottom < height) { "margins larger than the page" }
@@ -91,13 +73,6 @@ data class SoundSpec(
     val programs: Map<String, Int> = emptyMap(),
     val tempo: Double = 1.0
 )
-
-/**
- * The scale at which pages [heights] px high at the scale [at] are no higher than [room] px: the
- * music, its margins, its page all scale together.
- */
-fun fitScale(heights: List<Int>, at: Int, room: Int): Int =
-    heights.maxOrNull()?.takeIf { it > 0 }?.let { (at.toLong() * room / it).toInt() } ?: LayoutSpec.MAX_SCALE
 
 /** Verovio options (JSON) for a [LayoutSpec]. */
 internal object VerovioOptions {
@@ -185,41 +160,12 @@ internal object VerovioOptions {
     // a page shorter than any line of music (Verovio units): one line a page
     private const val LINE_PAGE_HEIGHT = 100
 
-    /**
-     * The options that count the lines Verovio makes of the music at [LayoutSpec.linesAt], on the
-     * page width of [spec]: broken to fit, on pages too short to hold two lines, so it makes a page
-     * of each ([LayoutSpec.fitted]).
-     */
-    fun linesCount(spec: LayoutSpec): JSONObject = layout(spec.copy(scale = spec.linesAt, fileBreaks = false, annotating = false, marginTop = 0, marginBottom = 0)).apply {
-        put("pageHeight", LINES_COUNT_HEIGHT)
-        put("breaks", "auto")
-    }
-
-    // a page shorter than any line of music (Verovio units)
-    private const val LINES_COUNT_HEIGHT = 100
-
     // Verovio's own values of the options a layout may set (Verovio 6.3, options.cpp)
     private const val DEFAULT_SPACING_SYSTEM = 4
     private const val DEFAULT_JUSTIFICATION_MAX_VERTICAL = 0.2
     private const val DEFAULT_JUSTIFICATION_GROUP = 1.0
     private const val DEFAULT_MIN_LAST_JUSTIFICATION = 0.8
     private const val DEFAULT_SPACING_STAFF = 12
-
-    /**
-     * The options that lay the music out at [LayoutSpec.linesAt] on the page width of [spec] as
-     * the file breaks it into lines and pages, each page as high as its music and Verovio's
-     * margins: how high each is ([fitScale]).
-     */
-    fun pageHeights(spec: LayoutSpec, staffDistance: Double? = null): JSONObject =
-        layout(spec.copy(scale = spec.linesAt, fileBreaks = true, annotating = false, marginTop = 0, marginBottom = 0), staffDistance).apply {
-            put("pageHeight", PAGE_HEIGHTS_HEIGHT)
-            put("adjustPageHeight", true)
-            // its lines not spread over the page: Verovio then leaves a page as high as it is let be
-            put("justifyVertically", false)
-        }
-
-    // a page higher than any page of music (Verovio units)
-    private const val PAGE_HEIGHTS_HEIGHT = 60_000
 
     /** The cheapest layout (one endless system), for a toolkit that is never drawn. */
     fun unpaged(semitones: Int): JSONObject =

@@ -47,6 +47,27 @@ class CrossStaffTest {
     }
 
     /**
+     * A second voice without its rests drawn starts with the note it is drawn under (Né en 17 à
+     * Leidenstadt, 6: two eighths down under the fourth beat's quarter, a second under it, were
+     * played on the first beat).
+     */
+    @Test
+    fun aVoiceWithoutItsRestsStartsWhereItIsDrawn() {
+        fun on(placed: PlacedEvent, voice: Int) = placed.copy(event = (placed.event as Chord).copy(voice = voice, stem = Stem.DOWN))
+        val upper = listOf(note(100.0, Fraction.ZERO, NoteType.HALF), note(150.0, Fraction.of(1, 2), NoteType.QUARTER), note(200.0, Fraction.of(3, 4), NoteType.QUARTER, step = 2))
+        // the eighths, read from the measure's start: the first a head right of the quarter at 200 (a second under it)
+        val lower = listOf(on(note(206.0, Fraction.ZERO, NoteType.EIGHTH, step = 1), 2), on(note(218.0, Fraction.of(1, 8), NoteType.EIGHTH, step = 5, octave = 3), 2))
+        val measure = ScoreMeasure(1, 0, true, true, listOf(staff(1, Clef(Clef.Sign.G, 2), upper + lower)))
+        val read = ScoreReader.drawnStarts(listOf(measure)).single().staves.single()
+        assertEquals(listOf(Fraction.of(3, 4), Fraction.of(7, 8)), read.events.filter { it.event.voice == 2 }.map { it.event.onset })
+        assertEquals(upper.map { it.event.onset }, read.events.filter { it.event.voice == 1 }.map { it.event.onset })
+        // drawn with the measure's first note, it starts with it
+        val early = listOf(on(note(101.0, Fraction.ZERO, NoteType.EIGHTH, step = 1), 2))
+        val first = ScoreReader.drawnStarts(listOf(ScoreMeasure(1, 0, true, true, listOf(staff(1, Clef(Clef.Sign.G, 2), upper + early))))).single()
+        assertEquals(Fraction.ZERO, first.staves.single().events.single { it.event.voice == 2 }.event.onset)
+    }
+
+    /**
      * Every voice fills its measure: an eighth rest given to a whole note's voice, after it (9/8),
      * while the melody it is drawn in lacks an eighth (7/8), goes to the melody, where it is drawn
      * (Pas de boogie woogie, measure 6).

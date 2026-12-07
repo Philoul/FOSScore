@@ -243,7 +243,7 @@ object ScoreReader {
         val header = first?.let { header(pages[0], it) } ?: Header()
         val named = first?.takeIf { it.staves.size == parts.sumOf { p -> p.staves } }?.let { named(parts, pages[0], it) } ?: parts
         // the chord symbols weighed against the music under them, once its notes are all read
-        return ScoreReading(named, ChordFit.fit(tiedAlterations(fitVoices(crossStaffStarts(measures, parts)))), header)
+        return ScoreReading(named, ChordFit.fit(tiedAlterations(fitVoices(drawnStarts(crossStaffStarts(measures, parts))))), header)
     }
 
     /** The staves of [systems] that may sing: all but a keyboard's left hand (the lower staff of a brace). */
@@ -310,6 +310,43 @@ object ScoreReader {
             })
         }
     }
+
+    /**
+     * The [measures] with a voice that does not fill its measure, read from its start, starting
+     * where it is drawn: with the note of another voice of its staff its first note stands at (a
+     * head set off right of it by a second is at it too), if it then fits its measure. A second
+     * voice whose rests are not drawn starts there, not with the measure (Né en 17 à Leidenstadt,
+     * 6: two eighths under the fourth beat's quarter were played on the first beat).
+     */
+    internal fun drawnStarts(measures: List<ScoreMeasure>): List<ScoreMeasure> = measures.map { measure ->
+        val length = measure.staves.firstNotNullOfOrNull { it.time }?.measureLength ?: return@map measure
+        fun timed(e: PlacedEvent) = (e.event as? Chord)?.grace != true
+        measure.copy(staves = measure.staves.map { staff ->
+            val voices = staff.events.filter(::timed).groupBy { it.event.voice }
+            if (voices.size < 2) return@map staff
+            val space = staff.box.space
+            val shifts = voices.mapValues { (voice, inVoice) ->
+                val first = inVoice.minBy { it.event.onset }
+                if (first.event.onset != Fraction.ZERO || first.event !is Chord) return@mapValues null
+                val end = inVoice.maxOf { it.event.onset + it.event.duration.length }
+                if (end >= length) return@mapValues null
+                // the other voices' notes it stands at: drawn at most a head and a half left of it, never right
+                val at = voices.filterKeys { it != voice }.values.flatten()
+                    .filter { it.event is Chord && first.box.left - it.box.left in -SAME_X * space..BESIDE * space }
+                    .maxByOrNull { it.box.left } ?: return@mapValues null
+                at.event.onset.takeIf { it > Fraction.ZERO && end + it <= length }
+            }
+            if (shifts.values.all { it == null }) staff
+            else staff.copy(events = staff.events.map { placed ->
+                shifts[placed.event.voice]?.let { by -> placed.copy(event = shifted(placed.event, by)) } ?: placed
+            })
+        })
+    }
+
+    // how far left of a note (in spaces) a note of another voice is beside it (a second's heads
+    // are a head apart), and how far right of it still at it
+    private const val BESIDE = 1.6
+    private const val SAME_X = 0.3
 
     /**
      * The [measures] with every voice of a staff filling its measure where moving one event does it

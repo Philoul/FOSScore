@@ -45,9 +45,9 @@ class CompanionPlacesTest {
         )
         assertEquals(
             listOf(PdfMeasure(1, 0, 40.0, 200.0, 100.0, 160.0, 75.0), PdfMeasure(2, 0, 200.0, 380.5, 100.0, 160.0, 200.0)),
-            CompanionPlaces.read(CompanionPlaces.write(pages, places, 5, measures)).measures(),
+            CompanionPlaces.read(CompanionPlaces.write(pages, places, "5", measures)).measures(),
         )
-        assertEquals(emptyList<PdfMeasure>(), CompanionPlaces.read(CompanionPlaces.write(pages, places, 4)).measures())
+        assertEquals(emptyList<PdfMeasure>(), CompanionPlaces.read(CompanionPlaces.write(pages, places, "4")).measures())
     }
 
     /** A page where no music was read (a title page) has nothing to follow. */
@@ -60,8 +60,10 @@ class CompanionPlacesTest {
     /** The places say which reader wrote them: a companion of an older reader is read again. */
     @Test
     fun thePlacesSayTheirReader() {
-        val text = CompanionPlaces.write(pages, places, reader = 3)
-        assertEquals(3, CompanionPlaces.readerOf(text))
+        val text = CompanionPlaces.write(pages, places, reader = "3")
+        assertEquals("3", CompanionPlaces.readerOf(text))
+        // a development build's stamp, with its sources' hash
+        assertEquals("3-dev.0a1b2c3d", CompanionPlaces.readerOf(CompanionPlaces.write(pages, places, reader = "3-dev.0a1b2c3d")))
         // the places themselves read the same
         assertEquals(120.5f, CompanionPlaces.read(text).geometry(0)?.head("fosscore-note-1-1-0-0")?.x)
         assertNull(CompanionPlaces.readerOf("fosscore-places 1\npage 0 595.00 842.00\n"))

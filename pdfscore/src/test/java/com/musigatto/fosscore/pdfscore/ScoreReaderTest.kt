@@ -8,6 +8,19 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class ScoreReaderTest {
+    @Test
+    fun theNumberPrintedOverASystemsClefIsItsFirstMeasures() {
+        // a staff of space 2 from x 50, top line at y 100
+        val system = StaffSystem(listOf(Staff(listOf(100.0, 102.0, 104.0, 106.0, 108.0), 50.0, 500.0)), emptyList())
+        fun text(s: String, x: Double, y: Double) = DrawnText(s, "Arial", x, y, 3.0)
+        assertEquals(7, ScoreReader.printedNumber(listOf(text("7", 50.0, 97.0)), system))
+        // a tempo's number further right, a word, a number in the staff or far over it are not
+        assertEquals(null, ScoreReader.printedNumber(listOf(text("62", 80.0, 97.0)), system))
+        assertEquals(null, ScoreReader.printedNumber(listOf(text("Rall.", 50.0, 97.0)), system))
+        assertEquals(null, ScoreReader.printedNumber(listOf(text("3", 50.0, 104.0)), system))
+        assertEquals(null, ScoreReader.printedNumber(listOf(text("12", 50.0, 80.0)), system))
+    }
+
     private val space = 5.0
 
     private fun staffLines(top: Double) = (0..4).map { DrawnLine(50.0, top + it * space, 550.0, top + it * space, 0.5) }

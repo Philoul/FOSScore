@@ -73,4 +73,16 @@ class CompareLinesTest {
         assertEquals(0 to 90.0, barAt(lines, listOf("fosscore-note-2-1-0-0", "fosscore-note-1-2-1-0"), places::get))
         assertEquals(null, barAt(lines, listOf("n1"), places::get))
     }
+
+    /**
+     * The music's line keeps its own shape, however fine its picture was drawn: halved blindly,
+     * a picture drawn as wide as the screen (its pixels capped) came out half as high (2026-12-07).
+     */
+    @Test
+    fun theMusicsLineKeepsItsShape() {
+        // drawn twice as fine as the 800 px layout
+        assertEquals(300, musicStripHeight(1600, 600, 800))
+        // drawn only as fine as the layout
+        assertEquals(300, musicStripHeight(800, 300, 800))
+    }
 }

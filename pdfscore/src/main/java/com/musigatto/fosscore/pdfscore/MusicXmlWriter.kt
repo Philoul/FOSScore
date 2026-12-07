@@ -77,6 +77,8 @@ object MusicXmlWriter {
             // what runs on from measure to measure on each staff: its octave line, its ties
             val running = Array(part.staves) { Running() }
             val lines = lines(score.measures)
+            // a first measure shorter than its time (a pickup) is measure 0, as the PDF numbers it
+            val pickup = score.measures.firstOrNull()?.let(::isPickup) == true
             score.measures.forEachIndexed { index, measure ->
                 val staves = (0 until part.staves).mapNotNull { measure.staves.getOrNull(firstStaff + it) }
                 // the staves the PDF draws on this line though they only rest there, at its first measure
@@ -85,7 +87,11 @@ object MusicXmlWriter {
                         !staves[s].hidden && line.none { i -> score.measures[i].staves.getOrNull(firstStaff + s)?.events.orEmpty().any { it.event is Chord } }
                     }.toSet()
                 }.orEmpty()
-                writeMeasure(out, measure, staves, previous, firstStaff, part.staves, divisions, running, last = index == score.measures.lastIndex, resting = resting)
+                writeMeasure(
+                    out, measure, staves, previous, firstStaff, part.staves, divisions, running,
+                    last = index == score.measures.lastIndex, resting = resting,
+                    number = if (pickup) measure.rank - 1 else measure.rank, implicit = pickup && index == 0,
+                )
                 previous = staves
             }
             out.append("  </part>\n")
@@ -93,6 +99,20 @@ object MusicXmlWriter {
         }
         out.append("</score-partwise>\n")
         return out.toString()
+    }
+
+    /**
+     * Whether [measure] is shorter than its time: no voice of any staff lasts the whole of it
+     * (the first measure of a song begun on its last beat, a pickup).
+     */
+    internal fun isPickup(measure: ScoreMeasure): Boolean {
+        val length = measure.staves.firstNotNullOfOrNull { it.time }?.measureLength ?: return false
+        val ends = measure.staves.flatMap { staff ->
+            staff.events.groupBy { it.event.voice }.values.mapNotNull { inVoice ->
+                inVoice.filter { (it.event as? Chord)?.grace != true }.maxOfOrNull { it.event.onset + it.event.duration.length }
+            }
+        }
+        return ends.isNotEmpty() && ends.all { it < length }
     }
 
     private fun writeMeasure(
@@ -106,8 +126,10 @@ object MusicXmlWriter {
         running: Array<Running>,
         last: Boolean,
         resting: Set<Int> = emptySet(),
+        number: Int = measure.rank,
+        implicit: Boolean = false,
     ) {
-        out.append("    <measure number=\"${measure.rank}\" id=\"${ScoreReading.measureId(measure.rank)}\">\n")
+        out.append("    <measure number=\"$number\"${if (implicit) " implicit=\"yes\"" else ""} id=\"${ScoreReading.measureId(measure.rank)}\">\n")
         if (measure.rank > 1 && (measure.newPage || measure.newSystem)) {
             out.append(if (measure.newPage) "      <print new-page=\"yes\"/>\n" else "      <print new-system=\"yes\"/>\n")
         }

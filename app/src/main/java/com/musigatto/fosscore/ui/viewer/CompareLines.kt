@@ -87,3 +87,10 @@ internal fun barAt(lines: List<PdfLine>, playing: List<String>, placeOf: (String
     }
     return null
 }
+
+/**
+ * How high the music's line is shown: its picture [pictureWidth] × [pictureHeight] px, drawn for
+ * a layout [layoutWidth] px wide (finer, or less fine when large), keeps its own shape.
+ */
+internal fun musicStripHeight(pictureWidth: Int, pictureHeight: Int, layoutWidth: Int): Int =
+    (pictureHeight.toLong() * layoutWidth / pictureWidth.coerceAtLeast(1)).toInt().coerceAtLeast(1)

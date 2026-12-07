@@ -229,7 +229,8 @@ internal class Comparison private constructor(
         val music = music ?: return null
         if (index >= music.pageCount) return null
         // drawn twice as fine as shown: its measures stretched or shrunk, its lines stay thin and sharp
-        val picture = music.render(index, width * SHARPER, width * SHARPER * PAGE_TALL) ?: return null
+        // (a line is wider than high: the hole as high as wide, the picture not shrunk to a tall one)
+        val picture = music.render(index, width * SHARPER, width * SHARPER) ?: return null
         // the measures of the page: known once it is drawn (read from its SVG)
         var geometry = music.geometry(index)
         var waited = 0
@@ -241,7 +242,9 @@ internal class Comparison private constructor(
         val measures = geometry?.measures ?: return null
         val cut = slices(line, scale, measures, picture.width / geometry.width, picture.width.toFloat())
         if (cut.isEmpty()) return null
-        val out = Bitmap.createBitmap(pdfWidth, (picture.height / SHARPER).coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+        // as high as the picture shown as wide as the screen: its own shape kept (halved blindly,
+        // a picture drawn less fine came out half as high)
+        val out = Bitmap.createBitmap(pdfWidth, musicStripHeight(picture.width, picture.height, width), Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
         val paint = Paint(Paint.FILTER_BITMAP_FLAG)
         for (s in cut) {

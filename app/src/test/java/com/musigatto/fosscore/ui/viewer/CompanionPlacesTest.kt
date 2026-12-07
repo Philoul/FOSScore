@@ -46,8 +46,10 @@ class CompanionPlacesTest {
     /** The places say which reader wrote them: a companion of an older reader is read again. */
     @Test
     fun thePlacesSayTheirReader() {
-        val text = CompanionPlaces.write(pages, places, reader = 3)
-        assertEquals(3, CompanionPlaces.readerOf(text))
+        val text = CompanionPlaces.write(pages, places, reader = "3")
+        assertEquals("3", CompanionPlaces.readerOf(text))
+        // a development build's stamp, with its sources' hash
+        assertEquals("3-dev.0a1b2c3d", CompanionPlaces.readerOf(CompanionPlaces.write(pages, places, reader = "3-dev.0a1b2c3d")))
         // the places themselves read the same
         assertEquals(120.5f, CompanionPlaces.read(text).geometry(0)?.head("fosscore-note-1-1-0-0")?.x)
         assertNull(CompanionPlaces.readerOf("fosscore-places 1\npage 0 595.00 842.00\n"))

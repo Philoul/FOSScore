@@ -324,9 +324,9 @@ private fun containsImage(svg: ByteArray): Boolean {
  * in; lyrics stacked by verse, none between a piano's staves under a voice; the staves a system
  * leaves out hidden, around a keyboard too, a staff drawn resting kept by an invisible clef;
  * tuplet brackets; the room between staves written as the staff distance; 4: a small note set off
- * left against a chord a second under it struck with it, not a grace note).
+ * left against a chord a second under it struck with it, not a grace note; 5: a pickup numbered 0).
  */
-internal const val READER_VERSION = 4
+internal const val READER_VERSION = 5
 
 /**
  * Reads [doc] page by page under the viewer's lock ([lock]), so the pages keep being drawn between

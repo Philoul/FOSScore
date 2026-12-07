@@ -25,21 +25,28 @@ class CompareLinesTest {
         assertEquals(310.0, second.bottom, 0.0)
     }
 
-    private fun xml(rank: Int, left: Float, right: Float) =
-        PageGeometry.Measure(rank.toString(), listOf(PageGeometry.StaffBox(1, left, right, 0f, 40f, 10f)), rank)
+    private fun xml(rank: Int, left: Float, right: Float, start: Float = left) =
+        PageGeometry.Measure(rank.toString(), listOf(PageGeometry.StaffBox(1, left, right, 0f, 40f, 10f, start)), rank)
 
-    /** Each measure of the MusicXML stretched over the PDF's, the margins over the margins. */
+    /**
+     * Each measure of the MusicXML stretched over the PDF's; what is before its first measure (its
+     * margin, the brace) and after its last, and the start of its first measure (the clef, key and
+     * time, the measure's number), moved, not stretched: stretched, they came out deformed and
+     * blurred (2026-12-07).
+     */
     @Test
     fun eachMeasureIsDrawnUnderThePdfs() {
         val line = PdfLine(listOf(m(4, 0, 40.0, 300.0), m(5, 0, 300.0, 550.0)))
-        // the PDF 595 units wide drawn 1190 px wide; the MusicXML 2000 units wide drawn 1000 px wide
-        val cut = slices(line, 2f, 1190f, listOf(xml(4, 100f, 1200f), xml(5, 1200f, 1900f)), 0.5f, 1000f)
+        // the PDF 595 units wide drawn 1190 px wide; the MusicXML 2000 units wide drawn 1000 px
+        // wide, the music of its first measure starting 100 units after its clef
+        val cut = slices(line, 2f, listOf(xml(4, 100f, 1200f, start = 300f), xml(5, 1200f, 1900f)), 0.5f, 1000f)
         assertEquals(
             listOf(
-                Slice(0f, 50f, 0f, 80f),
-                Slice(50f, 600f, 80f, 600f),
+                Slice(0f, 50f, 30f, 80f),
+                Slice(50f, 150f, 80f, 180f),
+                Slice(150f, 600f, 180f, 600f),
                 Slice(600f, 950f, 600f, 1100f),
-                Slice(950f, 1000f, 1100f, 1190f),
+                Slice(950f, 1000f, 1100f, 1150f),
             ),
             cut,
         )
@@ -49,8 +56,8 @@ class CompareLinesTest {
     @Test
     fun aMeasureNotOnTheLineIsLeftOut() {
         val line = PdfLine(listOf(m(4, 0, 40.0, 300.0), m(5, 0, 300.0, 550.0)))
-        assertEquals(3, slices(line, 2f, 1190f, listOf(xml(4, 100f, 1200f)), 0.5f, 1000f).size)
-        assertEquals(emptyList<Slice>(), slices(line, 2f, 1190f, listOf(xml(9, 100f, 1200f)), 0.5f, 1000f))
+        assertEquals(4, slices(line, 2f, listOf(xml(4, 100f, 1200f)), 0.5f, 1000f).size)
+        assertEquals(emptyList<Slice>(), slices(line, 2f, listOf(xml(9, 100f, 1200f)), 0.5f, 1000f))
     }
 
     /**

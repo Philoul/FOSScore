@@ -39,32 +39,35 @@ internal data class Slice(val fromLeft: Float, val fromRight: Float, val toLeft:
 
 /**
  * How the MusicXML's line ([xml], its measures in SVG units, [xmlScale] pixels a unit, the picture
- * [xmlWidth] px wide) is drawn under the PDF's ([pdf], [pdfScale] pixels a unit of its page,
- * [pdfWidth] px wide), so that every barline stands under the PDF's: each measure stretched over
- * the PDF's, what is before the first measure and after the last over the PDF's margins. A measure
- * the MusicXML lays out on another line is left out.
+ * [xmlWidth] px wide) is drawn under the PDF's ([pdf], [pdfScale] pixels a unit of its page), so
+ * that every barline stands under the PDF's: each measure's music stretched over the PDF's
+ * measure; what is before the first measure (the margin, the brace) and after the last, and the
+ * start of the first measure (its clef, key and time, its number), moved but not stretched (they
+ * came out deformed and blurred). A measure the MusicXML lays out on another line is left out.
  */
 internal fun slices(
     pdf: PdfLine,
     pdfScale: Float,
-    pdfWidth: Float,
     xml: List<PageGeometry.Measure>,
     xmlScale: Float,
     xmlWidth: Float,
 ): List<Slice> {
     val byRank = xml.filter { it.rank != null && it.staves.isNotEmpty() }.associateBy { it.rank }
-    val measures = pdf.measures.mapNotNull { m ->
-        byRank[m.rank]?.let { x ->
-            Slice(
-                x.staves.minOf { it.left } * xmlScale, x.staves.maxOf { it.right } * xmlScale,
-                (m.left * pdfScale).toFloat(), (m.right * pdfScale).toFloat(),
-            )
-        }
+    val pairs = pdf.measures.mapNotNull { m -> byRank[m.rank]?.let { m to it } }
+    if (pairs.isEmpty()) return emptyList()
+    val measures = pairs.map { (m, x) ->
+        Slice(x.staves.minOf { it.left } * xmlScale, x.staves.maxOf { it.right } * xmlScale, (m.left * pdfScale).toFloat(), (m.right * pdfScale).toFloat())
     }
-    if (measures.isEmpty()) return emptyList()
     val first = measures.first()
     val last = measures.last()
-    return listOf(Slice(0f, first.fromLeft, 0f, first.toLeft)) + measures + Slice(last.fromRight, xmlWidth, last.toRight, pdfWidth)
+    // where the first measure's music starts, after its clef, key and time
+    val start = (pairs.first().second.staves.minOf { it.start } * xmlScale).coerceIn(first.fromLeft, first.fromRight)
+    val head = (start - first.fromLeft).coerceAtMost(first.toRight - first.toLeft)
+    return listOf(
+        Slice(0f, first.fromLeft, first.toLeft - first.fromLeft, first.toLeft),
+        Slice(first.fromLeft, first.fromLeft + head, first.toLeft, first.toLeft + head),
+        Slice(first.fromLeft + head, first.fromRight, first.toLeft + head, first.toRight),
+    ) + measures.drop(1) + Slice(last.fromRight, xmlWidth, last.toRight, last.toRight + (xmlWidth - last.fromRight))
 }
 
 // the id a reading gives a note: measure (its rank), staff, event, pitch (ScoreReading.noteId)

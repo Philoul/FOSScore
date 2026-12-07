@@ -57,6 +57,8 @@ class PrivateScoresProbeTest {
                 val score = ScoreReader.read(pages)
                 println("    header ${score.header}; parts ${score.parts}")
                 val written = MusicXmlWriter.write(score)
+                println("    numbers: printed " + score.measures.mapNotNull { m -> m.printed?.let { "${m.rank}:$it" } }.take(6) +
+                    ", written " + Regex("<measure number=.([0-9]+)").findAll(written).map { it.groupValues[1] }.take(3).toList())
                 val back = MxlNotes(written)
                 // the PDF may be one part of the score: its staves are the MusicXML's that match best
                 val read = back.allStaves(back.timed)

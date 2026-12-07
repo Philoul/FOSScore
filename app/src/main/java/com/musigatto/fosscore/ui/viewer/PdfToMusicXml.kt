@@ -8,6 +8,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
+import com.musigatto.fosscore.BuildConfig
 import com.musigatto.fosscore.R
 import com.musigatto.fosscore.musicxml.LayoutSpec
 import com.musigatto.fosscore.ocr.GrayCrop
@@ -99,11 +100,11 @@ internal object PdfCompanion {
     fun places(context: Context, key: String): CompanionPlaces? = readPlaces(placesFile(context, key))
 
     /**
-     * Whether the PDF has a companion read by this reader ([READER_VERSION]): one read by an older
+     * Whether the PDF has a companion read by this reader ([READER_STAMP]): one read by an older
      * reader is read again (in the background), for what the newer one reads that it did not.
      */
     fun isCurrent(context: Context, key: String): Boolean = file(context, key).isFile &&
-        runCatching { CompanionPlaces.readerOf(placesFile(context, key).readText()) }.getOrNull() == READER_VERSION
+        runCatching { CompanionPlaces.readerOf(placesFile(context, key).readText()) }.getOrNull() == READER_STAMP
 
     /** The PDF left the library: its companion, or its mark, goes too. */
     fun forget(context: Context, key: String) {
@@ -159,9 +160,9 @@ internal object PdfCompanion {
     /** The mark of a PDF read without finding any music, by the reader of its version. */
     private fun noMusic(context: Context, key: String): File = File(dir(context), name(key) + ".none")
 
-    /** Whether this reader ([READER_VERSION]) found no music in the PDF already. */
+    /** Whether this reader ([READER_STAMP]) found no music in the PDF already. */
     fun hasNoMusic(context: Context, key: String): Boolean =
-        runCatching { noMusic(context, key).readText().trim() == READER_VERSION.toString() }.getOrDefault(false)
+        runCatching { noMusic(context, key).readText().trim() == READER_STAMP }.getOrDefault(false)
 
     fun keep(context: Context, key: String, xml: String, places: String) {
         dir(context).mkdirs()
@@ -226,7 +227,7 @@ internal object PdfCompanion {
 
     fun markNoMusic(context: Context, key: String) {
         dir(context).mkdirs()
-        noMusic(context, key).writeText(READER_VERSION.toString())
+        noMusic(context, key).writeText(READER_STAMP)
     }
 }
 
@@ -436,9 +437,19 @@ private fun containsImage(svg: ByteArray): Boolean {
  * baseline is lyrics, a chord's 7 read "1" and its flat ">" in parentheses mended, a word read in
  * capitals shaped as small letters made small; 12: a small note set off left against a chord a
  * second under it struck with it, not a grace note; 13: in a row of chords, a part not read as one
- * read again alone, drawn larger; 14: a pickup numbered 0).
+ * read again alone, drawn larger; 14: measures numbered as the PDF prints them, a pickup 0 when it
+ * prints none).
  */
 internal const val READER_VERSION = 14
+
+/**
+ * What this reader stamps on what it reads, and reads again what another stamp is on: its version
+ * ([READER_VERSION]) on a shared build, and on a development build the hash of its sources too
+ * ([BuildConfig.READER_DEV], see app/build.gradle.kts), so a test device reads its PDFs again at
+ * every change of the reader, while READER_VERSION is only bumped once per change shared.
+ */
+internal val READER_STAMP: String =
+    if (BuildConfig.READER_DEV.isEmpty()) READER_VERSION.toString() else "$READER_VERSION-dev.${BuildConfig.READER_DEV}"
 
 /**
  * Reads [doc] page by page under the viewer's lock ([lock]), so the pages keep being drawn between
@@ -580,7 +591,7 @@ private fun written(score: ScoreReading, title: String, pages: List<PageDrawing>
     MusicXmlWriter.write(score, title) to CompanionPlaces.write(
         pages.indices.associate { pdfPages[it] to PageSize(pages[it].width, pages[it].height) },
         score.followPlaces().mapValues { (_, place) -> place.copy(page = pdfPages[place.page]) },
-        READER_VERSION,
+        READER_STAMP,
     )
 
 private fun seconds(ms: Long): String = String.format(Locale.getDefault(), "%.1f", ms / 1000.0)

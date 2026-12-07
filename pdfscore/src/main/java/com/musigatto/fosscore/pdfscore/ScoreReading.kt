@@ -110,6 +110,8 @@ data class ScoreMeasure(
     val newSystem: Boolean,
     val newPage: Boolean,
     val staves: List<MeasureStaff>,
+    /** The number the PDF prints over it (a system's first measure); null when none is read. */
+    val printed: Int? = null,
 )
 
 /**
@@ -206,7 +208,7 @@ object ScoreReader {
                 system.forEachIndexed { s, (staff, _) -> staff.clef?.let { clefs.putIfAbsent(place[s], it) } }
             }
         }
-        read.forEachIndexed { page, (_, systems, signs) ->
+        read.forEachIndexed { page, (found, systems, signs) ->
             systems.forEachIndexed { si, system ->
                 val place = places[page][si]
                 val count = system.maxOfOrNull { (staff, rhythms) ->
@@ -231,7 +233,8 @@ object ScoreReader {
                     val staves = (0 until maxOf(total, drawn.size)).mapNotNull { n ->
                         drawn.getOrNull(place.indexOf(n)) ?: drawn.minByOrNull { abs(it.box.n - 1 - n) }?.let { absent(n, it, clefs[n]) }
                     }
-                    measures += ScoreMeasure(measures.size + 1, page, newSystem = m == 0, newPage = m == 0 && si == 0, staves = staves)
+                    val printed = if (m == 0) found.getOrNull(si)?.let { printedNumber(pages[page].texts, it) } else null
+                    measures += ScoreMeasure(measures.size + 1, page, newSystem = m == 0, newPage = m == 0 && si == 0, staves = staves, printed = printed)
                 }
             }
         }
@@ -521,6 +524,27 @@ object ScoreReader {
 
     /** A text's words, one space between them. */
     private fun words(text: String): String = text.trim().split(Regex("""\s+""")).joinToString(" ")
+
+    /**
+     * The measure number printed at the start of [system]: digits alone, just over its top staff
+     * and over its clef (a tempo's "62" or a tuplet's "3" are further right); null when none is.
+     */
+    internal fun printedNumber(texts: List<DrawnText>, system: StaffSystem): Int? {
+        val top = system.staves.firstOrNull() ?: return null
+        val space = top.space
+        return texts.filter { t ->
+            val digits = t.text.trim()
+            digits.length in 1..4 && digits.all { it.isDigit() } &&
+                t.y < top.top && t.y > top.top - NUMBER_HEIGHT * space &&
+                t.x > top.left - NUMBER_REACH * space && t.x < top.left + NUMBER_REACH * space
+        }.minByOrNull { abs(it.x - top.left) }?.text?.trim()?.toIntOrNull()
+    }
+
+    /** How far over a staff (in spaces) a measure number may be printed. */
+    private const val NUMBER_HEIGHT = 5.0
+
+    /** How far from a staff's start (in spaces) a measure number may be printed: over its clef. */
+    private const val NUMBER_REACH = 4.0
 
     /** How far over the first system (in spaces) the header ends: below it come tempos and lyrics. */
     private const val HEADER = 5.0

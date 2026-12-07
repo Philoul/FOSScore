@@ -1,7 +1,33 @@
+import java.security.MessageDigest
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.ksp)
+}
+
+// A development build of the PDF reader stamps what it reads with the hash of the reader's
+// sources (READER_STAMP), so a test device reads its PDFs again at every change of the reader,
+// without bumping READER_VERSION, kept for the changes shared. On with fosscore.devReader=true,
+// as a Gradle property or in local.properties (never committed); a shared build leaves it out.
+val devReader = (providers.gradleProperty("fosscore.devReader").orNull
+    ?: rootProject.file("local.properties").takeIf { it.isFile }?.let { file ->
+        Properties().apply { file.reader().use { load(it) } }.getProperty("fosscore.devReader")
+    }) == "true"
+val readerDev: String = if (!devReader) "" else {
+    val digest = MessageDigest.getInstance("SHA-256")
+    // what reads a PDF: the reader, its text recognition, and the app's side of it
+    listOf("pdfscore/src/main", "ocr/src/main", "app/src/main/java/com/musigatto/fosscore/ui/viewer/PdfToMusicXml.kt")
+        .map { rootProject.file(it) }.filter { it.exists() }
+        .flatMap { root -> root.walkTopDown().filter { it.isFile }.map { it.relativeTo(rootProject.projectDir).invariantSeparatorsPath to it } }
+        .sortedBy { it.first }
+        .forEach { (path, file) ->
+            digest.update(path.toByteArray())
+            // the same text with either line ending is the same reader
+            digest.update(file.readText().replace("\r\n", "\n").toByteArray())
+        }
+    digest.digest().take(4).joinToString("") { "%02x".format(it) }
 }
 
 android {
@@ -21,6 +47,7 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "1.0"
+        buildConfigField("String", "READER_DEV", "\"$readerDev\"")
 
         // MuPDF ships one .so per ABI (~7-11 MB each). armeabi-v7a and x86 cover older 32-bit
         // tablets (minSdk 23): x86 is rare today but real, e.g. the Intel Atom Galaxy Tab 3 10.1.
@@ -58,6 +85,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
     // Migration tests create old databases from the exported schemas.
     sourceSets {

@@ -325,9 +325,9 @@ private fun containsImage(svg: ByteArray): Boolean {
  * leaves out hidden, around a keyboard too, a staff drawn resting kept by an invisible clef;
  * tuplet brackets; the room between staves written as the staff distance; 4: a small note set off
  * left against a chord a second under it struck with it, not a grace note; 5: where each measure
- * is drawn kept with the places, for the comparative view; 6: and where its music starts).
+ * is drawn kept with the places, for the comparative view; 6: and where its music starts; 7: a pickup numbered 0).
  */
-internal const val READER_VERSION = 6
+internal const val READER_VERSION = 7
 
 /**
  * Reads [doc] page by page under the viewer's lock ([lock]), so the pages keep being drawn between

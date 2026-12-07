@@ -53,6 +53,28 @@ class MusicXmlWriterTest {
      * Written in full, the measure lasted longer than its time signature and the player went back
      * and forth (J'te l'dis quand même, 2026-11-18).
      */
+    /**
+     * A first measure shorter than its time (a pickup) is measure 0, as the PDF numbers it: the
+     * comparative view showed the measures of the music read one number past the PDF's (Né en 17
+     * à Leidenstadt, 2026-12-07). The ids keep the measures' places.
+     */
+    @Test
+    fun aPickupIsMeasureZero() {
+        val pickup = listOf(placed(chord(Pitch(4, 4), type = NoteType.QUARTER, onset = Fraction.ZERO), 100.0))
+        val whole = listOf(placed(chord(Pitch(4, 4), type = NoteType.HALF, onset = Fraction.ZERO, ), 100.0), placed(chord(Pitch(4, 4), type = NoteType.QUARTER, onset = Fraction.of(1, 2)), 150.0))
+        fun measures(first: List<PlacedEvent>) = listOf(
+            ScoreMeasure(1, 0, newSystem = true, newPage = true, staves = listOf(staff(1, first))),
+            ScoreMeasure(2, 0, newSystem = false, newPage = false, staves = listOf(staff(1, whole))),
+        )
+        val withPickup = parse(MusicXmlWriter.write(ScoreReading(listOf(Part(1)), measures(pickup)))).all("measure")
+        assertEquals(listOf("0", "1"), withPickup.map { it.getAttribute("number") })
+        assertEquals(listOf("yes", ""), withPickup.map { it.getAttribute("implicit") })
+        assertEquals(listOf(ScoreReading.measureId(1), ScoreReading.measureId(2)), withPickup.map { it.getAttribute("id") })
+        // a whole first measure is measure 1
+        val without = parse(MusicXmlWriter.write(ScoreReading(listOf(Part(1)), measures(whole)))).all("measure")
+        assertEquals(listOf("1", "2"), without.map { it.getAttribute("number") })
+    }
+
     @Test
     fun aVoiceLongerThanItsMeasureIsCutAtItsEnd() {
         val g3 = Pitch(4, 3)

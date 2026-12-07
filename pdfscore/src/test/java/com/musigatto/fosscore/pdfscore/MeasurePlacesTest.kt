@@ -24,7 +24,8 @@ class MeasurePlacesTest {
             ),
         )
         assertEquals(
-            mapOf(1 to MeasurePlace(0, 40.0, 200.0, 100.0, 200.0), 2 to MeasurePlace(1, 60.0, 300.0, 140.0, 200.0)),
+            // its music from its staves' first note or rest
+            mapOf(1 to MeasurePlace(0, 40.0, 200.0, 100.0, 200.0, 50.0), 2 to MeasurePlace(1, 60.0, 300.0, 140.0, 200.0, 70.0)),
             score.measurePlaces(),
         )
     }

@@ -34,9 +34,11 @@ class PageGeometry private constructor(
     /**
      * A measure: its number as the file writes it ([n], "" without one, free text such as "12a"
      * or "X1"), its [staves], and its [rank]: its place in the file (1 = first `<measure>` of a
-     * part), from the id [MusicXmlScore] gives it ([measureId]); null without that id.
+     * part), from the id [MusicXmlScore] gives it ([measureId]); null without that id. Its [music]
+     * starts at its first note or rest, after the clef, key and time at a line's start (null
+     * without any): the comparative view stands it under the PDF's.
      */
-    class Measure(val n: String, val staves: List<StaffBox>, val rank: Int? = null)
+    class Measure(val n: String, val staves: List<StaffBox>, val rank: Int? = null, val music: Float? = null)
 
     /**
      * One staff of a measure: staff number [n] (1 = top staff of the score), from the [left] to
@@ -69,6 +71,7 @@ class PageGeometry private constructor(
         private val LINE_Y = Regex("""<path d="M-?\d+ (-?\d+) L""")
         private val LINE_END = Regex("""<path d="M-?\d+ -?\d+ L(-?\d+) """)
         private val NOTE = Regex("""<g id="([^"]+)" class="note"""")
+        private val REST = Regex("""<g id="[^"]+" class="rest"[^>]*><use[^>]*transform="translate\((-?\d+), """)
         private val HEAD = Regex(
             """<g id="([^"]+)" class="note"[^>]*><g class="notehead"><use[^>]*transform="translate\((-?\d+), (-?\d+)\)"""
         )
@@ -145,6 +148,10 @@ class PageGeometry private constructor(
                 // the first notehead drawn in the measure, on any staff: the staves start together
                 val firstHead = HEAD.findAll(body).filterNot { "visibility=\"hidden\"" in it.value }
                     .minOfOrNull { it.groupValues[2].toFloat() + mx }
+                // and its first note or rest: a measure begun by a rest (a pickup) starts there
+                val firstRest = REST.findAll(body).filterNot { "visibility=\"hidden\"" in it.value }
+                    .minOfOrNull { it.groupValues[1].toFloat() + mx }
+                val music = listOfNotNull(firstHead, firstRest).minOrNull()
                 val staves = STAFF_LINES.findAll(body).mapIndexedNotNull { k, staff ->
                     val lines = LINE.findAll(staff.groupValues[2]).toList()
                     val ys = lines.map { it.groupValues[2].toFloat() }
@@ -163,7 +170,7 @@ class PageGeometry private constructor(
                     }
                 }.toList()
                 val rank = m.groupValues[1].takeIf { it.startsWith(MEASURE_ID) }?.removePrefix(MEASURE_ID)?.toIntOrNull()
-                Measure(m.groupValues[2], staves, rank)
+                Measure(m.groupValues[2], staves, rank, music)
             }.filter { it.staves.isNotEmpty() }
             // the measure each note is drawn in: the last measure started before it
             val measureRanks = MEASURE.findAll(svg).map { m ->

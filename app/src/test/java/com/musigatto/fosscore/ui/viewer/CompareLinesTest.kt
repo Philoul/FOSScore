@@ -25,8 +25,8 @@ class CompareLinesTest {
         assertEquals(310.0, second.bottom, 0.0)
     }
 
-    private fun xml(rank: Int, left: Float, right: Float, start: Float = left) =
-        PageGeometry.Measure(rank.toString(), listOf(PageGeometry.StaffBox(1, left, right, 0f, 40f, 10f, start)), rank)
+    private fun xml(rank: Int, left: Float, right: Float, music: Float? = null) =
+        PageGeometry.Measure(rank.toString(), listOf(PageGeometry.StaffBox(1, left, right, 0f, 40f, 10f)), rank, music)
 
     /**
      * Each measure of the MusicXML stretched over the PDF's; what is before its first measure (its
@@ -39,7 +39,7 @@ class CompareLinesTest {
         val line = PdfLine(listOf(m(4, 0, 40.0, 300.0), m(5, 0, 300.0, 550.0)))
         // the PDF 595 units wide drawn 1190 px wide; the MusicXML 2000 units wide drawn 1000 px
         // wide, the music of its first measure starting 100 units after its clef
-        val cut = slices(line, 2f, listOf(xml(4, 100f, 1200f, start = 300f), xml(5, 1200f, 1900f)), 0.5f, 1000f)
+        val cut = slices(line, 2f, listOf(xml(4, 100f, 1200f, music = 300f), xml(5, 1200f, 1900f)), 0.5f, 1000f)
         assertEquals(
             listOf(
                 Slice(0f, 50f, 30f, 80f),
@@ -50,6 +50,20 @@ class CompareLinesTest {
             ),
             cut,
         )
+    }
+
+    /**
+     * Where the PDF says its first measure's music starts, the start of the MusicXML's (its clef,
+     * key and time, a pickup's rest) is drawn over the PDF's: a pickup begun by a rest and the time
+     * were lost, taken for the clef (Né en 17 à Leidenstadt, 2026-12-07).
+     */
+    @Test
+    fun theStartOfALineIsDrawnOverThePdfs() {
+        val line = PdfLine(listOf(PdfMeasure(4, 0, 40.0, 300.0, 100.0, 160.0, start = 80.0), m(5, 0, 300.0, 550.0)))
+        val cut = slices(line, 2f, listOf(xml(4, 100f, 1200f, music = 300f), xml(5, 1200f, 1900f)), 0.5f, 1000f)
+        // the clef, key and time: 100 px over 80
+        assertEquals(Slice(50f, 150f, 80f, 160f), cut[1])
+        assertEquals(Slice(150f, 600f, 160f, 600f), cut[2])
     }
 
     /** A measure the MusicXML puts on another line is left out; none at all, nothing is drawn. */

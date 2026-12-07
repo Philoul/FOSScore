@@ -46,7 +46,7 @@ internal class CompanionPlaces private constructor(
             for ((id, p) in places) {
                 append("note $id ${p.page} ${n(p.x)} ${n(p.y)} ${n(p.top)} ${n(p.bottom)} ${n(p.space)} ${n(p.lineEnd)} ${n(p.measureEnd)}\n")
             }
-            for ((rank, m) in measures.toSortedMap()) append("measure $rank ${m.page} ${n(m.left)} ${n(m.right)} ${n(m.top)} ${n(m.bottom)}\n")
+            for ((rank, m) in measures.toSortedMap()) append("measure $rank ${m.page} ${n(m.left)} ${n(m.right)} ${n(m.top)} ${n(m.bottom)} ${n(m.start)}\n")
         }
 
         private fun n(v: Double) = String.format(Locale.ROOT, "%.2f", v)
@@ -80,12 +80,13 @@ internal class CompanionPlaces private constructor(
                         heads.getOrPut(page) { HashMap() }[f[1]] = PageGeometry.Head(v[0], v[1], v[2], v[3], v[4], v[5], v.getOrElse(6) { v[5] })
                         pageOf[f[1]] = page
                     }
-                    f[0] == "measure" && f.size == 7 -> {
+                    // where its music starts came later (older places: at its left)
+                    f[0] == "measure" && (f.size == 7 || f.size == 8) -> {
                         val rank = f[1].toIntOrNull() ?: continue
                         val page = f[2].toIntOrNull() ?: continue
-                        val v = f.subList(3, 7).map { it.toDoubleOrNull() ?: Double.NaN }
+                        val v = f.subList(3, f.size).map { it.toDoubleOrNull() ?: Double.NaN }
                         if (v.any { it.isNaN() }) continue
-                        measures += PdfMeasure(rank, page, v[0], v[1], v[2], v[3])
+                        measures += PdfMeasure(rank, page, v[0], v[1], v[2], v[3], v.getOrElse(4) { v[0] })
                     }
                 }
             }

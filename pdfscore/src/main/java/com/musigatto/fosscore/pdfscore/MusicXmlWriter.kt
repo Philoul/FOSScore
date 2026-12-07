@@ -77,7 +77,8 @@ object MusicXmlWriter {
             // what runs on from measure to measure on each staff: its octave line, its ties
             val running = Array(part.staves) { Running() }
             val lines = lines(score.measures)
-            // a first measure shorter than its time (a pickup) is measure 0, as the PDF numbers it
+            // numbered as the PDF numbers them (at least from the start)
+            val shift = numberShift(score.measures)
             val pickup = score.measures.firstOrNull()?.let(::isPickup) == true
             score.measures.forEachIndexed { index, measure ->
                 val staves = (0 until part.staves).mapNotNull { measure.staves.getOrNull(firstStaff + it) }
@@ -90,7 +91,7 @@ object MusicXmlWriter {
                 writeMeasure(
                     out, measure, staves, previous, firstStaff, part.staves, divisions, running,
                     last = index == score.measures.lastIndex, resting = resting,
-                    number = if (pickup) measure.rank - 1 else measure.rank, implicit = pickup && index == 0,
+                    number = measure.rank + shift, implicit = pickup && index == 0 && measure.rank + shift == 0,
                 )
                 previous = staves
             }
@@ -100,6 +101,21 @@ object MusicXmlWriter {
         out.append("</score-partwise>\n")
         return out.toString()
     }
+
+    /**
+     * What to add to a measure's rank to number it as the PDF does. The numbers printed over the
+     * first systems say it (the most of the first [SHIFT_SAMPLES] read agree, so one misread digit
+     * does not count): engravers differ, some count a pickup as measure 1, others as 0. Without
+     * them a pickup ([isPickup]) is measure 0, as most engravers number it, else the first is 1.
+     */
+    internal fun numberShift(measures: List<ScoreMeasure>): Int {
+        val printed = measures.mapNotNull { m -> m.printed?.let { it - m.rank } }.filter { it >= -1 }.take(SHIFT_SAMPLES)
+        val counts = printed.groupingBy { it }.eachCount()
+        val best = counts.values.maxOrNull()
+        return printed.firstOrNull { counts[it] == best } ?: if (measures.firstOrNull()?.let(::isPickup) == true) -1 else 0
+    }
+
+    private const val SHIFT_SAMPLES = 3
 
     /**
      * Whether [measure] is shorter than its time: no voice of any staff lasts the whole of it

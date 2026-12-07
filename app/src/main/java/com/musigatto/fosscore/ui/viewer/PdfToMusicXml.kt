@@ -14,6 +14,7 @@ import com.musigatto.fosscore.musicxml.LayoutSpec
 import com.musigatto.fosscore.ocr.GrayCrop
 import com.musigatto.fosscore.ocr.OcrText
 import com.musigatto.fosscore.ocr.TesseractReader
+import com.musigatto.fosscore.ocr.TextKind
 import com.musigatto.fosscore.ocr.TextReader
 import com.musigatto.fosscore.pdf.MuPdfDoc
 import com.musigatto.fosscore.pdfscore.ChordSymbols
@@ -325,7 +326,9 @@ private suspend fun readOutlineText(
         val box = spot.box
         val margin = OCR_MARGIN * box.height
         val crop = pieceOf(box.left - margin, box.top - margin, box.right + margin, box.bottom + margin) ?: return@mapNotNull null
-        val text = withContext(work()) { reader.readLine(GrayCrop(crop.width, crop.height, crop.pixels), OCR_DPI.toInt()) }
+        // a measure number is read as digits only: a "1" is read "I" among letters
+        val kind = if (spot.kind == OutlineText.Kind.NUMBER) TextKind.DIGITS else TextKind.LINE
+        val text = withContext(work()) { reader.readLine(GrayCrop(crop.width, crop.height, crop.pixels), OCR_DPI.toInt(), kind) }
         // what the music needs of it, written as a PDF with fonts would
         val meant = text?.let { read ->
             when (spot.kind) {
@@ -333,6 +336,7 @@ private suspend fun readOutlineText(
                 OutlineText.Kind.ENDING -> OcrText.endingNumbers(read)
                 OutlineText.Kind.WORDS -> read
                 OutlineText.Kind.LYRICS -> null
+                OutlineText.Kind.NUMBER -> OcrText.clean(read, TextKind.DIGITS)
             }
         }
         // each text read, on demand only (adb shell setprop log.tag.<tag> DEBUG): a page of lyrics

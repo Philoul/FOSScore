@@ -437,9 +437,9 @@ private fun containsImage(svg: ByteArray): Boolean {
  * capitals shaped as small letters made small; 12: a small note set off left against a chord a
  * second under it struck with it, not a grace note; 13: in a row of chords, a part not read as one
  * read again alone, drawn larger; 14: where each measure is drawn kept with the places, for the
- * comparative view; 15: and where its music starts).
+ * comparative view; 15: and where its music starts; 16: a pickup numbered 0).
  */
-internal const val READER_VERSION = 15
+internal const val READER_VERSION = 16
 
 /**
  * Reads [doc] page by page under the viewer's lock ([lock]), so the pages keep being drawn between

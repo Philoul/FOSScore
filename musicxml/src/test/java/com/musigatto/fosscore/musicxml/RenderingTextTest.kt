@@ -202,6 +202,25 @@ class RenderingTextTest {
         assertNull(page.measureRank("c1"))
     }
 
+    /**
+     * A measure's music starts at its first note or rest: a pickup begun by a rest started at its
+     * first note, and the comparative view took the rest, the clef and the time for the clef
+     * (Né en 17 à Leidenstadt, 2026-12-07).
+     */
+    @Test
+    fun aMeasuresMusicStartsAtItsFirstNoteOrRest() {
+        val svg = """<svg viewBox="0 0 2100 2970"><svg class="definition-scale" color="black" viewBox="0 0 21000 29700">""" +
+            """<g class="page-margin" transform="translate(400, 400)"><g class="system">""" +
+            """<g id="${PageGeometry.measureId(1)}" class="measure" data-n="1"><g id="s1" class="staff" data-n="1"><path d="M0 100 L900 100" stroke-width="13"/></g>""" +
+            """<g id="r1" class="rest"><use xlink:href="#E4E5" transform="translate(300, 200) scale(0.72, 0.72)"/></g>""" +
+            """<g id="a12" class="note"><g class="notehead"><use xlink:href="#E0A4" transform="translate(700, 190)"/></g></g></g>""" +
+            """<g id="${PageGeometry.measureId(2)}" class="measure" data-n="2"><g id="s2" class="staff" data-n="1"><path d="M900 100 L1500 100" stroke-width="13"/></g>""" +
+            """<g id="b7" class="note"><g class="notehead"><use xlink:href="#E0A4" transform="translate(1000, 190)"/></g></g></g>""" +
+            """</g></g></svg></svg>"""
+        val page = PageGeometry.parse(svg)
+        assertEquals(listOf(300f + 400f, 1000f + 400f), page.measures.map { it.music })
+    }
+
     @Test
     fun pageGeometryFindsMeasuresAndTheirStaves() {
         // as Verovio draws them with svgAdditionalAttribute measure@n and staff@n: the staff lines

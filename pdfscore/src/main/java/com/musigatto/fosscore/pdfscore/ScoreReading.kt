@@ -76,7 +76,7 @@ data class ScoreReading(val parts: List<Part>, val measures: List<ScoreMeasure>,
     fun measurePlaces(): Map<Int, MeasurePlace> = measures.mapNotNull { m ->
         val drawn = m.staves.filter { !it.hidden }.map { it.box }
         if (drawn.isEmpty()) return@mapNotNull null
-        m.rank to MeasurePlace(m.page, drawn.minOf { it.left }, drawn.maxOf { it.right }, drawn.minOf { it.top }, drawn.maxOf { it.bottom })
+        m.rank to MeasurePlace(m.page, drawn.minOf { it.left }, drawn.maxOf { it.right }, drawn.minOf { it.top }, drawn.maxOf { it.bottom }, drawn.minOf { it.start })
     }.toMap()
 
     companion object {
@@ -88,8 +88,12 @@ data class ScoreReading(val parts: List<Part>, val measures: List<ScoreMeasure>,
     }
 }
 
-/** Where a measure is drawn, in points on its [page] (0 up): from its [left] to its [right] barline, its staves from [top] to [bottom]. */
-data class MeasurePlace(val page: Int, val left: Double, val right: Double, val top: Double, val bottom: Double)
+/**
+ * Where a measure is drawn, in points on its [page] (0 up): from its [left] to its [right] barline,
+ * its staves from [top] to [bottom], its music from [start] (its first note or rest, after the
+ * clef, key and time at a line's start).
+ */
+data class MeasurePlace(val page: Int, val left: Double, val right: Double, val top: Double, val bottom: Double, val start: Double = left)
 
 /**
  * Where a note is drawn, in points on its [page] (0 up): the centre of its head ([x], [y]), the

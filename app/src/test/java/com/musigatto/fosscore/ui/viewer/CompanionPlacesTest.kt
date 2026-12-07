@@ -41,10 +41,10 @@ class CompanionPlacesTest {
     fun theMeasuresAreKeptWhereTheyAreDrawn() {
         val measures = mapOf(
             2 to com.musigatto.fosscore.pdfscore.MeasurePlace(0, 200.0, 380.5, 100.0, 160.0),
-            1 to com.musigatto.fosscore.pdfscore.MeasurePlace(0, 40.0, 200.0, 100.0, 160.0),
+            1 to com.musigatto.fosscore.pdfscore.MeasurePlace(0, 40.0, 200.0, 100.0, 160.0, 75.0),
         )
         assertEquals(
-            listOf(PdfMeasure(1, 0, 40.0, 200.0, 100.0, 160.0), PdfMeasure(2, 0, 200.0, 380.5, 100.0, 160.0)),
+            listOf(PdfMeasure(1, 0, 40.0, 200.0, 100.0, 160.0, 75.0), PdfMeasure(2, 0, 200.0, 380.5, 100.0, 160.0, 200.0)),
             CompanionPlaces.read(CompanionPlaces.write(pages, places, 5, measures)).measures(),
         )
         assertEquals(emptyList<PdfMeasure>(), CompanionPlaces.read(CompanionPlaces.write(pages, places, 4)).measures())

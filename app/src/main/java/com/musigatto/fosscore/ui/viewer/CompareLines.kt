@@ -4,9 +4,10 @@ import com.musigatto.fosscore.musicxml.PageGeometry
 
 /**
  * A measure of a PDF as it was read: its [rank] in the music (the MusicXML's), its [page], from
- * its [left] to its [right] barline, its staves from [top] to [bottom], in the page's units.
+ * its [left] to its [right] barline, its staves from [top] to [bottom], its music from [start]
+ * (after the clef, key and time at a line's start), in the page's units.
  */
-internal data class PdfMeasure(val rank: Int, val page: Int, val left: Double, val right: Double, val top: Double, val bottom: Double)
+internal data class PdfMeasure(val rank: Int, val page: Int, val left: Double, val right: Double, val top: Double, val bottom: Double, val start: Double = left)
 
 /** A line of music of a PDF: its [measures] in order, on one page. */
 internal data class PdfLine(val measures: List<PdfMeasure>) {
@@ -60,13 +61,16 @@ internal fun slices(
     }
     val first = measures.first()
     val last = measures.last()
-    // where the first measure's music starts, after its clef, key and time
-    val start = (pairs.first().second.staves.minOf { it.start } * xmlScale).coerceIn(first.fromLeft, first.fromRight)
-    val head = (start - first.fromLeft).coerceAtMost(first.toRight - first.toLeft)
+    // where the first measure's music starts, after its clef, key and time (a pickup's rest is
+    // music): the MusicXML's, and the PDF's when it says (it did not before reader 5's places)
+    val (pdfFirst, xmlFirst) = pairs.first()
+    val start = ((xmlFirst.music ?: xmlFirst.staves.minOf { it.start }) * xmlScale).coerceIn(first.fromLeft, first.fromRight)
+    val pdfStart = (pdfFirst.start * pdfScale).toFloat().takeIf { it > first.toLeft && it < first.toRight }
+        ?: (first.toLeft + (start - first.fromLeft)).coerceAtMost(first.toRight)
     return listOf(
         Slice(0f, first.fromLeft, first.toLeft - first.fromLeft, first.toLeft),
-        Slice(first.fromLeft, first.fromLeft + head, first.toLeft, first.toLeft + head),
-        Slice(first.fromLeft + head, first.fromRight, first.toLeft + head, first.toRight),
+        Slice(first.fromLeft, start, first.toLeft, pdfStart),
+        Slice(start, first.fromRight, pdfStart, first.toRight),
     ) + measures.drop(1) + Slice(last.fromRight, xmlWidth, last.toRight, last.toRight + (xmlWidth - last.fromRight))
 }
 

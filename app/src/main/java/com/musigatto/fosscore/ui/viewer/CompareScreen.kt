@@ -251,8 +251,9 @@ internal class Comparison private constructor(
             if (s.fromRight <= s.fromLeft || s.toRight <= s.toLeft) continue
             canvas.drawBitmap(
                 picture,
-                Rect(s.fromLeft.toInt(), 0, s.fromRight.toInt(), picture.height),
-                RectF(s.toLeft, 0f, s.toRight, out.height.toFloat()),
+                // whole pixels: a barline cut between two slices drawn across half pixels came out gray
+                Rect(kotlin.math.round(s.fromLeft).toInt(), 0, kotlin.math.round(s.fromRight).toInt(), picture.height),
+                RectF(kotlin.math.round(s.toLeft), 0f, kotlin.math.round(s.toRight), out.height.toFloat()),
                 paint,
             )
         }
@@ -313,7 +314,9 @@ internal class Comparison private constructor(
         // the music's line drawn this many times finer than shown
         private const val SHARPER = 2
 
-        private const val GEOMETRY_WAIT_MS = 3000
+        // the measures of a line drawn before are read from its SVG behind: the Tab 3 took more
+        // than 3 s with the other lines, and the lines after the first showed without their music
+        private const val GEOMETRY_WAIT_MS = 20_000
         private const val GEOMETRY_POLL_MS = 50L
 
         private const val LOG_TAG = "FOSScore-Compare"

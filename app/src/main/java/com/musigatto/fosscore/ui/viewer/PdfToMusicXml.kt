@@ -436,9 +436,9 @@ private fun containsImage(svg: ByteArray): Boolean {
  * baseline is lyrics, a chord's 7 read "1" and its flat ">" in parentheses mended, a word read in
  * capitals shaped as small letters made small; 12: a small note set off left against a chord a
  * second under it struck with it, not a grace note; 13: in a row of chords, a part not read as one
- * read again alone, drawn larger).
+ * read again alone, drawn larger; 14: a pickup numbered 0).
  */
-internal const val READER_VERSION = 13
+internal const val READER_VERSION = 14
 
 /**
  * Reads [doc] page by page under the viewer's lock ([lock]), so the pages keep being drawn between

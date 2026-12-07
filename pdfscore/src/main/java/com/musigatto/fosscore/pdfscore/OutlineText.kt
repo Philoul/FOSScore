@@ -15,7 +15,8 @@ import kotlin.math.min
  */
 object OutlineText {
     /** What a spot holds, so its reader knows what to expect: a line of [LYRICS] is read word by word, with their places. */
-    enum class Kind { METRONOME, ENDING, WORDS, LYRICS }
+    /** What a spot holds: a tempo's number, an ending's, words, a line of lyrics, a measure's number (digits only). */
+    enum class Kind { METRONOME, ENDING, WORDS, LYRICS, NUMBER }
 
     /**
      * A piece of text to read: where it is, and what it is. A line of lyrics has its [parts], left to
@@ -71,7 +72,9 @@ object OutlineText {
             }
             withNamedLetters(lines(letters, space), named, space).groupBy { run -> Math.round(run.bottom / (0.5 * space)) }.values
                 .flatMap { row -> if (row.size < LYRICS_ROW) row else row.filter { it.width >= WIDE_WORDS * space } }
-        }.map { Spot(it, Kind.WORDS) }
+                // a short run over the staff's clef is the number of the system's first measure
+                .map { run -> Spot(run, if (isNumber(run, staff)) Kind.NUMBER else Kind.WORDS) }
+        }
         // the lines of lyrics: under each staff, and over the top one (a song's words written over
         // its piano part); a word over the music may be read twice, as words and as a lyric
         // the letters named as music symbols (an "o" as a whole note) are part of their syllable,
@@ -97,6 +100,13 @@ object OutlineText {
         // (its syllables the same: two verses close together may overlap, and are two lines)
         val distinct = lyrics.fold(mutableListOf<Spot>()) { kept, spot -> kept.apply { if (none { it.parts.any { part -> part in spot.parts } }) add(spot) } }
         return metronome + endings + words + distinct
+    }
+
+    /** Whether [run], over [staff], is where a measure number is printed: short, over its clef. */
+    private fun isNumber(run: Box, staff: Staff): Boolean {
+        val space = staff.space
+        return run.width <= NUMBER_WIDTH * space && run.left > staff.left - NUMBER_REACH * space && run.left < staff.left + NUMBER_REACH * space &&
+            run.bottom >= staff.top - NUMBER_HEIGHT * space
     }
 
     /**
@@ -433,6 +443,12 @@ object OutlineText {
     // a run less high than this (spaces) is a dot, a dash, an "=" alone: no text. The Tab 3 read
     // dozens of "=" 0.66 space high a score, a third of a second each, at 0.6
     private const val FLAT = 0.8
+
+    // a measure number (in spaces): at most this wide (three digits), from this far around the
+    // staff's start (over its clef), its foot this close over the staff
+    private const val NUMBER_WIDTH = 4.0
+    private const val NUMBER_REACH = 4.0
+    private const val NUMBER_HEIGHT = 5.0
 
     private fun union(a: Box, b: Box) = Box(min(a.left, b.left), min(a.top, b.top), max(a.right, b.right), max(a.bottom, b.bottom))
 }

@@ -57,6 +57,18 @@ class OutlineTextTest {
         assertEquals(listOf(boxOf(word)), spots.filter { it.kind == OutlineText.Kind.WORDS }.map { it.box })
     }
 
+    /**
+     * A short text over the clef is the number of the system's first measure, read as digits: the
+     * MusicXML numbers its measures as the PDF does (some count a pickup 1, others 0).
+     */
+    @Test
+    fun aShortTextOverTheClefIsAMeasureNumber() {
+        val printed = text(50.0, 88.0, 56.0, 95.0, fill = 4)
+        val spots = OutlineText.spots(PageDrawing(600.0, 800.0, emptyList(), staff, printed + word, emptyList()))
+        assertEquals(listOf(boxOf(printed)), spots.filter { it.kind == OutlineText.Kind.NUMBER }.map { it.box })
+        assertEquals(listOf(boxOf(word)), spots.filter { it.kind == OutlineText.Kind.WORDS }.map { it.box })
+    }
+
     @Test
     fun withoutAMetronomeNoteItsNumberIsWords() {
         val spots = OutlineText.spots(PageDrawing(600.0, 800.0, emptyList(), staff, number + word, emptyList()))

@@ -76,6 +76,25 @@ class MusicXmlWriterTest {
     }
 
     @Test
+    fun measuresAreNumberedAsThePdfPrintsThem() {
+        val pickup = listOf(placed(chord(Pitch(4, 4), type = NoteType.QUARTER, onset = Fraction.ZERO), 100.0))
+        val whole = listOf(placed(chord(Pitch(4, 4), type = NoteType.WHOLE, onset = Fraction.ZERO), 100.0))
+        // a pickup, then systems starting at ranks 2, 3 and 4 with the numbers [printed] over them
+        fun numbers(vararg printed: Int?) = parse(MusicXmlWriter.write(ScoreReading(listOf(Part(1)), listOf(
+            ScoreMeasure(1, 0, newSystem = true, newPage = true, staves = listOf(staff(1, pickup))),
+        ) + printed.mapIndexed { i, n -> ScoreMeasure(i + 2, 0, newSystem = true, newPage = false, staves = listOf(staff(1, whole)), printed = n) })))
+            .all("measure").map { it.getAttribute("number") }
+        // the PDF counts the pickup as measure 1: so does the MusicXML
+        assertEquals(listOf("1", "2", "3", "4"), numbers(2, 3, 4))
+        // it counts it as 0
+        assertEquals(listOf("0", "1", "2", "3"), numbers(1, 2, 3))
+        // one misread number does not count against the two others
+        assertEquals(listOf("0", "1", "2", "3"), numbers(1, 7, 3))
+        // none printed: a pickup is measure 0
+        assertEquals(listOf("0", "1", "2", "3"), numbers(null, null, null))
+    }
+
+    @Test
     fun aVoiceLongerThanItsMeasureIsCutAtItsEnd() {
         val g3 = Pitch(4, 3)
         // in 3/4: four quarters (the fourth starts at the end), and a half note from beat 2.5 crossing it

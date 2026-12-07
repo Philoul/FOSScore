@@ -177,6 +177,14 @@ for the maintainer.
 The Tab 3 is tested with a local build of `proto/pdf-to-musicxml` with the branch being worked
 on merged in (not pushed as a work branch).
 
+The reader's version (`READER_VERSION`, in the app's `PdfToMusicXml.kt`) is bumped once per change
+shared with users (a pull request merged), never for each fix tried on a test device. A
+development build stamps what it reads with the hash of the reader's sources too
+(`READER_STAMP`, "5-dev.d1ecdd71"), so a test device reads its PDFs again at every change of the
+reader: put `fosscore.devReader=true` in `local.properties` (never committed), or pass
+`-Pfosscore.devReader=true`. The branches other than the pull request's do not bump it; a merge
+keeps the receiving branch's number.
+
 ## Reading problems reported (maintainer's tests on the Tab 3)
 
 Kept here as they are reported; worked on in the order that helps playback most, not the order
@@ -288,7 +296,7 @@ the benchmark before it is installed.
 | 103 | Né en 17 à Leidenstadt (comparative view) | measures 5 and 6: "rall." and "a tempo" not read, but the "a" of "a tempo" under the voice | not looked at yet | open |
 | 104 | Né en 17 à Leidenstadt (comparative view) | measure 5, the piano's right hand: the octave line (8va) over the fermata not read | not looked at yet | open |
 | 105 | Né en 17 à Leidenstadt (comparative view) | measure 6, the piano's right hand: two eighths more in the music read | not looked at yet | open |
-| 106 | Né en 17 à Leidenstadt (comparative view) | the measures of the music read numbered one past the PDF's | a pickup was measure 1 | 2026-12-07: a first measure shorter than its time is measure 0 (implicit), as the PDF numbers it |
+| 106 | Né en 17 à Leidenstadt (comparative view) | the measures of the music read numbered one past the PDF's | a pickup was measure 1 | 2026-12-07: the measures numbered as the PDF prints them: the number over a system's clef (the most of the first three agree) gives the shift, read by OCR on a PDF printed without fonts; when none is printed, a first measure shorter than its time is measure 0 (implicit) |
 | 31 | Pas de boogie woogie (MusicXML view) | the arpeggios of the start, across several voices, read wrong | the right hand of an arpeggio going on from the left hand started with it (13/16 of a measure); small choir notes read as grace notes; an eighth rest in a whole note's voice; two whole notes side by side played one after the other | fixed 2026-11-21 (reader 28): time runs left to right on a piano's two staves; every voice fills its measure (an event moves to the voice it makes fit); small notes leading to no normal note are a voice; whole notes side by side are struck together; rests beside both stems tell the voices. Overflowing measures 9 -> 4 (14, 17, 47, 87 left) |
 
 Speed requirement (maintainer, 2026-11-18): reading must go faster than the music at the

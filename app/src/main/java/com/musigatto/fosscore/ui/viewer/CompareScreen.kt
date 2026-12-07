@@ -228,7 +228,8 @@ internal class Comparison private constructor(
     private suspend fun musicStrip(index: Int, line: PdfLine, scale: Float, pdfWidth: Int): Bitmap? {
         val music = music ?: return null
         if (index >= music.pageCount) return null
-        val picture = music.render(index, width, width * PAGE_TALL) ?: return null
+        // drawn twice as fine as shown: its measures stretched or shrunk, its lines stay thin and sharp
+        val picture = music.render(index, width * SHARPER, width * SHARPER * PAGE_TALL) ?: return null
         // the measures of the page: known once it is drawn (read from its SVG)
         var geometry = music.geometry(index)
         var waited = 0
@@ -238,9 +239,9 @@ internal class Comparison private constructor(
             geometry = music.geometry(index)
         }
         val measures = geometry?.measures ?: return null
-        val cut = slices(line, scale, pdfWidth.toFloat(), measures, picture.width / geometry.width, picture.width.toFloat())
+        val cut = slices(line, scale, measures, picture.width / geometry.width, picture.width.toFloat())
         if (cut.isEmpty()) return null
-        val out = Bitmap.createBitmap(pdfWidth, picture.height, Bitmap.Config.ARGB_8888)
+        val out = Bitmap.createBitmap(pdfWidth, (picture.height / SHARPER).coerceAtLeast(1), Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
         val paint = Paint(Paint.FILTER_BITMAP_FLAG)
         for (s in cut) {
@@ -248,7 +249,7 @@ internal class Comparison private constructor(
             canvas.drawBitmap(
                 picture,
                 Rect(s.fromLeft.toInt(), 0, s.fromRight.toInt(), picture.height),
-                RectF(s.toLeft, 0f, s.toRight, picture.height.toFloat()),
+                RectF(s.toLeft, 0f, s.toRight, out.height.toFloat()),
                 paint,
             )
         }
@@ -305,6 +306,9 @@ internal class Comparison private constructor(
 
         // a page drawn as wide as the screen: the hole it is drawn in is that many widths high
         private const val PAGE_TALL = 4
+
+        // the music's line drawn this many times finer than shown
+        private const val SHARPER = 2
 
         private const val GEOMETRY_WAIT_MS = 3000
         private const val GEOMETRY_POLL_MS = 50L

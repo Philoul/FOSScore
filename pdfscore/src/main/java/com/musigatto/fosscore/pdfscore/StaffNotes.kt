@@ -167,7 +167,35 @@ object StaffNotes {
                     count++
                 }
             }
-        return count >= MIN_DASHES
+        return count >= MIN_DASHES || hookAfter(digit, page.lines, page.shapes) != null
+    }
+
+    /**
+     * Where a short octave line ends, drawn as outlines: its "8" with the letters after it ("va",
+     * "vb", raised), then only a hook, no dashes (Né en 17 à Leidenstadt, measure 5: an "8va" over
+     * one note, not read, the note an octave low); null when the digit has no such hook. The letters
+     * tell it from a tuplet's "8", whose bracket ends in hooks too.
+     */
+    private fun hookAfter(digit: DrawnGlyph, lines: List<DrawnLine>, shapes: List<DrawnShape>): Double? {
+        val box = digit.box
+        val h = box.height
+        // the letters, smaller and raised, one close after the other
+        var end = box.right
+        var letters = 0
+        shapes.filter { it.curved && it.box.top >= box.top - 0.3 * h && it.box.bottom <= box.centerY + 0.2 * h && it.box.left >= box.right - 0.1 * h }
+            .sortedBy { it.box.left }.forEach { letter ->
+                if (letter.box.left - end <= 0.6 * h) {
+                    end = maxOf(end, letter.box.right)
+                    letters++
+                }
+            }
+        if (letters == 0) return null
+        // the hook: a short stroke up or down, one end at the letters' height
+        return lines.filter { line ->
+            line.isVertical && line.length in 0.2 * h..2.0 * h &&
+                (minOf(line.y1, line.y2) in box.top - 0.3 * h..box.bottom + 0.3 * h || maxOf(line.y1, line.y2) in box.top - 0.3 * h..box.bottom + 0.3 * h) &&
+                line.x1 in end..end + 1.5 * h
+        }.minOfOrNull { it.x1 }
     }
 
     /**
@@ -378,7 +406,7 @@ object StaffNotes {
                         count++
                     }
                 }
-            if (count < MIN_DASHES) return@mapNotNull null
+            if (count < MIN_DASHES) end = maxOf(end, hookAfter(digit, lines, shapes) ?: return@mapNotNull null)
             (digit.box.left - space..end) to (if (under) -1 else 1)
         }
         return outlined + symbols.mapNotNull { glyph ->

@@ -268,6 +268,26 @@ class StaffNotesTest {
     }
 
     /**
+     * A short "8va" drawn as outlines, over one note: its "8", its raised letters, then only a hook,
+     * no dashes (Né en 17 à Leidenstadt, measure 5: not read, the note an octave low). Without the
+     * letters, an "8" and a hook are a tuplet's number and bracket.
+     */
+    @Test
+    fun aShortOttavaDrawnAsOutlinesEndsAtItsHook() {
+        val top = 100.0
+        val eight = DrawnGlyph("tuplet8", Box(95.0, top - 3.5 * space, 99.0, top - 2 * space))
+        fun letter(l: Double) = DrawnShape(listOf(Point(l, top - 3.4 * space), Point(l + 2, top - 3.4 * space), Point(l + 2, top - 2.8 * space), Point(l, top - 2.8 * space)), curved = true, fill = 9)
+        val hook = DrawnLine(107.0, top - 3.4 * space, 107.0, top - 2.6 * space, 0.7)
+        fun octaves(shapes: List<DrawnShape>): List<Int> {
+            val glyphs = listOf(gClef(55.0, top), eight, head(100.0, top), head(120.0, top))
+            val page = PageDrawing(600.0, 800.0, glyphs, staffLines(top) + hook, shapes, emptyList())
+            return StaffNotes.read(page, Staves.find(page)).single().single().notes.map { it.octaves }
+        }
+        assertEquals(listOf(1, 0), octaves(listOf(letter(99.5), letter(102.0))))
+        assertEquals(listOf(0, 0), octaves(emptyList()))
+    }
+
+    /**
      * An outlined "8" with its dashes between two staves is the octave line of the staff it is
      * closest to, not of the notes closest to it (Pas de boogie woogie, the "(8)" of measures
      * 48-52 over the piano: given to the voice above, its notes went an octave down).

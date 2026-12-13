@@ -71,7 +71,7 @@ object StaffNotes {
         val notes = assigned.entries.filter { isHead(it.key.name) }.map { (head, staff) -> withStem(head, page.lines) to staff }
         // an outlined "8va" (its "8" named a tuplet's number) is the octave line of the staff it is
         // closest to, not of the notes closest to it (between two staves: Pas de boogie woogie)
-        val octaveDigits = page.glyphs.filter { it.name in OCTAVE_DIGITS && dashedAfter(it, page) }
+        val octaveDigits = octaveDigits(page)
         for (digit in octaveDigits) staffOf(digit.box, staves.map { it.second })?.let { assigned[digit] = it }
         for (number in tupletNumbers(page.texts) + page.glyphs.filter { isTupletNumber(it.name) && it !in octaveDigits }) {
             notes.minByOrNull { (box, _) -> distance(box, number.box.centerX, number.box.centerY) }?.let { assigned[number] = it.second }
@@ -614,6 +614,19 @@ object StaffNotes {
         text.text.trim().takeIf { it.length == 1 && it[0] in '2'..'9' }?.let { digit ->
             DrawnGlyph("tuplet$digit", Box(text.x, text.y - 0.7 * text.size, text.x + 0.55 * text.size, text.y))
         }
+    }
+
+    /** The digits of a page that start an octave line drawn as outlines (its "8" named a tuplet's, a time's or a fingering's digit). */
+    private fun octaveDigits(page: PageDrawing): List<DrawnGlyph> = page.glyphs.filter { it.name in OCTAVE_DIGITS && dashedAfter(it, page) }
+
+    /**
+     * Where the "8va" of each octave line drawn as outlines is: its digit and the raised letters after
+     * it, which are no text to read (Né en 17 à Leidenstadt: read as a line of lyrics, "87)", and its
+     * "8" dropped as one of their letters).
+     */
+    internal fun octaveMarks(page: PageDrawing): List<Box> = octaveDigits(page).map { digit ->
+        val box = digit.box
+        Box(box.left, box.top - 0.3 * box.height, box.right + 1.5 * box.height, box.bottom)
     }
 
     /** A notehead, not the parenthesis drawn around one. */

@@ -69,6 +69,26 @@ class OutlineTextTest {
         assertEquals(listOf(boxOf(word)), spots.filter { it.kind == OutlineText.Kind.WORDS }.map { it.box })
     }
 
+    /**
+     * The "8va" of an octave line drawn as outlines is music, not text: read as a line of lyrics
+     * ("87)"), its "8" was dropped as one of their letters, and the octave lost (Né en 17 à
+     * Leidenstadt, measure 5).
+     */
+    @Test
+    fun anOctaveLinesEightVaIsNoText() {
+        // over the piano's right hand, right under a word under the voice ("rall."): taken for the
+        // next verse of its lyrics
+        val piano = top + 14 * space
+        val right = (0..4).map { DrawnLine(50.0, piano + it * space, 550.0, piano + it * space, 0.5) }
+        val rall = text(150.0, top + 6 * space, 170.0, top + 7.2 * space, fill = 6)
+        val eight = DrawnGlyph("tuplet8", Box(200.0, top + 7.4 * space, 204.0, top + 8.9 * space))
+        val va = text(204.5, top + 7.5 * space, 209.0, top + 8.1 * space, fill = 5)
+        val hook = DrawnLine(211.0, top + 7.5 * space, 211.0, top + 8.3 * space, 0.7)
+        val spots = OutlineText.spots(PageDrawing(600.0, 800.0, listOf(eight), staff + right + hook, rall + va, emptyList()))
+            .filter { spot -> spot.box.right > 200.0 }
+        assertEquals(emptyList<OutlineText.Spot>(), spots)
+    }
+
     @Test
     fun withoutAMetronomeNoteItsNumberIsWords() {
         val spots = OutlineText.spots(PageDrawing(600.0, 800.0, emptyList(), staff, number + word, emptyList()))

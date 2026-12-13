@@ -52,7 +52,8 @@ object OutlineText {
             line.takeIf { it.isNotEmpty() }?.reduce(::union)
         }.distinct().sortedBy { it.left }.map { Spot(it, Kind.METRONOME) }
         val endings = systems.flatMap { system -> endings(page, system.staves.first(), boxes) }.map { Spot(it, Kind.ENDING) }
-        val taken = (metronome + endings).map { it.box }
+        // an octave line's "8va" is music, not text
+        val taken = (metronome + endings).map { it.box } + StaffNotes.octaveMarks(page)
         val words = systems.flatMap { system ->
             val staff = system.staves.first()
             val space = staff.space

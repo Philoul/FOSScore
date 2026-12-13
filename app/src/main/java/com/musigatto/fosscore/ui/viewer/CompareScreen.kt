@@ -11,6 +11,7 @@ import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -20,7 +21,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -31,16 +33,21 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -50,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import com.musigatto.fosscore.FOSScoreApp
 import com.musigatto.fosscore.R
 import com.musigatto.fosscore.musicxml.LayoutSpec
+import com.musigatto.fosscore.musicxml.Onset
 import com.musigatto.fosscore.pdf.MAX_RENDER_PIXELS
 import com.musigatto.fosscore.pdf.MuPdfDoc
 import com.musigatto.fosscore.pdf.MuPdfLock
@@ -72,9 +80,11 @@ import java.io.File
 internal fun CompareScreen(pdf: File, key: String, title: String, playback: PlaybackViewModel, onClose: () -> Unit) {
     val context = LocalContext.current
     BackHandler(onBack = onClose)
+    // the tempo the music is written at, once the comparison is open: the band's tempo from it
+    var writtenBpm by remember { mutableStateOf<Double?>(null) }
     Surface(Modifier.fillMaxSize(), color = Color.White) {
-        // clear of the status and navigation bars (the app draws edge to edge)
-        Column(Modifier.fillMaxSize().systemBarsPadding()) {
+        // clear of the status bar (the app draws edge to edge); the band clears the navigation bar
+        Column(Modifier.fillMaxSize().statusBarsPadding()) {
             Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     stringResource(R.string.compare_title, title),
@@ -83,11 +93,6 @@ internal fun CompareScreen(pdf: File, key: String, title: String, playback: Play
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                // the score's own playback: the music heard as read, the bar across both strips
-                val playState by playback.state.collectAsState()
-                TextButton(onClick = { playback.playPause(emptySet()) }) {
-                    Text(if (playState == PlayState.PLAYING) "⏸" else "▶", style = MaterialTheme.typography.titleLarge)
-                }
                 TextButton(onClick = onClose) { Text(stringResource(R.string.compare_close)) }
             }
             BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
@@ -112,6 +117,16 @@ internal fun CompareScreen(pdf: File, key: String, title: String, playback: Play
                 }
                 val comparison = opened
                 DisposableEffect(comparison) { onDispose { comparison?.close() } }
+                LaunchedEffect(comparison) { writtenBpm = comparison?.writtenBpm }
+                val scope = rememberCoroutineScope()
+                // a long press on a measure: the music from there, as on the score (maintainer, 2026-12-13)
+                fun playFrom(line: Int, x: Float) {
+                    val shown = comparison ?: return
+                    scope.launch {
+                        val onsets = (playback.currentPlayback ?: playback.music())?.onsets ?: return@launch
+                        shown.startAt(line, x, onsets)?.let { playback.playFromMeasure(it) }
+                    }
+                }
                 when {
                     comparison == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                     comparison.lines.isEmpty() -> Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
@@ -129,18 +144,64 @@ internal fun CompareScreen(pdf: File, key: String, title: String, playback: Play
                             }
                         }
                         LazyColumn(Modifier.fillMaxSize(), state = list) {
-                            items(comparison.lines.size) { i -> CompareLine(comparison, i, bar?.takeIf { it.first == i }?.second) }
+                            items(comparison.lines.size) { i -> CompareLine(comparison, i, bar?.takeIf { it.first == i }?.second) { x -> playFrom(i, x) } }
                         }
                     }
                 }
             }
+            CompareBand(pdf, playback, writtenBpm)
         }
     }
 }
 
-/** Line [index] of the PDF, then the same line of its music just under it. */
+/**
+ * The score's own playback band, as over the score (maintainer, 2026-12-13): a comparison is
+ * often heard, so it is played again, from the start or the loop's, looped between A and B, at
+ * another tempo. Its options stay on the score's.
+ */
 @Composable
-private fun CompareLine(comparison: Comparison, index: Int, barX: Float?) {
+private fun CompareBand(pdf: File, playback: PlaybackViewModel, written: Double?) {
+    val context = LocalContext.current
+    val key = Uri.fromFile(pdf).toString()
+    val metronomeVm: MetronomeViewModel = viewModel(key = "metronome:$key", factory = MetronomeViewModel.factory(context, key))
+    val metronome by metronomeVm.settings.collectAsState()
+    val state by playback.state.collectAsState()
+    val loop by playback.loop.collectAsState()
+    val tempo by playback.tempo.collectAsState()
+    val clicking by playback.clicking.collectAsState()
+    val tick by playback.tick.collectAsState()
+    val bar by playback.bar.collectAsState()
+    val writtenBpm = written ?: DEFAULT_BPM
+    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).navigationBarsPadding()) {
+        PlaybackBand(
+            barText = bar?.let { stringResource(R.string.playback_bar, it + 1) },
+            state = state,
+            loop = loop,
+            bpm = bpmOf(tempo, writtenBpm),
+            minBpm = bpmOf(MIN_TEMPO_FACTOR, writtenBpm),
+            maxBpm = bpmOf(MAX_TEMPO_FACTOR, writtenBpm),
+            clicking = clicking,
+            tick = tick,
+            pulses = metronome.meter.pulses,
+            onPlayPause = { playback.playPause(emptySet()) },
+            onRestart = playback::restart,
+            onLoop = playback::toggleLoop,
+            onA = playback::tapA,
+            onB = playback::tapB,
+            onTempo = { playback.setTempo(factorOf(it, writtenBpm)) },
+            onOptions = null,
+            onMetronome = playback::toggleClicks,
+            onTap = { metronomeVm.tap()?.let { bpm -> playback.setTempo(factorOf(bpm, writtenBpm)) } },
+        )
+    }
+}
+
+/**
+ * Line [index] of the PDF, then the same line of its music just under it. A long press on it
+ * gives [onLongPress] its x, in the PDF strip's pixels.
+ */
+@Composable
+private fun CompareLine(comparison: Comparison, index: Int, barX: Float?, onLongPress: (Float) -> Unit) {
     val strips by produceState<Pair<Bitmap, Bitmap?>?>(null, comparison, index) {
         value = comparison.strips(index)
     }
@@ -151,7 +212,9 @@ private fun CompareLine(comparison: Comparison, index: Int, barX: Float?) {
         return
     }
     Column(
-        Modifier.fillMaxWidth().drawWithContent {
+        Modifier.fillMaxWidth()
+            .pointerInput(pdf) { detectTapGestures(onLongPress = { p -> onLongPress(p.x * pdf.width / size.width) }) }
+            .drawWithContent {
             drawContent()
             // the playback bar across both strips, where the PDF draws the notes heard
             barX?.let { x ->
@@ -188,7 +251,21 @@ internal class Comparison private constructor(
     private val space: Double,
     // where the reading placed each note: its PDF page and x (the page's units)
     private val notes: Map<String, Pair<Int, Double>> = emptyMap(),
+    // where the notes are on the PDF's pages: to play from a measure
+    private val places: CompanionPlaces? = null,
+    /** The tempo the music is written at, when it says. */
+    val writtenBpm: Double? = null,
 ) {
+    /**
+     * Where the music starts for a long press on line [index] at [x] (the PDF strip's pixels): the
+     * first time the measure there is played ([onsets]), as on the score ([measureStartAt]).
+     */
+    fun startAt(index: Int, x: Float, onsets: List<Onset>): Double? {
+        val line = lines.getOrNull(index) ?: return null
+        val geometry = places?.geometry(line.page) ?: return null
+        return measureStartAt(geometry, x / pdfScale(line.page), ((line.top + line.bottom) / 2).toFloat(), onsets)
+    }
+
     /** Where the playback bar stands while the notes [playing] sound: the line, and its x in the PDF strip's pixels. */
     fun barAt(playing: List<String>): Pair<Int, Float>? =
         barAt(lines, playing) { notes[it] }?.let { (line, x) -> line to (x * pdfScale(lines[line].page)).toFloat() }
@@ -305,7 +382,7 @@ internal class Comparison private constructor(
                 val geometry = places.geometry(page) ?: continue
                 for (id in geometry.noteIds) geometry.head(id)?.let { notes[id] = page to it.x.toDouble() }
             }
-            return Comparison(doc, music, pdfLines(measures), width, pdfScale, space, notes)
+            return Comparison(doc, music, pdfLines(measures), width, pdfScale, space, notes, places, music.info.tempo)
         }
 
         // Verovio's staff space at a scale of 100, in px

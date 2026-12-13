@@ -101,7 +101,8 @@ fun PlaybackBand(
     onA: () -> Unit,
     onB: () -> Unit,
     onTempo: (Int) -> Unit,
-    onOptions: () -> Unit,
+    // null: no options here (the comparative view)
+    onOptions: (() -> Unit)?,
     onMetronome: (() -> Unit)?,
     onTap: () -> Unit,
     modifier: Modifier = Modifier,
@@ -171,9 +172,9 @@ fun PlaybackBand(
                     modifier = Modifier.width(BAND_BAR_WIDTH),
                 )
             }
-            BandButton(stringResource(R.string.menu_playback), active = false, onClick = onOptions) { ToolIcon(ICON_OPTIONS) }
+            if (onOptions != null) BandButton(stringResource(R.string.menu_playback), active = false, onClick = onOptions) { ToolIcon(ICON_OPTIONS) }
         } else {
-            TextButton(onClick = onOptions) {
+            TextButton(onClick = onOptions ?: {}, enabled = onOptions != null) {
                 Text(stringResource(R.string.tempo_value, bpm), style = MaterialTheme.typography.labelLarge)
             }
         }

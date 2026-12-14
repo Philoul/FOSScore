@@ -322,6 +322,22 @@ class LyricsTest {
     }
 
     /**
+     * "a tempo" read as two words under the staff (Né en 17 à Leidenstadt, measure 5: its "a"
+     * sung): the "a" is of the direction, no lyric.
+     */
+    @Test
+    fun theAOfATempoReadApartIsNoLyric() {
+        val heads = listOf(head(100.0), head(130.0))
+        val under = top + 4 * space + 3 * space
+        val texts = listOf(
+            DrawnText("Je", "ocr-lyrics", 99.0, under, 8.0, width = 8.0),
+            DrawnText("a", "ocr-lyrics", 130.0, under, 8.0, width = 4.0),
+            DrawnText("tempo", "ocr-lyrics", 137.0, under, 8.0, width = 22.0),
+        )
+        assertEquals(listOf(Lyric("Je", Syllabic.SINGLE), null), sung(heads, texts))
+    }
+
+    /**
      * Words over a staff and a stray word read under it: the words over it are sung, never mixed
      * with the stray one (J'te l'dis quand même, measures 55-56: "fu" read under the staff took
      * the place of the words over it).

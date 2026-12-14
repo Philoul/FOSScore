@@ -44,6 +44,8 @@ object Directions {
      * lyric is sung there ([Lyrics]), but a line of words says how to play ("caisse claire",
      * "cresc."); they go under its upper staff. Accents and the like read as letters ("a", "TT")
      * are no words: a line of them has a word of three letters at least, and letters only.
+     * The tempo and expression words between the voice right over it and its upper staff ("rall.",
+     * "a tempo", among the voice's lyrics) go over that staff.
      */
     fun between(page: PageDrawing, system: StaffSystem): List<List<Direction>> {
         val voices = system.staves.indices.any { s -> system.braces.none { s in it } }
@@ -52,12 +54,15 @@ object Directions {
             val upper = system.staves[s]
             val lower = system.staves[s + 1]
             val space = upper.space
+            val over = system.staves.getOrNull(s - 1)?.takeIf { system.braces.none { (s - 1) in it } }?.let { voice ->
+                words(page.texts.filter { it.y > voice.bottom + 0.5 * space && it.y < upper.top && it.x >= upper.left && it.x <= upper.right }, space)
+            }.orEmpty()
             val texts = page.texts.filter { it.y > upper.bottom + 0.5 * space && it.y <= lower.top + 0.5 * space && it.x >= upper.left && it.x <= upper.right }
             val rows = mutableListOf<MutableList<DrawnText>>()
             for (text in texts.sortedBy { it.y }) {
                 rows.lastOrNull()?.takeIf { text.y - it.first().y <= ROW * space }?.add(text) ?: rows.add(mutableListOf(text))
             }
-            rows.flatMap { row ->
+            over + rows.flatMap { row ->
                 // the words of a row close to each other are one line of them
                 val lines = mutableListOf<MutableList<DrawnText>>()
                 for (text in row.sortedBy { it.x }) {
@@ -77,6 +82,35 @@ object Directions {
         return tokens.isNotEmpty() && tokens.all { t -> t.all { it.isLetter() || it in ".'’-" } } &&
             tokens.any { t -> t.count { it.isLetter() } >= 4 || t.trimEnd('.').lowercase() in SHORT_PLAYING }
     }
+
+    /**
+     * The tempo and expression words among [texts] (lyrics, chords around them), left to right: a
+     * word read apart from the one after it on its line ("a", "tempo") is one with it.
+     */
+    private fun words(texts: List<DrawnText>, space: Double): List<Words> {
+        val phrases = phrases(texts, space)
+        val followers = phrases.values.toSet()
+        return texts.filter { it !in followers }.mapNotNull { text ->
+            phrases[text]?.let { Words(text.x, text.text.trim() + " " + it.text.trim()) }
+                ?: Words(text.x, text.text.trim()).takeIf { isWords(text.text) }
+        }.sortedBy { it.x }
+    }
+
+    /**
+     * The words of [texts] that are no direction alone but are one with the word right after them
+     * on their line ("a" of "a tempo", read apart from the pixels), with that word: no lyrics.
+     */
+    fun phrases(texts: List<DrawnText>, space: Double): Map<DrawnText, DrawnText> = texts.filterNot { isWords(it.text) }.mapNotNull { text ->
+        val end = text.x + (text.width ?: (CHAR_WIDTH * text.size * text.text.length))
+        texts.filter { it !== text && abs(it.y - text.y) <= SAME_LINE * space && it.x > text.x && it.x - end <= PHRASE_GAP * space }
+            .minByOrNull { it.x }
+            ?.takeIf { isWords(text.text.trim() + " " + it.text.trim()) }
+            ?.let { text to it }
+    }.toMap()
+
+    // how far apart (in spaces) two words of one direction are, at most; how far off their line
+    private const val PHRASE_GAP = 1.5
+    private const val SAME_LINE = 0.3
 
     // the short words that say how to play
     private val SHORT_PLAYING = setOf("rit", "rall", "dim", "pizz", "arco", "sim", "solo", "cresc", "decresc", "accel")
@@ -103,8 +137,7 @@ object Directions {
                 ?.let { TempoMark(note.box.left, beat, dots, it) }
         }
         // the same words read twice at one place (outlines read as words and as a line of text): once
-        val words = page.texts.filter { over(it.y) && across(it.x) && isWords(it.text) }.map { Words(it.x, it.text.trim()) }
-            .sortedBy { it.x }
+        val words = words(page.texts.filter { over(it.y) && across(it.x) }, space)
             .fold(listOf<Words>()) { kept, w -> if (kept.any { it.text.equals(w.text, ignoreCase = true) && abs(it.x - w.x) <= TWICE * space }) kept else kept + w }
         val harmonies = harmonies(page.texts.filter { over(it.y) && across(it.x) }, space)
         val marks = page.glyphs.filter { over(it.box.bottom) && across(it.box.left) }.mapNotNull { glyph ->

@@ -224,4 +224,23 @@ class DirectionsTest {
         val piano = StaffSystem(listOf(staff(150.0), staff(200.0)), listOf(0..1))
         assertEquals(listOf(emptyList<Direction>(), emptyList()), Directions.between(page, piano))
     }
+
+    /**
+     * Words between a voice and the keyboard under it ("rall.", "a tempo": Né en 17 à Leidenstadt,
+     * measures 4-5, lost but for the "a" sung) say how to play the keyboard: over its upper staff.
+     * The words read apart ("a", "tempo") are one; a lyric on their line is none of them.
+     */
+    @Test
+    fun wordsBetweenAVoiceAndTheKeyboardUnderItAreTheKeyboards() {
+        fun staff(top: Double) = Staff((0..4).map { top + it * space }, 50.0, 550.0)
+        val system = StaffSystem(listOf(staff(100.0), staff(150.0), staff(200.0)), listOf(1..2))
+        val y = 136.0
+        val texts = listOf(
+            DrawnText("Ber-", "ocr-lyrics", 120.0, 128.0, 6.0, width = 15.0),
+            DrawnText("rall.", "ocr-lyrics", 300.0, y, 6.0, width = 15.0),
+            DrawnText("a", "ocr-lyrics", 380.0, y, 6.0, width = 4.0), DrawnText("tempo", "ocr-lyrics", 387.0, y, 6.0, width = 22.0),
+        )
+        val page = PageDrawing(600.0, 800.0, emptyList(), emptyList(), emptyList(), texts)
+        assertEquals(listOf(Words(300.0, "rall."), Words(380.0, "a tempo")), Directions.between(page, system)[1])
+    }
 }

@@ -41,7 +41,9 @@ object Lyrics {
         if (own.isEmpty()) return staves
         val others = singers.filter { staff -> own.none { it.top == staff.top && it.left == staff.left } }
         fun distance(text: DrawnText, staff: Staff) = maxOf(0.0, staff.top - text.y, text.y - staff.bottom)
-        val lyricLike = page.texts.filter { lyricLike(it, top) }
+        // the "a" of "a tempo" read apart is of the direction too
+        val phrased = Directions.phrases(page.texts, top.space).keys
+        val lyricLike = page.texts.filter { lyricLike(it, top) && it !in phrased }
         val byStaff = lyricLike
             .filter { text -> others.none { distance(text, it) < own.minOf { s -> distance(text, s) } } }
             .groupBy { text -> staffOf(text, staves) }

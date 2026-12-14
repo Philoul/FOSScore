@@ -96,7 +96,7 @@ object OutlineText {
                 // ("rall."): they may say how to play, never be sung
                 val voice = system.braces.none { s in it }
                 val overKeyboard = voice && system.braces.any { it.first == s + 1 && it.last > s + 1 }
-                val (kept, deeper) = verses(staff, staves, letters(staff), named(staff))
+                val (kept, deeper) = verses(staff, staves, letters(staff), named(staff), voice)
                 kept + if (overKeyboard) deeper.map { Spot(it.box, Kind.WORDS) } else emptyList()
             }
             // what is over the top staff is read too: whether it is sung (or chord symbols) is
@@ -120,15 +120,16 @@ object OutlineText {
     /**
      * The lines of lyrics under [staff] ([letters]: the page's; [named]: its letters named as
      * symbols), down to the staff under it ([staves]: the page's): the first within [LYRICS_REACH]
-     * of it, then the verses stacked under them, each right under the one before; and the lines
-     * deeper than those.
+     * of it ([LYRICS_LOW_REACH] for a [voice] with none nearer), then the verses stacked under
+     * them, each right under the one before; and the lines deeper than those.
      */
-    private fun verses(staff: Staff, staves: List<Staff>, letters: List<Box>, named: List<Box>): Pair<List<Spot>, List<Spot>> {
+    private fun verses(staff: Staff, staves: List<Staff>, letters: List<Box>, named: List<Box>, voice: Boolean): Pair<List<Spot>, List<Spot>> {
         val space = staff.space
         val from = staff.bottom + LYRICS_FROM * space
         val floor = minOf(staff.bottom + VERSES_REACH * space, (staves.filter { it.top > staff.bottom }.minOfOrNull { it.top } ?: Double.MAX_VALUE) - space)
         val lines = lyricLines(letters.filter { it.top >= from && it.bottom <= floor }, named, space, named.filter { it.top >= staff.bottom + SYMBOLS_FROM * space && it.bottom <= floor })
-        val kept = lines.filter { it.box.bottom <= staff.bottom + LYRICS_REACH * space }.toMutableList()
+        val kept = lines.filter { it.box.bottom <= staff.bottom + LYRICS_REACH * space }
+            .ifEmpty { if (!voice) emptyList() else lines.filter { it.box.bottom <= staff.bottom + LYRICS_LOW_REACH * space } }.toMutableList()
         for (line in lines.filter { it !in kept }.sortedBy { it.box.top }) {
             if (kept.isNotEmpty() && line.box.top <= kept.maxOf { it.box.bottom } + VERSE_GAP * space) kept += line
         }
@@ -403,9 +404,12 @@ object OutlineText {
     private const val REACH = 6.0
 
     // where lyrics are under a staff (spaces under its bottom line, as Lyrics reads them), and the
-    // widest gap between two syllables of one line (a long melisma)
+    // widest gap between two syllables of one line (a long melisma). With no line that near, the
+    // first one is looked for down to Lyrics' band: a voice's low notes push its lyrics down (5.7
+    // spaces, Leidenstadt measure 31, never read); marks there under lyrics nearer are no verse
     private const val LYRICS_FROM = 0.5
     private const val LYRICS_REACH = 5.5
+    private const val LYRICS_LOW_REACH = 6.0
     private const val LYRICS_GAP = 12.0
 
     // two outlines of a line of lyrics this close (spaces) are one syllable

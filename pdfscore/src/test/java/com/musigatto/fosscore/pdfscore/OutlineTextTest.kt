@@ -379,6 +379,18 @@ class OutlineTextTest {
     }
 
     /**
+     * Lyrics pushed down by a voice's low notes, 5.7 spaces under its staff (Né en 17 à
+     * Leidenstadt, measures 31-33 and 73-80, never sung): where [Lyrics] takes them, so read.
+     */
+    @Test
+    fun lyricsAsDeepAsLyricsAreTakenAreRead() {
+        val t = top + 4 * space + 5.7 * space - space
+        val verse = (0 until 4).flatMap { text(100.0 + 40 * it, t, 125.0 + 40 * it, t + space, fill = 100 + it) }
+        val lines = OutlineText.spots(PageDrawing(600.0, 800.0, emptyList(), staff, verse, emptyList()))
+        assertEquals(listOf(OutlineText.Kind.LYRICS to t + space), lines.map { it.kind to it.box.bottom })
+    }
+
+    /**
      * One fill whose outlines are on two verses (their hyphens drawn as one path) joins no two
      * lines: each outline is of the line it is on (J'ai encore rêvé d'elle, page 5: both verses
      * grown into one box were read as nothing).

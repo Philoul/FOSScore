@@ -91,7 +91,14 @@ object OutlineText {
                 box.left >= staff.left - staff.space && box.width <= LETTER * staff.space && box.height <= TALLEST * staff.space && taken.none { overlaps(it, box) }
             }
             fun named(staff: Staff) = (page.glyphs.map { it.box } + strokes).filter { it.left >= staff.left - staff.space && it.height <= TALLEST * staff.space }
-            val under = system.staves.flatMap { staff -> verses(staff, staves, letters(staff), named(staff)) }
+            val under = system.staves.flatMapIndexed { s, staff ->
+                // between a voice and the keyboard under it, a line deeper than its lyrics is words
+                // ("rall."): they may say how to play, never be sung
+                val voice = system.braces.none { s in it }
+                val overKeyboard = voice && system.braces.any { it.first == s + 1 && it.last > s + 1 }
+                val (kept, deeper) = verses(staff, staves, letters(staff), named(staff))
+                kept + if (overKeyboard) deeper.map { Spot(it.box, Kind.WORDS) } else emptyList()
+            }
             // what is over the top staff is read too: whether it is sung (or chord symbols) is
             // told by its words ([Lyrics]); a line of marks under a staff may look like lyrics here
             val over = lyricLines(letters(first).filter { box -> box.bottom <= first.top && box.top >= first.top - REACH * first.space }, named(first), first.space)
@@ -113,9 +120,10 @@ object OutlineText {
     /**
      * The lines of lyrics under [staff] ([letters]: the page's; [named]: its letters named as
      * symbols), down to the staff under it ([staves]: the page's): the first within [LYRICS_REACH]
-     * of it, then the verses stacked under them, each right under the one before.
+     * of it, then the verses stacked under them, each right under the one before; and the lines
+     * deeper than those.
      */
-    private fun verses(staff: Staff, staves: List<Staff>, letters: List<Box>, named: List<Box>): List<Spot> {
+    private fun verses(staff: Staff, staves: List<Staff>, letters: List<Box>, named: List<Box>): Pair<List<Spot>, List<Spot>> {
         val space = staff.space
         val from = staff.bottom + LYRICS_FROM * space
         val floor = minOf(staff.bottom + VERSES_REACH * space, (staves.filter { it.top > staff.bottom }.minOfOrNull { it.top } ?: Double.MAX_VALUE) - space)
@@ -124,7 +132,7 @@ object OutlineText {
         for (line in lines.filter { it !in kept }.sortedBy { it.box.top }) {
             if (kept.isNotEmpty() && line.box.top <= kept.maxOf { it.box.bottom } + VERSE_GAP * space) kept += line
         }
-        return lines.filter { it in kept }
+        return lines.partition { it in kept }
     }
 
     /**

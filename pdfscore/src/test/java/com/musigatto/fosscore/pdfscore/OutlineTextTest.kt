@@ -89,6 +89,23 @@ class OutlineTextTest {
         assertEquals(emptyList<OutlineText.Spot>(), spots)
     }
 
+    /**
+     * A word between a voice and the piano under it, deeper than its lyrics are looked for ("rall."
+     * 6.1 spaces under the voice: Né en 17 à Leidenstadt, measure 7, never read): read as words,
+     * which may say how to play but are never sung.
+     */
+    @Test
+    fun aWordDeepBetweenAVoiceAndItsPianoIsWords() {
+        val upper = top + 15 * space
+        val lower = top + 25 * space
+        val pianoLines = listOf(upper, lower).flatMap { t -> (0..4).map { DrawnLine(50.0, t + it * space, 550.0, t + it * space, 0.5) } }
+        val system = listOf(DrawnLine(50.0, top, 50.0, lower + 4 * space, 0.5))
+        val brace = DrawnGlyph("brace", Box(42.0, upper - 1.0, 48.0, lower + 4 * space + 1.0))
+        val rall = text(150.0, top + 9.9 * space, 170.0, top + 10.1 * space + space, fill = 7)
+        val spots = OutlineText.spots(PageDrawing(600.0, 800.0, listOf(brace), staff + pianoLines + system, rall, emptyList()))
+        assertEquals(listOf(OutlineText.Kind.WORDS to boxOf(rall)), spots.map { it.kind to it.box })
+    }
+
     @Test
     fun withoutAMetronomeNoteItsNumberIsWords() {
         val spots = OutlineText.spots(PageDrawing(600.0, 800.0, emptyList(), staff, number + word, emptyList()))

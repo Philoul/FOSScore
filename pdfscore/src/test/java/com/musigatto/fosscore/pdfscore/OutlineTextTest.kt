@@ -472,6 +472,21 @@ class OutlineTextTest {
         assertEquals(listOf(Box(400.0, top - 2 * space, 429.0, top - space)), spots.filter { it.kind == OutlineText.Kind.WORDS }.map { it.box })
     }
 
+    /**
+     * A chord whose letters are all named as symbols, a "B" as a tuplet's 8 and its raised flat
+     * as a flat, is read all the same: an accidental never follows a tuplet's number, raised by
+     * it (Né en 17 à Leidenstadt, measures 62 and 64: the B♭ was never read). A tuplet's number
+     * alone is still no text.
+     */
+    @Test
+    fun aChordAllNamedAsSymbolsIsRead() {
+        val b = DrawnGlyph("tuplet8", Box(200.0, top - 2.4 * space, 205.7, top - space))
+        val flat = DrawnGlyph("accidentalFlat", Box(206.4, top - 2.8 * space, 209.2, top - 1.4 * space))
+        val tuplet = DrawnGlyph("tuplet3", Box(300.0, top - 2.4 * space, 303.0, top - space))
+        val spots = OutlineText.spots(PageDrawing(600.0, 800.0, listOf(b, flat, tuplet), staff, emptyList(), emptyList()))
+        assertEquals(listOf(Box(200.0, top - 2.8 * space, 209.2, top - space)), spots.filter { it.kind == OutlineText.Kind.LYRICS }.map { it.box })
+    }
+
     /** Words over the music ("To Coda") read from the pixels are directions, not lyrics. */
     @Test
     fun wordsReadAreDirections() {

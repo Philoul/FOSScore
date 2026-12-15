@@ -82,7 +82,16 @@ object OutlineText {
         // and so are the letters drawn as short lines (an "l")
         val strokes = letterLines(page.lines, staves.first().space)
             .map { Box(minOf(it.x1, it.x2) - it.width / 2, minOf(it.y1, it.y2), maxOf(it.x1, it.x2) + it.width / 2, maxOf(it.y1, it.y2)) }
-        val pieces = page.shapes.map { it.box }
+        // a chord whose letters are all named as symbols ("B♭" as a tuplet's 8 and a flat) is a
+        // letter all the same: an accidental never follows a tuplet's number, raised by it
+        val namedChords = page.glyphs.filter { it.name?.startsWith("tuplet") == true }.mapNotNull { digit ->
+            val space = staves.minBy { abs(it.top - digit.box.bottom) }.space
+            page.glyphs.firstOrNull { sign ->
+                sign.name in ACCIDENTALS && sign.box.left >= digit.box.right - SIGN_GAP * space && sign.box.left <= digit.box.right + SIGN_GAP * space &&
+                    sign.box.bottom <= digit.box.bottom - SIGN_RAISED * space
+            }?.let { union(digit.box, it.box) }
+        }
+        val pieces = page.shapes.map { it.box } + namedChords
         val lyrics = systems.flatMap { system ->
             val first = system.staves.first()
             // each outline a letter (or a letter's piece): one fill may draw letters of two verses
@@ -416,6 +425,11 @@ object OutlineText {
     // its letters (a whole word may be one fill of several outlines), and how far over its system
     // it may be, in spaces
     private const val GAP = 2.0
+
+    // a chord's raised sign named as an accidental: this near its letter (in spaces), its bottom this far over the letter's at least
+    private const val SIGN_GAP = 0.6
+    private const val SIGN_RAISED = 0.3
+    private val ACCIDENTALS = setOf("accidentalFlat", "accidentalSharp", "accidentalNatural")
     private const val TALLEST = 4.0
     private const val LETTER = 3.0
     private const val REACH = 6.0

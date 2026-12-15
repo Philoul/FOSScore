@@ -25,11 +25,22 @@ class ChordFitTest {
         assertEquals("Ebm7", ChordFit.choose(read("Em7"), notes).let { "${it.step}${if (it.alter == -1) "b" else ""}${it.written}" })
     }
 
-    /** A raised 7 the text reader did not see at all (Bbm7 read "Bbm"): the Ab under it says it. */
+    /** A raised 7 the text reader did not see at all (Bbm7 read "Bbm", its 7 left unread): the Ab under it says it. */
     @Test
     fun aSeventhMissedIsPutBackByTheNotes() {
         val notes = sounding(10 to 1.0, 1 to 1.0, 5 to 1.0, 8 to 1.0)
-        assertEquals("m7", ChordFit.choose(read("Bbm"), notes).written)
+        assertEquals("m7", ChordFit.choose(read("Bbm"), notes, unread = true).written)
+    }
+
+    /**
+     * A 7 is put back only where a raised mark was left unread after the chord: an "A" read whole
+     * stays an A, however much G the melody sings over it (Né en 17 à Leidenstadt, measures 29,
+     * 37 and 77: "A" became "A7").
+     */
+    @Test
+    fun noSeventhIsAddedToAChordReadWhole() {
+        val notes = sounding(9 to 1.0, 1 to 1.0, 4 to 1.0, 7 to 1.5)
+        assertEquals("", ChordFit.choose(read("A"), notes).written)
     }
 
     /** A chord read right stays as read: a passing note of the melody changes nothing. */

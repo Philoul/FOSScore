@@ -447,9 +447,13 @@ private fun containsImage(svg: ByteArray): Boolean {
  * second under it struck with it, not a grace note; 13: in a row of chords, a part not read as one
  * read again alone, drawn larger; 14: where each measure is drawn kept with the places, for the
  * comparative view; 15: and where its music starts; 16: a pickup numbered 0; 17: measures numbered as
- * the PDF prints them, a pickup 0 when it prints none).
+ * the PDF prints them, a pickup 0 when it prints none; 18: tempo words between a voice and its
+ * piano, deeper lyrics and words under a voice, a chord symbol's 7 put back only where a raised mark
+ * was left unread, one chord read twice written once, a lone capital among chords no lyric, a row
+ * of chords judged over its level and its parts read as nothing read again, a chord all named as
+ * symbols read, a chord's ties in the order of its heads, accents read and played).
  */
-internal const val READER_VERSION = 17
+internal const val READER_VERSION = 18
 
 /**
  * What this reader stamps on what it reads, and reads again what another stamp is on: its version

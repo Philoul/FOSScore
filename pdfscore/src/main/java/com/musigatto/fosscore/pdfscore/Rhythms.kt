@@ -25,7 +25,7 @@ data class MeasureReading(val index: Int, val events: List<PlacedEvent>, val lyr
  * Reads how long each note and rest of a staff lasts, and in which voice, from the symbols' names
  * and boxes and the page's lines and shapes only, so that a scan's blobs are read by the same code:
  * - a note's value from its head (whole, half, black), then the flags or beams at its stem's end;
- * - the augmentation dots after it, the staccato dots over or under it;
+ * - the augmentation dots after it, the staccato dots and accents over or under it;
  * - a rest's value from its symbol (a whole rest hangs from a line, a half rest sits on one);
  * - small notes are grace notes, unless struck with a normal note or rest (a cue line);
  * - two voices where notes with stems up and down are struck together, else one;
@@ -47,6 +47,9 @@ object Rhythms {
 
     /** A tie starts this far (in spaces) from its head's middle, towards the side it bulges to. */
     private const val TIE_SIDE = 0.25
+
+    /** How far (in spaces) an accent is from the heads or the stem's end of its note, at most. */
+    private const val ACCENT_REACH = 2.5
 
     /** What leaving a tie of a chord out costs, against giving it a head farther off (in points). */
     private const val LEFT_OUT = 1000.0
@@ -113,6 +116,8 @@ object Rhythms {
         beamMarks(drafts)
         arpeggios(drafts, reading.symbols, space)
         fermatas(drafts, reading.symbols, space)
+        // the page's accents: one between a keyboard's staves may be named with the other staff's symbols
+        accents(drafts, page.glyphs, space)
         val tuplets = tuplets(reading, page.lines, beams, space)
 
         // the chords each head is a note of (two, for a head shared by two stems)
@@ -186,14 +191,16 @@ object Rhythms {
         }
         // each tie's first note, and the note it ends on (null: over the line break)
         val starts = java.util.IdentityHashMap<StaffNote, StaffNote?>()
-        // the chord a tie starts from, and the way it bulges
-        fun side(tie: Tie) = chordOf(tie.start).ifEmpty { listOf(tie.start) }.first() to tie.bulge
-        val crowded = ties.filter { tie -> ties.any { it !== tie && it.start === tie.start && it.bulge == tie.bulge } }.map { side(it) }.toSet()
+        // the chord a tie starts from; two ties taken for one head, all the chord's ties are given its
+        // heads in their order, whichever way they bulge (one under a chord with a second, its lower
+        // head set off left, was taken for the head over it, tied already: Né en 17 à Leidenstadt, 15-19)
+        fun side(tie: Tie) = chordOf(tie.start).ifEmpty { listOf(tie.start) }.first()
+        val crowded = ties.filter { tie -> ties.any { it !== tie && it.start === tie.start } }.map { side(it) }.toSet()
         for (tie in ties.filter { side(it) !in crowded }) {
             val (ends, next) = ending(tie.right, tie.start)
             if (ends) starts[tie.start] = next
         }
-        // the ties of one chord bulging one way, given its heads in their order
+        // the ties of one chord, given its heads in their order
         for (group in ties.filter { side(it) in crowded }.groupBy { side(it) }.values) {
             val heads = chordOf(group.first().start).ifEmpty { listOf(group.first().start) }.sortedBy { it.head.box.centerY }
             val order = group.sortedBy { it.left.y }
@@ -246,6 +253,7 @@ object Rhythms {
         val grace: Boolean = false,
         var dots: Int = 0,
         var staccato: Boolean = false,
+        var accent: Boolean = false,
         /** The beams on its stem, from the outer one (at the stem's end) in. */
         val beams: List<Beam> = emptyList(),
         var beamMarks: List<BeamMark> = emptyList(),
@@ -535,6 +543,31 @@ object Rhythms {
      * (pressed against the outer head, it can overlap its edge), and close: in the space next to
      * the outer head, or just past the stem's end.
      */
+    /**
+     * The accents (">") of the chords: each is the nearest chord's whose heads it stands over or
+     * under (its middle in their width) or by whose stem's end it stands, not far from them.
+     */
+    private fun accents(drafts: List<Draft>, glyphs: List<DrawnGlyph>, space: Double) {
+        val chords = drafts.filter { !it.rest }
+        for (accent in glyphs.filter { it.name?.startsWith("articAccent") == true }) {
+            val box = accent.box
+            fun gap(y: Double) = if (y < box.top) box.top - y else if (y > box.bottom) y - box.bottom else 0.0
+            chords.mapNotNull { chord ->
+                val heads = chord.box
+                // over or under the heads, not on them
+                val byHeads = (box.bottom <= heads.top + 0.25 * space || box.top >= heads.bottom - 0.25 * space) &&
+                    box.centerX >= heads.left - 0.5 * space && box.centerX <= heads.right + 0.5 * space
+                val stem = chord.stemLine
+                val byStem = stem != null && abs(box.centerX - stem.x1) <= 1.0 * space
+                val near = listOfNotNull(
+                    if (byHeads) minOf(gap(heads.top), gap(heads.bottom)) else null,
+                    if (byStem && stem != null) minOf(gap(stem.y1), gap(stem.y2)) else null,
+                ).minOrNull()
+                near?.takeIf { it <= ACCENT_REACH * space }?.let { chord to it }
+            }.minByOrNull { it.second }?.first?.accent = true
+        }
+    }
+
     private fun staccatoOf(dot: DrawnGlyph, chords: List<Draft>, space: Double): Draft? {
         val x = dot.box.centerX
         val y = dot.box.centerY
@@ -671,7 +704,7 @@ object Rhythms {
                     val notes = draft.notes.sortedBy { it.step }
                     Chord(
                         notes.map { it.pitch }, duration, draft.stem, time, voice, draft.grace,
-                        if (draft.staccato) setOf(Articulation.STACCATO) else emptySet(),
+                        listOfNotNull(Articulation.STACCATO.takeIf { draft.staccato }, Articulation.ACCENT.takeIf { draft.accent }).toSet(),
                         draft.beamMarks,
                         draft.notes.firstOrNull()?.octaves ?: 0,
                         // a head shared by two stems ties in the voice whose stem the note it ends on has

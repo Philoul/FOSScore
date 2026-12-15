@@ -346,7 +346,8 @@ object MusicXmlWriter {
                 val onStaff = staff?.let { "<staff>$it</staff>" }.orEmpty()
                 // the beams once, on the chord's first note (as MuseScore writes them)
                 val beams = event.beams.withIndex().joinToString("") { (level, mark) -> "<beam number=\"${level + 1}\">${mark.musicXml}</beam>" }
-                val articulations = if (Articulation.STACCATO in event.articulations) "<articulations><staccato/></articulations>" else ""
+                val marks = listOfNotNull("<accent/>".takeIf { Articulation.ACCENT in event.articulations }, "<staccato/>".takeIf { Articulation.STACCATO in event.articulations })
+                val articulations = if (marks.isEmpty()) "" else marks.joinToString("", "<articulations>", "</articulations>")
                 event.pitches.forEachIndexed { k, pitch ->
                     // a tie stops on the note it was read to end on, else on the next note of its
                     // pitch (over a line break), and may start again there
@@ -381,7 +382,7 @@ object MusicXmlWriter {
                     if (cross) out.append("<notehead>x</notehead>")
                     out.append(onStaff)
                     if (k == 0) out.append(beams)
-                    // the tuplet, the staccato and the fermata once, on the chord's first note: Verovio draws one per note
+                    // the tuplet, the staccato, the accent and the fermata once, on the chord's first note: Verovio draws one per note
                     val notations = ties.joinToString("") { "<tied type=\"$it\"/>" } + (if (k == 0) tuplet + articulations else "") +
                         (if (event.arpeggiate) "<arpeggiate/>" else "") + (if (event.fermata && k == 0) FERMATA else "")
                     if (notations.isNotEmpty()) out.append("<notations>").append(notations).append("</notations>")

@@ -61,7 +61,7 @@ enum class BeamMark(val musicXml: String) {
 }
 
 /** A mark on the notes that says how to play them, not how long they are written. */
-enum class Articulation { STACCATO }
+enum class Articulation { STACCATO, ACCENT }
 
 /**
  * A silence. A [wholeMeasure] rest fills its measure whatever its length (its [duration] is a whole);

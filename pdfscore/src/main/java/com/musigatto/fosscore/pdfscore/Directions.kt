@@ -189,6 +189,8 @@ object Directions {
             val row = rows.lastOrNull()?.takeIf { word.first.first - it.first().first.first <= ROW * space }
             if (row != null) row += word else rows += mutableListOf(word)
         }
+        /** A chord as read: from a text of [signs] characters, a mark taken for a sign in it if [guessed]. */
+        data class Read(val harmony: Harmony, val signs: Int, val guessed: Boolean)
         val found = rows.flatMap { row ->
             val ordered = row.sortedBy { it.first.second }
             // a row of chords may say how to play too ("rall.", "a tempo"): those words are no chords
@@ -202,19 +204,30 @@ object Directions {
                 // where it stands: a little into it, up to its middle, as a chord written centred
                 // over its beat may start left of it, before the barline of its measure (Gb/Ab
                 // over measure 53 of J'ai encore rêvé d'elle went into 52)
-                Harmony(start + minOf(chord.length * char / 2, CHORD_INSET * space), symbol, pixels && raisedAfter(start + chord.substringBefore('/').length * char, start, y, space, drawn))
+                val harmony = Harmony(start + minOf(chord.length * char / 2, CHORD_INSET * space), symbol, pixels && raisedAfter(start + chord.substringBefore('/').length * char, start, y, space, drawn))
+                Read(harmony, chord.length, chord.any { it in GUESSED })
             }
         }
         // one chord read twice, with more of its signs one time ("Bm’" and "Bm"), is as read with
         // them; and it left a mark unread if either reading did (a word read alone has no width:
-        // its end guessed short of the mark)
-        return found.sortedBy { it.x }.fold(listOf()) { kept, h ->
-            val same = kept.indexOfFirst { abs(it.x - h.x) <= TWICE * space && sameChord(it.chord, h.chord) }
-            if (same < 0) return@fold kept + h
+        // its end guessed short of the mark). Read once with a mark guessed a sign ("A’", a flat)
+        // and once with as many signs read ("A4"), it is as read: the guess was wrong
+        return found.sortedBy { it.harmony.x }.fold(listOf<Read>()) { kept, read ->
+            val h = read.harmony
+            val same = kept.indexOfFirst {
+                abs(it.harmony.x - h.x) <= TWICE * space &&
+                    (sameChord(it.harmony.chord, h.chord) || it.harmony.chord.step == h.chord.step && it.guessed != read.guessed)
+            }
+            if (same < 0) return@fold kept + read
             val other = kept[same]
-            val fuller = if (h.chord.written.length > other.chord.written.length) h.copy(x = other.x) else other
-            kept.toMutableList().also { it[same] = fuller.copy(unread = other.unread || h.unread) }
-        }
+            val fuller = when {
+                sameChord(other.harmony.chord, h.chord) -> if (h.chord.written.length > other.harmony.chord.written.length) read else other
+                read.signs != other.signs -> if (read.signs > other.signs) read else other
+                else -> if (read.guessed) other else read
+            }
+            val unread = other.harmony.unread || h.unread
+            kept.toMutableList().also { it[same] = fuller.copy(harmony = fuller.harmony.copy(x = other.harmony.x, unread = unread)) }
+        }.map { it.harmony }
     }
 
     /** Whether [a] and [b] are one chord read with fewer or more of its signs: one root, one bass, one's kind the start of the other's. */
@@ -271,6 +284,9 @@ object Directions {
 
     /** How near (in spaces) the same words or chord read twice are: one. */
     private const val TWICE = 1.5
+
+    /** The marks a text reader may give for a raised sign it misread (a flat, a 7): [ChordSymbols] guesses which. */
+    private const val GUESSED = "’'?P"
 
     /** How far under a row of chords (in spaces) a text is still on it. */
     private const val ROW = 1.0

@@ -30,6 +30,8 @@ class ChordSymbolsTest {
         // a flat read "P" (B♭ read "BP" in Né en 17 à Leidenstadt, A♭ "AP" in J'ai encore rêvé d'elle)
         assertEquals(ChordSymbol('B', -1, "", ChordSymbol.Kind.MAJOR), ChordSymbols.parse("BP"))
         assertEquals(ChordSymbol('A', -1, "m", ChordSymbol.Kind.MINOR), ChordSymbols.parse("APm"))
+        // the raised 2 of a sus read "?", much like it (Gsus2 read "Gsus?" in Né en 17 à Leidenstadt)
+        assertEquals("sus2", ChordSymbols.parse("Gsus?")?.written)
     }
 
     /**

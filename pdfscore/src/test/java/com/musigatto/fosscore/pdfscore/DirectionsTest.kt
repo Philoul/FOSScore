@@ -215,6 +215,24 @@ class DirectionsTest {
         assertEquals(listOf("m7", ""), read(emptyList(), texts).filterIsInstance<Harmony>().map { it.chord.written })
     }
 
+    /**
+     * One chord read twice at one place, once with a mark guessed a sign ("A’", its "’" a flat)
+     * and once with that sign read ("A4"), is the chord as read: the guess was its 4 (Né en 17 à
+     * Leidenstadt, measure 23: "A4 A A" for "A4 A"). Read once with no sign there ("B"), the guess
+     * stays ("B’", a B♭).
+     */
+    @Test
+    fun aChordReadTwiceIsOneAsReadRatherThanGuessed() {
+        val y = top - 2 * space
+        fun named(texts: List<DrawnText>) = read(emptyList(), texts).filterIsInstance<Harmony>().map { h ->
+            h.chord.step.toString() + (if (h.chord.alter == -1) "b" else "") + h.chord.written
+        }
+        val guessed = DrawnText("A’ A G", "ocr-lyrics", 100.0, y, 8.0, width = 60.0)
+        assertEquals(listOf("A4", "A", "G"), named(listOf(DrawnText("A4", "ocr", 100.0, y, 8.0), guessed)))
+        val flat = DrawnText("B’ A G", "ocr-lyrics", 100.0, y, 8.0, width = 60.0)
+        assertEquals(listOf("Bb", "A", "G"), named(listOf(DrawnText("B", "ocr", 100.0, y, 8.0), flat)))
+    }
+
     /** A run of chords read as one text, with its width: each chord at its share of it. */
     @Test
     fun aRunOfChordsIsSplitWhereEachIsWritten() {

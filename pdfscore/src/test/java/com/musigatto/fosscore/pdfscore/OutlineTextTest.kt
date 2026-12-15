@@ -483,7 +483,9 @@ class OutlineTextTest {
     /**
      * A letter of a line of lyrics named as a tuplet's number by its look (an "e" as a "6") is a
      * letter: two of them under measure 17 of J'ai encore rêvé d'elle made its last eighths a
-     * triplet (2026-12-04). Once the line is read, the digits in it go; one outside it stays.
+     * triplet (2026-12-04). Once the line is read, the digits in it go; one outside it stays. What
+     * went stays drawn, an outline: a chord's raised 4 so named was no more after its "A" (Né en 17
+     * à Leidenstadt, measure 11: "A4" read "A").
      */
     @Test
     fun aTupletsNumberInALineOfLyricsIsALetter() {
@@ -494,6 +496,7 @@ class OutlineTextTest {
         val page = PageDrawing(600.0, 800.0, listOf(inLine, overNotes, head), emptyList(), emptyList(), emptyList())
         val read = OutlineText.withLyrics(page, mapOf(line to listOf(Box(110.0, 278.0, 130.0, 286.0) to "si")))
         assertEquals(listOf(overNotes, head), read.glyphs)
+        assertEquals(listOf(inLine.box), read.shapes.map { it.box })
     }
 
     /**

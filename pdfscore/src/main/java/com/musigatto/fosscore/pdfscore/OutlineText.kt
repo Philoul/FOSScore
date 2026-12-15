@@ -191,14 +191,24 @@ object OutlineText {
      * [page] with the words read in each line of lyrics ([read]: a line's box, its words' boxes and
      * texts), each a text of its own on its line's bottom, with its width: a lyric is placed by its middle.
      */
-    fun withLyrics(page: PageDrawing, read: Map<Box, List<Pair<Box, String>>>): PageDrawing = PageDrawing(
-        page.width, page.height,
-        // a digit in a line of lyrics read is one of its letters, named a tuplet's number by its look
-        page.glyphs.filterNot { glyph ->
+    fun withLyrics(page: PageDrawing, read: Map<Box, List<Pair<Box, String>>>): PageDrawing {
+        // a digit in a line of lyrics read is one of its letters, named a tuplet's number by its
+        // look: no symbol, but drawn all the same (a chord's raised 4 or 7 after its letters)
+        val letters = page.glyphs.filter { glyph ->
             glyph.name?.startsWith("tuplet") == true &&
                 read.any { (line, words) -> words.any { it.second.isNotBlank() } && glyph.box.centerX in line.left..line.right && glyph.box.centerY in line.top..line.bottom }
+        }.toSet()
+        return withLyrics(page, read, letters)
+    }
+
+    private fun withLyrics(page: PageDrawing, read: Map<Box, List<Pair<Box, String>>>, letters: Set<DrawnGlyph>): PageDrawing = PageDrawing(
+        page.width, page.height,
+        page.glyphs.filterNot { it in letters },
+        page.lines,
+        page.shapes + letters.map { glyph ->
+            val box = glyph.box
+            DrawnShape(listOf(Point(box.left, box.top), Point(box.right, box.top), Point(box.right, box.bottom), Point(box.left, box.bottom)), false)
         },
-        page.lines, page.shapes,
         page.texts + read.flatMap { (line, words) ->
             val small = words.any { (_, text) -> text.any { it.isLowerCase() } }
             words.filter { it.second.isNotBlank() }.map { (box, text) -> DrawnText(cased(text.trim(), small), LYRICS_FONT, box.left, line.bottom, line.height, box.width) }

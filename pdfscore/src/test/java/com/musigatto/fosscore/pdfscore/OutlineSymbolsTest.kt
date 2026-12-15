@@ -74,6 +74,23 @@ class OutlineSymbolsTest {
         assertEquals(listOf(100.0), named.glyphs.filter { it.name == "keyboardPedalPed" }.map { it.box.centerX })
     }
 
+    /**
+     * An accent (">") drawn as an outline by a note is named when it looks much like one (Né en 17
+     * à Leidenstadt, printed without its fonts: its accents scored 0.85, the next guess 0.63, and
+     * none was read); a mark that looks like one only a little is not.
+     */
+    @Test
+    fun anAccentIsNamedWhenItLooksMuchLikeOne() {
+        fun chevron(x: Double, y: Double, s: Double) =
+            listOf(Point(x, y), Point(x + 1.6 * s, y + 0.45 * s), Point(x, y + 0.9 * s), Point(x, y + 0.75 * s), Point(x + 1.2 * s, y + 0.45 * s), Point(x, y + 0.15 * s), Point(x, y))
+        val accent = SymbolClassifier(listOf(FontSymbol("A", "articAccentAbove", listOf(chevron(0.0, 0.0, 1.0)))))
+        val drawn = listOf(chevron(100.0, top + 5.5 * space, space))
+        assertEquals(listOf("articAccentAbove"), OutlineSymbols(accent).name(page(drawn)).glyphs.map { it.name })
+        // a bar, a little like it
+        val bar = listOf(rect(200.0, top + 5.5 * space, 200.0 + 1.6 * space, top + 5.8 * space))
+        assertEquals(emptyList<String?>(), OutlineSymbols(accent).name(page(bar)).glyphs.map { it.name })
+    }
+
     /** The outlines of one fill are one symbol: a half note's head is its outline and its hole. */
     @Test
     fun theSubpathsOfOneFillAreOneSymbol() {

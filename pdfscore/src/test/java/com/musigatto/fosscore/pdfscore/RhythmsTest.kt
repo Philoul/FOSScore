@@ -597,6 +597,22 @@ class RhythmsTest {
      * A staccato over a note (its stem down) can sit at the height of the note before it: it is
      * the staccato of the note it is over, not a dot of the one before.
      */
+    /**
+     * An accent (">") under the head of a note with its stem up, or over the end of a stem, is that
+     * note's (Né en 17 à Leidenstadt: its accents under the right hand were never read, nor
+     * played); a note with none has none.
+     */
+    @Test
+    fun anAccentByANoteIsItsAccent() {
+        val under = head(100.0, g4)
+        val plain = head(130.0, g4)
+        val overStem = head(160.0, g4)
+        fun accent(x: Double, y: Double) = DrawnGlyph("articAccentAbove", Box(x - 0.8 * space, y - 0.45 * space, x + 0.8 * space, y + 0.45 * space))
+        val glyphs = listOf(under, plain, overStem, accent(under.box.centerX, g4 + 1.6 * space), accent(overStem.box.right, g4 - stemLength - space))
+        val measure = read(glyphs, listOf(stemUp(under), stemUp(plain), stemUp(overStem))).single()
+        assertEquals(listOf(setOf(Articulation.ACCENT), emptySet(), setOf(Articulation.ACCENT)), measure.events.map { (it.event as Chord).articulations })
+    }
+
     @Test
     fun aStaccatoOverANoteIsNoDotOfTheNoteBefore() {
         val eighth = head(100.0, c5)

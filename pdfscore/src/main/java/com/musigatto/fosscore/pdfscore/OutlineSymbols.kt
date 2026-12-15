@@ -36,7 +36,10 @@ class OutlineSymbols(private val classifier: SymbolClassifier) {
                     ?.takeIf { !it.name.startsWith("met") || box.bottom < staff.top }
                     // a jump's sign must look like one: a false segno makes the music jump
                     ?.takeIf { !(it.name == "segno" || it.name.startsWith("coda")) || it.score >= JUMP_SIGN || (it.score >= DRAWN_SIGN && fill.size >= SIGN_OUTLINES) }
-                    // and a fermata: a tie's arc looks a little like one (0.6, a fermata 0.96 and over)
+                    // an accent must look much like one: a mark of the text by a note looks a little like one
+                    // (Né en 17 à Leidenstadt's accents 0.85, their next guess 0.63)
+                    ?.takeIf { !it.name.startsWith("articAccent") || it.score >= ACCENT_SIGN }
+                    // a fermata too: a tie's arc looks a little like one (0.6, a fermata 0.96 and over)
                     ?.takeIf { !it.name.startsWith("fermata") || it.score >= JUMP_SIGN }
                     // and a pedal's sign, under its staff: a false one holds every note after it
                     // (Pas de boogie woogie's "Ped." 0.86-0.87, the next guess 0.74)
@@ -95,6 +98,9 @@ class OutlineSymbols(private val classifier: SymbolClassifier) {
         /** The least score a segno or coda named by its look needs (real ones scored 0.82-0.91, a false one 0.71). */
         const val JUMP_SIGN = 0.8
 
+        /** The least score an accent named by its look needs (real ones scored 0.85, their next guess 0.63). */
+        const val ACCENT_SIGN = 0.75
+
         /**
          * Less is enough for a sign drawn in its parts, as a segno (its S, its two dots) or a coda
          * (its ring, its cross): at least [SIGN_OUTLINES] outlines. Pas de boogie woogie's segnos
@@ -146,7 +152,7 @@ class OutlineSymbols(private val classifier: SymbolClassifier) {
          * note and dot ("♩. = 60") over it only; a tuplet's number out of it only (it joins the
          * notes of a beam or a bracket, which a measure number or a fingering does not).
          */
-        private val NAMED = listOf("notehead", "accidental", "rest", "flag", "augmentationDot", "timeSig", "segno", "coda", "metNote", "metAugmentationDot", "tuplet", "fermata", "keyboardPedal")
+        private val NAMED = listOf("notehead", "accidental", "rest", "flag", "augmentationDot", "timeSig", "segno", "coda", "metNote", "metAugmentationDot", "tuplet", "fermata", "keyboardPedal", "articAccent")
 
         fun named(name: String): Boolean = NAMED.any { name.startsWith(it) } || name.contains("Clef")
 

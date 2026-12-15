@@ -298,7 +298,7 @@ private suspend fun readOutlineText(
     // the lines of lyrics: each drawn once, its syllables set apart in one picture, read word by
     // word, each word given back to its syllable's place
     val scale = OCR_DPI / POINTS_PER_INCH
-    val lyrics = lines.mapNotNull { spot ->
+    val spreads = lines.mapNotNull { spot ->
         val box = spot.box
         val margin = OCR_MARGIN * box.height
         val crop = pieceOf(box.left - margin, box.top - margin, box.right + margin, box.bottom + margin) ?: return@mapNotNull null
@@ -306,22 +306,26 @@ private suspend fun readOutlineText(
             val picture = spreadPicture(GrayCrop(crop.width, crop.height, crop.pixels), box.left - margin, scale, spot, margin)
             reader.readWords(picture, OCR_DPI.toInt())
         }
-        val spread = OutlineText.spreadWords(spot, words.map { Triple(it.left / scale - margin, it.right / scale - margin, it.text) })
-        // in a row of chords, a part not read as one read again alone, drawn larger: a chord's small
-        // raised signs are read badly at the size lyrics are ("Cm7(b5) F7" read "Cm765) 7")
-        val placed = OutlineText.toReadAgain(spread).fold(spread) { read, i ->
+        box to OutlineText.spreadWords(spot, words.map { Triple(it.left / scale - margin, it.right / scale - margin, it.text) })
+    }.toMap()
+    // in a row of chords (judged over all the lines on its level: chords far apart are each a line),
+    // a part not read as one read again alone, drawn larger: a chord's small raised signs are read
+    // badly at the size lyrics are ("Cm7(b5) F7" read "Cm765) 7"), a "C" alone was read "[6"
+    val again = OutlineText.toReadAgain(spreads)
+    val lyrics = spreads.mapValues { (box, spread) ->
+        val placed = again[box].orEmpty().fold(spread) { read, i ->
             val (partBox, _) = read[i]
             val partMargin = OCR_MARGIN * partBox.height
             val dpi = OCR_DPI * READ_AGAIN_SCALE
             val part = lock {
                 withContext(work()) { doc.cropGray(index, dpi, partBox.left - partMargin, partBox.top - partMargin, partBox.right + partMargin, partBox.bottom + partMargin) }
             } as? MuPdfDoc.GrayPage ?: return@fold read
-            val again = withContext(work()) { reader.readLine(GrayCrop(part.width, part.height, part.pixels), dpi.toInt()) }?.trim()
-            if (again != null && ChordSymbols.parse(again) != null) read.toMutableList().also { it[i] = partBox to again } else read
+            val reread = withContext(work()) { reader.readLine(GrayCrop(part.width, part.height, part.pixels), dpi.toInt()) }?.trim()
+            if (reread != null && ChordSymbols.parse(reread) != null) read.toMutableList().also { it[i] = partBox to reread } else read
         }
         if (Log.isLoggable(LOG_TAG, Log.DEBUG)) Log.d(LOG_TAG, "page $index: lyrics read \"${placed.joinToString(" ") { it.second }}\"")
-        box to placed
-    }.toMap()
+        placed
+    }
     val read = spots.mapNotNull { spot ->
         val box = spot.box
         val margin = OCR_MARGIN * box.height

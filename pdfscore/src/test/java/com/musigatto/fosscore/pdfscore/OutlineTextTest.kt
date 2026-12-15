@@ -524,9 +524,30 @@ class OutlineTextTest {
     @Test
     fun aPartOfARowOfChordsNotReadAsOneIsReadAgain() {
         fun at(x: Double) = Box(x, 600.0, x + 20.0, 610.0)
-        assertEquals(listOf(1), OutlineText.toReadAgain(listOf(at(437.0) to "Cm765)", at(496.0) to "7")))
+        fun again(vararg words: Pair<Box, String>) = OutlineText.toReadAgain(mapOf(at(0.0) to words.toList())).values.single()
+        assertEquals(listOf(1), again(at(437.0) to "Cm765)", at(496.0) to "7"))
         // a row of chords read right, a line of lyrics: nothing read again
-        assertEquals(emptyList<Int>(), OutlineText.toReadAgain(listOf(at(437.0) to "Cm765)", at(496.0) to "F7")))
-        assertEquals(emptyList<Int>(), OutlineText.toReadAgain(listOf(at(100.0) to "A", at(130.0) to "la", at(160.0) to "claire", at(190.0) to "fon-")))
+        assertEquals(emptyList<Int>(), again(at(437.0) to "Cm765)", at(496.0) to "F7"))
+        assertEquals(emptyList<Int>(), again(at(100.0) to "A", at(130.0) to "la", at(160.0) to "claire", at(190.0) to "fon-"))
+    }
+
+    /**
+     * A row of chords is judged whole, its chords far apart each a line of its own: a lone "C" read
+     * "[6" and a "B♭" read "BP" are read again (Né en 17 à Leidenstadt, measure 67: no chord there).
+     * A line of lyrics under it is no part of it.
+     */
+    @Test
+    fun aRowOfChordsIsJudgedOverAllItsLines() {
+        fun at(x: Double, y: Double = 40.0) = Box(x, y, x + 12.0, y + 8.0)
+        val lines = mapOf(
+            at(83.0) to listOf(at(83.0) to "BP"), at(168.0) to listOf(at(168.0) to "[6"), at(255.0) to listOf(at(255.0) to "Dm"),
+            at(412.0) to listOf(at(412.0) to "F/C"), at(492.0) to listOf(at(492.0) to "C"),
+            at(80.0, 100.0) to listOf(at(80.0, 100.0) to "tais", at(110.0, 100.0) to "né"),
+        )
+        val again = OutlineText.toReadAgain(lines)
+        assertEquals(listOf(0), again[at(83.0)])
+        assertEquals(listOf(0), again[at(168.0)])
+        assertEquals(emptyList<Int>(), again[at(255.0)])
+        assertEquals(emptyList<Int>(), again[at(80.0, 100.0)])
     }
 }

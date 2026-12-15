@@ -179,13 +179,20 @@ object OutlineText {
     }
 
     /**
-     * The parts of a line read ([placed]: each its box and text) to read again alone, drawn larger:
-     * in a row of chord symbols, the parts not read as one. A chord's small raised signs are read
-     * badly at the size lyrics are: "Cm7(b5)" and "F7" side by side were read "Cm765) 7".
+     * The parts of each line read ([lines]: its box, each part's box and text) to read again alone,
+     * drawn larger: in a row of chord symbols, the parts not read as one. A chord's small raised
+     * signs are read badly at the size lyrics are: "Cm7(b5)" and "F7" side by side were read
+     * "Cm765) 7". The row is judged over all the lines on its level: chords far apart are each a
+     * line of their own, and one alone misread ("[6" for a "C") was no row.
      */
-    fun toReadAgain(placed: List<Pair<Box, String>>): List<Int> =
-        if (!ChordSymbols.isRow(placed.map { it.second })) emptyList()
-        else placed.indices.filter { ChordSymbols.parse(placed[it].second) == null }
+    fun toReadAgain(lines: Map<Box, List<Pair<Box, String>>>): Map<Box, List<Int>> {
+        val level = { a: Box, b: Box -> min(a.bottom, b.bottom) - max(a.top, b.top) >= 0.5 * min(a.height, b.height) }
+        return lines.mapValues { (box, placed) ->
+            val row = lines.filterKeys { level(it, box) }.values.flatten().sortedBy { it.first.left }
+            if (!ChordSymbols.isRow(row.map { it.second })) emptyList()
+            else placed.indices.filter { ChordSymbols.parse(placed[it].second) == null }
+        }
+    }
 
     /**
      * [page] with the words read in each line of lyrics ([read]: a line's box, its words' boxes and

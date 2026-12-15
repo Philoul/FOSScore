@@ -329,9 +329,10 @@ private fun containsImage(svg: ByteArray): Boolean {
  * the PDF prints them, a pickup 0 when it prints none; 6: tempo words between a voice and its
  * piano, a chord symbol's 7 put back only where a raised mark was left unread, one chord read
  * twice written once, a lone capital among chords no lyric, a chord's ties in the order of its
- * heads, accents read and played).
+ * heads, accents read and played; 7: a chord read twice, once guessed, as read; a raised 7 read as
+ * a flat its 7; a sus's 2 read "?" its 2).
  */
-internal const val READER_VERSION = 6
+internal const val READER_VERSION = 7
 
 /**
  * What this reader stamps on what it reads, and reads again what another stamp is on: its version

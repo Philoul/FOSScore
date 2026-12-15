@@ -72,7 +72,7 @@ object ChordSymbols {
     /** A measure's number written against the first chord ("25D"): the chord alone. */
     fun withoutNumber(word: String): String = word.dropWhile { it.isDigit() }.ifEmpty { word }
 
-    // The signs a text reader misreads, small and raised over the chord's line: a flat read "’" or
+    // The signs a text reader misreads, small and raised over the chord's line: a flat read "’", "P" or
     // "'" right after the root; the 4 of a sus read "*", a sharp read "*" elsewhere; a 7 read "?",
     // "’" or "'" after the root's sign or the chord's kind; a sharp read "4" and a flat read "6"
     // between the 7 and the note they alter (Bb745 for Bb7#5, Cm765 for Cm7(b5)), and a flat read
@@ -80,6 +80,7 @@ object ChordSymbols {
     // "1" before such an alteration (Cm1(>5)): no chord has a 1
     private fun mended(text: String): String = text.replace('♯', '#').replace('♭', 'b')
         .replace(Regex("""^([A-G])[’'](?=[^/]|$)"""), "$1b")
+        .replace(Regex("""^([A-G])P"""), "$1b")
         .replace("sus*", "sus4").replace('*', '#')
         .replace(Regex("""^([A-G][b#]?(?:maj|min|dim|aug|m|M)?)[?’']"""), "$17")
         .replace(Regex("""^([A-G][b#]?(?:maj|min|dim|aug|m|M)?)1(?=\(?[#b>’'64](?:5|9|11|13)\)?(?:$|/))"""), "$17")

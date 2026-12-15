@@ -27,6 +27,9 @@ class ChordSymbolsTest {
     fun aChordReadFromThePixelsHasItsSignsBack() {
         assertEquals(ChordSymbol('A', 0, "", ChordSymbol.Kind.MAJOR, 'C', 1), ChordSymbols.parse("A/C*"))
         assertEquals(ChordSymbol('B', -1, "m", ChordSymbol.Kind.MINOR), ChordSymbols.parse("B’m"))
+        // a flat read "P" (B♭ read "BP" in Né en 17 à Leidenstadt, A♭ "AP" in J'ai encore rêvé d'elle)
+        assertEquals(ChordSymbol('B', -1, "", ChordSymbol.Kind.MAJOR), ChordSymbols.parse("BP"))
+        assertEquals(ChordSymbol('A', -1, "m", ChordSymbol.Kind.MINOR), ChordSymbols.parse("APm"))
     }
 
     /**

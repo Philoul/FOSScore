@@ -174,6 +174,21 @@ class DirectionsTest {
         assertEquals(listOf(true, false), Directions.read(page, Staves.find(page)).single().filterIsInstance<Harmony>().map { it.unread })
     }
 
+    /**
+     * A chord read twice, as a word alone (no width: its end guessed short) and in its line (with
+     * its width), left its raised mark unread if either reading saw it (Né en 17 à Leidenstadt,
+     * measure 9: "Bm" for Bm7 kept the word's reading, the 7 unseen).
+     */
+    @Test
+    fun aChordReadTwiceKeepsTheMarkEitherReadingLeftUnread() {
+        val y = top - 2 * space
+        fun rect(l: Double, t: Double, r: Double, b: Double, fill: Int) = DrawnShape(listOf(Point(l, t), Point(r, t), Point(r, b), Point(l, b)), false, fill)
+        val shapes = listOf(rect(100.0, y - 8.0, 105.0, y, 1), rect(105.5, y - 5.5, 111.0, y, 2), rect(112.0, y - 9.0, 114.5, y - 4.0, 3))
+        val texts = listOf(DrawnText("Bm", "ocr", 100.0, y, 6.0), DrawnText("Bm", "ocr-lyrics", 100.0, y, 8.0, width = 12.0))
+        val page = PageDrawing(600.0, 800.0, listOf(clef, head), staffLines, shapes, texts)
+        assertEquals(listOf(true), Directions.read(page, Staves.find(page)).single().filterIsInstance<Harmony>().map { it.unread })
+    }
+
     /** A run of chords read as one text, with its width: each chord at its share of it. */
     @Test
     fun aRunOfChordsIsSplitWhereEachIsWritten() {

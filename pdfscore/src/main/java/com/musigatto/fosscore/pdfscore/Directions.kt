@@ -199,7 +199,16 @@ object Directions {
                 Harmony(start + minOf(chord.length * char / 2, CHORD_INSET * space), symbol, pixels && raisedAfter(start + chord.substringBefore('/').length * char, start, y, space, drawn))
             }
         }
-        return found.sortedBy { it.x }.fold(listOf()) { kept, h -> if (kept.any { it.chord == h.chord && abs(it.x - h.x) <= TWICE * space }) kept else kept + h }
+        // read twice, it left a mark unread if either reading did (a word read alone has no width:
+        // its end guessed short of the mark)
+        return found.sortedBy { it.x }.fold(listOf()) { kept, h ->
+            val same = kept.indexOfFirst { it.chord == h.chord && abs(it.x - h.x) <= TWICE * space }
+            when {
+                same < 0 -> kept + h
+                h.unread -> kept.toMutableList().also { it[same] = it[same].copy(unread = true) }
+                else -> kept
+            }
+        }
     }
 
     /**

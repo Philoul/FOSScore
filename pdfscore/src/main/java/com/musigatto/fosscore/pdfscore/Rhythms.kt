@@ -186,14 +186,16 @@ object Rhythms {
         }
         // each tie's first note, and the note it ends on (null: over the line break)
         val starts = java.util.IdentityHashMap<StaffNote, StaffNote?>()
-        // the chord a tie starts from, and the way it bulges
-        fun side(tie: Tie) = chordOf(tie.start).ifEmpty { listOf(tie.start) }.first() to tie.bulge
-        val crowded = ties.filter { tie -> ties.any { it !== tie && it.start === tie.start && it.bulge == tie.bulge } }.map { side(it) }.toSet()
+        // the chord a tie starts from; two ties taken for one head, all the chord's ties are given its
+        // heads in their order, whichever way they bulge (one under a chord with a second, its lower
+        // head set off left, was taken for the head over it, tied already: Né en 17 à Leidenstadt, 15-19)
+        fun side(tie: Tie) = chordOf(tie.start).ifEmpty { listOf(tie.start) }.first()
+        val crowded = ties.filter { tie -> ties.any { it !== tie && it.start === tie.start } }.map { side(it) }.toSet()
         for (tie in ties.filter { side(it) !in crowded }) {
             val (ends, next) = ending(tie.right, tie.start)
             if (ends) starts[tie.start] = next
         }
-        // the ties of one chord bulging one way, given its heads in their order
+        // the ties of one chord, given its heads in their order
         for (group in ties.filter { side(it) in crowded }.groupBy { side(it) }.values) {
             val heads = chordOf(group.first().start).ifEmpty { listOf(group.first().start) }.sortedBy { it.head.box.centerY }
             val order = group.sortedBy { it.left.y }

@@ -10,18 +10,21 @@ import com.musigatto.fosscore.pdfscore.music.Pitch
  * "Em7"), a raised 7 it did not see (Bbm7 read "Bbm"). Each chord symbol read is weighed against
  * the notes that sound under it, on every staff, until the next one; of what it may have been
  * written as ([variants]: its root's and its bass's flat or not, its 7 or not), the one these notes
- * fit best is kept, the one read winning unless another fits clearly better.
+ * fit best is kept, the one read winning unless another fits clearly better. A 7 is put back
+ * only where a raised mark was left unread after the chord ([Harmony.unread]): an "A" read
+ * whole is an A, whatever G the melody sings over it.
  */
 object ChordFit {
     /**
      * Of [read] and its [variants], the one the [notes] sounding under it fit best: each note a
      * pitch class (0 C to 11 B) and how long it sounds. A flat is put back where the [key] has
-     * one; a 7 added or taken away needs a clearer fit than a flat.
+     * one; a 7 added or taken away needs a clearer fit than a flat, and is added only where a
+     * raised mark after the chord was left [unread].
      */
-    fun choose(read: ChordSymbol, notes: List<Pair<Int, Double>>, key: Key? = null): ChordSymbol {
+    fun choose(read: ChordSymbol, notes: List<Pair<Int, Double>>, key: Key? = null, unread: Boolean = false): ChordSymbol {
         val readFit = fitOf(read, notes) ?: return read
         // each other reading by what it gains over the one read, less what it must gain to be taken
-        return variants(read, key).filter { it != read }
+        return variants(read, key, unread).filter { it != read }
             .map { it to (fitOf(it, notes) ?: readFit) - readFit - if (it.written != read.written) OTHER_WRITTEN else AS_READ }
             .filter { it.second > 0 }
             .maxByOrNull { it.second }?.first ?: read
@@ -92,9 +95,10 @@ object ChordFit {
 
     /**
      * What [read] may have been written as: its root's and bass's sign as read or as the [key]
-     * gives it (any flat or none without a key), its 7 or not.
+     * gives it (any flat or none without a key), its 7 or not (a 7, or a 4, added only where a
+     * raised mark after it was left [unread]).
      */
-    fun variants(read: ChordSymbol, key: Key? = null): List<ChordSymbol> {
+    fun variants(read: ChordSymbol, key: Key? = null, unread: Boolean = false): List<ChordSymbol> {
         val alters = { step: Char, alter: Int ->
             val keyed = key?.alter(Pitch.STEPS.indexOf(step))
             when {
@@ -104,7 +108,11 @@ object ChordFit {
             }
         }
         val writtens = listOf(read.written) + when {
-            read.written.none { it.isDigit() } && read.written in listOf("", "m") -> listOf(read.written + "7")
+            // a raised mark left unread after a chord is its 7; after one read with a sharp and no
+            // more, it may be a 4 read as that sharp (A4 read "A*")
+            unread && read.written == "" && read.alter == 1 && read.bassStep == null -> listOf("7", "4")
+            unread && read.written == "" -> listOf("7")
+            unread && read.written == "m" -> listOf("m7")
             read.written == "7" || read.written == "m7" -> listOf(read.written.dropLast(1))
             // a sus whose raised number was not read: a sus2 or a sus4 (a 7sus is a 7sus4)
             read.written == "sus" -> listOf("sus2", "sus4")
@@ -125,8 +133,9 @@ object ChordFit {
         val w = chord.written.replace("(", "").replace(")", "")
         val minor = (w.startsWith("m") && !w.startsWith("maj")) || w.startsWith("min") || w.startsWith("dim") || w.startsWith("ø")
         val third = when {
-            "sus2" in w -> 2
-            "sus" in w -> 5
+            "sus2" in w || chord.kind == ChordSymbol.Kind.SUSPENDED_SECOND -> 2
+            // a sus4 written with its 4 alone ("A4") too
+            "sus" in w || chord.kind == ChordSymbol.Kind.SUSPENDED_FOURTH -> 5
             minor -> 3
             else -> 4
         }
@@ -164,7 +173,7 @@ object ChordFit {
         val chosen = harmonies.indices.associate { i ->
             val from = starts[i]
             val to = starts.drop(i + 1).firstOrNull { it > from } ?: length
-            harmonies[i] to choose(harmonies[i].chord, notesOf(measure, from, to), measure.staves.firstOrNull()?.key)
+            harmonies[i] to choose(harmonies[i].chord, notesOf(measure, from, to), measure.staves.firstOrNull()?.key, harmonies[i].unread)
         }
         measure.copy(
             staves = measure.staves.map { staff ->

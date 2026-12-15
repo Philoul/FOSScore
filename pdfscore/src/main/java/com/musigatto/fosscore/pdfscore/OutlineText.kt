@@ -82,7 +82,16 @@ object OutlineText {
         // and so are the letters drawn as short lines (an "l")
         val strokes = letterLines(page.lines, staves.first().space)
             .map { Box(minOf(it.x1, it.x2) - it.width / 2, minOf(it.y1, it.y2), maxOf(it.x1, it.x2) + it.width / 2, maxOf(it.y1, it.y2)) }
-        val pieces = page.shapes.map { it.box }
+        // a chord whose letters are all named as symbols ("B♭" as a tuplet's 8 and a flat) is a
+        // letter all the same: an accidental never follows a tuplet's number, raised by it
+        val namedChords = page.glyphs.filter { it.name?.startsWith("tuplet") == true }.mapNotNull { digit ->
+            val space = staves.minBy { abs(it.top - digit.box.bottom) }.space
+            page.glyphs.firstOrNull { sign ->
+                sign.name in ACCIDENTALS && sign.box.left >= digit.box.right - SIGN_GAP * space && sign.box.left <= digit.box.right + SIGN_GAP * space &&
+                    sign.box.bottom <= digit.box.bottom - SIGN_RAISED * space
+            }?.let { union(digit.box, it.box) }
+        }
+        val pieces = page.shapes.map { it.box } + namedChords
         val lyrics = systems.flatMap { system ->
             val first = system.staves.first()
             // each outline a letter (or a letter's piece): one fill may draw letters of two verses
@@ -151,7 +160,7 @@ object OutlineText {
      * The words read in the [spread] picture of [spot] (each its left and right there, in points,
      * and its text) given back to the parts they fall in: each part read, its box and its text (the
      * words in it, joined: a reader may cut "S'aiment" in two); words read well apart in one part
-     * come back each with its own box, where it was read.
+     * come back each with its own box, where it was read; a part read as nothing, its text empty.
      */
     fun spreadWords(spot: Spot, words: List<Triple<Double, Double, String>>): List<Pair<Box, String>> {
         val (lefts, _) = spread(spot)
@@ -167,7 +176,8 @@ object OutlineText {
                 groups.apply { if (isNotEmpty() && word.first - last().last().second < WORD_APART * spot.box.height) last() += word else add(mutableListOf(word)) }
             }
             if (groups.size <= 1) {
-                listOfNotNull(inPart.joinToString("") { it.third.trim() }.takeIf { it.isNotEmpty() }?.let { part to it })
+                // a part read as nothing stays, its text empty: in a row of chords it is read again
+                listOf(part to inPart.joinToString("") { it.third.trim() })
             } else {
                 groups.map { group ->
                     val left = (part.left + group.first().first - from).coerceIn(part.left, part.right)
@@ -179,26 +189,43 @@ object OutlineText {
     }
 
     /**
-     * The parts of a line read ([placed]: each its box and text) to read again alone, drawn larger:
-     * in a row of chord symbols, the parts not read as one. A chord's small raised signs are read
-     * badly at the size lyrics are: "Cm7(b5)" and "F7" side by side were read "Cm765) 7".
+     * The parts of each line read ([lines]: its box, each part's box and text) to read again alone,
+     * drawn larger: in a row of chord symbols, the parts not read as one. A chord's small raised
+     * signs are read badly at the size lyrics are: "Cm7(b5)" and "F7" side by side were read
+     * "Cm765) 7". The row is judged over all the lines on its level: chords far apart are each a
+     * line of their own, and one alone misread ("[6" for a "C") was no row.
      */
-    fun toReadAgain(placed: List<Pair<Box, String>>): List<Int> =
-        if (!ChordSymbols.isRow(placed.map { it.second })) emptyList()
-        else placed.indices.filter { ChordSymbols.parse(placed[it].second) == null }
+    fun toReadAgain(lines: Map<Box, List<Pair<Box, String>>>): Map<Box, List<Int>> {
+        val level = { a: Box, b: Box -> min(a.bottom, b.bottom) - max(a.top, b.top) >= 0.5 * min(a.height, b.height) }
+        return lines.mapValues { (box, placed) ->
+            val row = lines.filterKeys { level(it, box) }.values.flatten().sortedBy { it.first.left }
+            if (!ChordSymbols.isRow(row.map { it.second }.filter { it.isNotBlank() })) emptyList()
+            else placed.indices.filter { ChordSymbols.parse(placed[it].second) == null }
+        }
+    }
 
     /**
      * [page] with the words read in each line of lyrics ([read]: a line's box, its words' boxes and
      * texts), each a text of its own on its line's bottom, with its width: a lyric is placed by its middle.
      */
-    fun withLyrics(page: PageDrawing, read: Map<Box, List<Pair<Box, String>>>): PageDrawing = PageDrawing(
-        page.width, page.height,
-        // a digit in a line of lyrics read is one of its letters, named a tuplet's number by its look
-        page.glyphs.filterNot { glyph ->
+    fun withLyrics(page: PageDrawing, read: Map<Box, List<Pair<Box, String>>>): PageDrawing {
+        // a digit in a line of lyrics read is one of its letters, named a tuplet's number by its
+        // look: no symbol, but drawn all the same (a chord's raised 4 or 7 after its letters)
+        val letters = page.glyphs.filter { glyph ->
             glyph.name?.startsWith("tuplet") == true &&
                 read.any { (line, words) -> words.any { it.second.isNotBlank() } && glyph.box.centerX in line.left..line.right && glyph.box.centerY in line.top..line.bottom }
+        }.toSet()
+        return withLyrics(page, read, letters)
+    }
+
+    private fun withLyrics(page: PageDrawing, read: Map<Box, List<Pair<Box, String>>>, letters: Set<DrawnGlyph>): PageDrawing = PageDrawing(
+        page.width, page.height,
+        page.glyphs.filterNot { it in letters },
+        page.lines,
+        page.shapes + letters.map { glyph ->
+            val box = glyph.box
+            DrawnShape(listOf(Point(box.left, box.top), Point(box.right, box.top), Point(box.right, box.bottom), Point(box.left, box.bottom)), false)
         },
-        page.lines, page.shapes,
         page.texts + read.flatMap { (line, words) ->
             val small = words.any { (_, text) -> text.any { it.isLowerCase() } }
             words.filter { it.second.isNotBlank() }.map { (box, text) -> DrawnText(cased(text.trim(), small), LYRICS_FONT, box.left, line.bottom, line.height, box.width) }
@@ -399,6 +426,11 @@ object OutlineText {
     // its letters (a whole word may be one fill of several outlines), and how far over its system
     // it may be, in spaces
     private const val GAP = 2.0
+
+    // a chord's raised sign named as an accidental: this near its letter (in spaces), its bottom this far over the letter's at least
+    private const val SIGN_GAP = 0.6
+    private const val SIGN_RAISED = 0.3
+    private val ACCIDENTALS = setOf("accidentalFlat", "accidentalSharp", "accidentalNatural")
     private const val TALLEST = 4.0
     private const val LETTER = 3.0
     private const val REACH = 6.0

@@ -227,6 +227,11 @@ class OutlineTextTest {
         assertEquals(30.0 + line.box.height + 20.0, width, 1e-9)
         val read = OutlineText.spreadWords(line, listOf(Triple(1.0, 8.0, "S'"), Triple(9.0, 29.0, "aiment"), Triple(lefts[1] + 2, lefts[1] + 18, "Sont")))
         assertEquals(listOf(boxOf(syllables[0]) to "S'aiment", boxOf(syllables[1]) to "Sont"), read)
+        // a part the reader read nothing in stays, read as nothing: in a row of chords it is read
+        // again (Né en 17 à Leidenstadt, measure 62: the B♭ of "B♭ C F", read "C F", was lost)
+        val unread = OutlineText.spreadWords(line, listOf(Triple(lefts[1] + 2, lefts[1] + 18, "C")))
+        assertEquals(listOf(boxOf(syllables[0]) to "", boxOf(syllables[1]) to "C"), unread)
+        assertEquals(listOf(0), OutlineText.toReadAgain(mapOf(line.box to unread + (Box(300.0, 0.0, 310.0, 1.0) to "F"))).values.single())
     }
 
     /**
@@ -472,6 +477,21 @@ class OutlineTextTest {
         assertEquals(listOf(Box(400.0, top - 2 * space, 429.0, top - space)), spots.filter { it.kind == OutlineText.Kind.WORDS }.map { it.box })
     }
 
+    /**
+     * A chord whose letters are all named as symbols, a "B" as a tuplet's 8 and its raised flat
+     * as a flat, is read all the same: an accidental never follows a tuplet's number, raised by
+     * it (Né en 17 à Leidenstadt, measures 62 and 64: the B♭ was never read). A tuplet's number
+     * alone is still no text.
+     */
+    @Test
+    fun aChordAllNamedAsSymbolsIsRead() {
+        val b = DrawnGlyph("tuplet8", Box(200.0, top - 2.4 * space, 205.7, top - space))
+        val flat = DrawnGlyph("accidentalFlat", Box(206.4, top - 2.8 * space, 209.2, top - 1.4 * space))
+        val tuplet = DrawnGlyph("tuplet3", Box(300.0, top - 2.4 * space, 303.0, top - space))
+        val spots = OutlineText.spots(PageDrawing(600.0, 800.0, listOf(b, flat, tuplet), staff, emptyList(), emptyList()))
+        assertEquals(listOf(Box(200.0, top - 2.8 * space, 209.2, top - space)), spots.filter { it.kind == OutlineText.Kind.LYRICS }.map { it.box })
+    }
+
     /** Words over the music ("To Coda") read from the pixels are directions, not lyrics. */
     @Test
     fun wordsReadAreDirections() {
@@ -483,7 +503,9 @@ class OutlineTextTest {
     /**
      * A letter of a line of lyrics named as a tuplet's number by its look (an "e" as a "6") is a
      * letter: two of them under measure 17 of J'ai encore rêvé d'elle made its last eighths a
-     * triplet (2026-12-04). Once the line is read, the digits in it go; one outside it stays.
+     * triplet (2026-12-04). Once the line is read, the digits in it go; one outside it stays. What
+     * went stays drawn, an outline: a chord's raised 4 so named was no more after its "A" (Né en 17
+     * à Leidenstadt, measure 11: "A4" read "A").
      */
     @Test
     fun aTupletsNumberInALineOfLyricsIsALetter() {
@@ -494,6 +516,7 @@ class OutlineTextTest {
         val page = PageDrawing(600.0, 800.0, listOf(inLine, overNotes, head), emptyList(), emptyList(), emptyList())
         val read = OutlineText.withLyrics(page, mapOf(line to listOf(Box(110.0, 278.0, 130.0, 286.0) to "si")))
         assertEquals(listOf(overNotes, head), read.glyphs)
+        assertEquals(listOf(inLine.box), read.shapes.map { it.box })
     }
 
     /**
@@ -521,9 +544,30 @@ class OutlineTextTest {
     @Test
     fun aPartOfARowOfChordsNotReadAsOneIsReadAgain() {
         fun at(x: Double) = Box(x, 600.0, x + 20.0, 610.0)
-        assertEquals(listOf(1), OutlineText.toReadAgain(listOf(at(437.0) to "Cm765)", at(496.0) to "7")))
+        fun again(vararg words: Pair<Box, String>) = OutlineText.toReadAgain(mapOf(at(0.0) to words.toList())).values.single()
+        assertEquals(listOf(1), again(at(437.0) to "Cm765)", at(496.0) to "7"))
         // a row of chords read right, a line of lyrics: nothing read again
-        assertEquals(emptyList<Int>(), OutlineText.toReadAgain(listOf(at(437.0) to "Cm765)", at(496.0) to "F7")))
-        assertEquals(emptyList<Int>(), OutlineText.toReadAgain(listOf(at(100.0) to "A", at(130.0) to "la", at(160.0) to "claire", at(190.0) to "fon-")))
+        assertEquals(emptyList<Int>(), again(at(437.0) to "Cm765)", at(496.0) to "F7"))
+        assertEquals(emptyList<Int>(), again(at(100.0) to "A", at(130.0) to "la", at(160.0) to "claire", at(190.0) to "fon-"))
+    }
+
+    /**
+     * A row of chords is judged whole, its chords far apart each a line of its own: a lone "C" read
+     * "[6" and "C4 C" read "Cc" are read again (Né en 17 à Leidenstadt, measures 57 and 67: no chord there).
+     * A line of lyrics under it is no part of it.
+     */
+    @Test
+    fun aRowOfChordsIsJudgedOverAllItsLines() {
+        fun at(x: Double, y: Double = 40.0) = Box(x, y, x + 12.0, y + 8.0)
+        val lines = mapOf(
+            at(83.0) to listOf(at(83.0) to "Cc"), at(168.0) to listOf(at(168.0) to "[6"), at(255.0) to listOf(at(255.0) to "Dm"),
+            at(412.0) to listOf(at(412.0) to "F/C"), at(492.0) to listOf(at(492.0) to "C"),
+            at(80.0, 100.0) to listOf(at(80.0, 100.0) to "tais", at(110.0, 100.0) to "né"),
+        )
+        val again = OutlineText.toReadAgain(lines)
+        assertEquals(listOf(0), again[at(83.0)])
+        assertEquals(listOf(0), again[at(168.0)])
+        assertEquals(emptyList<Int>(), again[at(255.0)])
+        assertEquals(emptyList<Int>(), again[at(80.0, 100.0)])
     }
 }

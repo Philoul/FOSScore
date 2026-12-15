@@ -76,8 +76,13 @@ object Lyrics {
             // what is written over a staff is never mixed with what is under it: one side is sung,
             // the one with whole lines of lyrics (under first), else the one with more words (a
             // stray word read under the staff is no reason to drop the words over it). A row mostly
-            // of chord symbols ("E", a chord misread, among them) is chords and directions, never sung
-            val over = written.filterNot { row -> chords(row) }
+            // of chord symbols ("E", a chord misread, among them) is chords and directions, never sung:
+            // judged on the whole line as written over the staff, the chords set aside as no syllable
+            // with it (a lone "G" left after "G/B A/C# Bm7" was sung)
+            val staff = reading.staff
+            val over = written.filterNot { row ->
+                chords(row + page.texts.filter { it !in row && abs(it.y - row.first().y) <= ROW * space && it.x >= staff.left - staff.space && it.x <= staff.right })
+            }
             val count = { rows: List<List<DrawnText>> -> rows.sumOf { row -> row.sumOf { words(it).size } } }
             val full = { rows: List<List<DrawnText>> -> rows.any { row -> row.sumOf { words(it).size } >= FULL_ROW } }
             val side = when {

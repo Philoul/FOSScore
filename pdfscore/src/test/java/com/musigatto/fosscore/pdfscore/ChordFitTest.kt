@@ -25,11 +25,22 @@ class ChordFitTest {
         assertEquals("Ebm7", ChordFit.choose(read("Em7"), notes).let { "${it.step}${if (it.alter == -1) "b" else ""}${it.written}" })
     }
 
-    /** A raised 7 the text reader did not see at all (Bbm7 read "Bbm"): the Ab under it says it. */
+    /** A raised 7 the text reader did not see at all (Bbm7 read "Bbm", its 7 left unread): the Ab under it says it. */
     @Test
     fun aSeventhMissedIsPutBackByTheNotes() {
         val notes = sounding(10 to 1.0, 1 to 1.0, 5 to 1.0, 8 to 1.0)
-        assertEquals("m7", ChordFit.choose(read("Bbm"), notes).written)
+        assertEquals("m7", ChordFit.choose(read("Bbm"), notes, unread = true).written)
+    }
+
+    /**
+     * A 7 is put back only where a raised mark was left unread after the chord: an "A" read whole
+     * stays an A, however much G the melody sings over it (Né en 17 à Leidenstadt, measures 29,
+     * 37 and 77: "A" became "A7").
+     */
+    @Test
+    fun noSeventhIsAddedToAChordReadWhole() {
+        val notes = sounding(9 to 1.0, 1 to 1.0, 4 to 1.0, 7 to 1.5)
+        assertEquals("", ChordFit.choose(read("A"), notes).written)
     }
 
     /** A chord read right stays as read: a passing note of the melody changes nothing. */
@@ -62,6 +73,21 @@ class ChordFitTest {
     fun aSusIsTheOneItsNotesSay() {
         assertEquals("sus2", ChordFit.choose(read("Gsus"), sounding(7 to 2.0, 9 to 1.0, 2 to 1.0)).written)
         assertEquals("sus", ChordFit.choose(read("Gsus"), sounding(7 to 2.0, 0 to 1.0, 2 to 1.0)).written)
+    }
+
+    /**
+     * A raised 4 read as a sharp ("A*" for A4, Né en 17 à Leidenstadt, measure 11), its mark left
+     * unread: an A with D and E under it is an A4, in D major as anywhere.
+     */
+    @Test
+    fun aRaisedFourReadAsASharpIsTheSusItsNotesSay() {
+        val notes = sounding(9 to 2.0, 2 to 1.0, 4 to 1.0)
+        val dMajor = com.musigatto.fosscore.pdfscore.music.Key(2)
+        val chosen = ChordFit.choose(read("A*"), notes, dMajor, unread = true)
+        assertEquals("A 0 4", "${chosen.step} ${chosen.alter} ${chosen.written}")
+        // a chord read with no sharp is no sus4 for a mark left unread: its 7 (a D7's raised 7
+        // became a sus4 under a G sung over it)
+        assertEquals("", ChordFit.choose(read("D"), sounding(2 to 2.0, 7 to 1.0, 9 to 1.0), unread = true).written)
     }
 
     /**
@@ -101,6 +127,8 @@ class ChordFitTest {
     @Test
     fun aChordsNotesAreWhatItsTextSays() {
         assertEquals(setOf(8, 1, 3, 6), ChordFit.tones(read("Ab7sus")))
+        // a sus4 written with its 4 alone (Né en 17 à Leidenstadt: "A4" sounded as an A)
+        assertEquals(setOf(9, 2, 4), ChordFit.tones(read("A4")))
         assertEquals(setOf(0, 3, 6, 10), ChordFit.tones(read("Cm7(b5)")))
         assertEquals(setOf(10, 2, 6, 8), ChordFit.tones(read("Bb7#5")))
         assertEquals(setOf(6, 10, 1, 8), ChordFit.tones(read("Gb/Ab")))

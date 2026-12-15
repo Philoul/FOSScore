@@ -76,6 +76,18 @@ class ChordFitTest {
     }
 
     /**
+     * A raised 4 read as a sharp ("A*" for A4, Né en 17 à Leidenstadt, measure 11), its mark left
+     * unread: an A with D and E under it is an A4, in D major as anywhere.
+     */
+    @Test
+    fun aRaisedFourReadAsASharpIsTheSusItsNotesSay() {
+        val notes = sounding(9 to 2.0, 2 to 1.0, 4 to 1.0)
+        val dMajor = com.musigatto.fosscore.pdfscore.music.Key(2)
+        val chosen = ChordFit.choose(read("A*"), notes, dMajor, unread = true)
+        assertEquals("A 0 4", "${chosen.step} ${chosen.alter} ${chosen.written}")
+    }
+
+    /**
      * A chord symbol written before the barline of the measure it belongs to ("Db" over the end of
      * measure 24, "Cm7(b5)" over that of 25, J'ai encore rêvé d'elle, 2026-12-04) goes to the
      * measure whose notes are its; one the notes before the barline are, stays.
@@ -112,6 +124,8 @@ class ChordFitTest {
     @Test
     fun aChordsNotesAreWhatItsTextSays() {
         assertEquals(setOf(8, 1, 3, 6), ChordFit.tones(read("Ab7sus")))
+        // a sus4 written with its 4 alone (Né en 17 à Leidenstadt: "A4" sounded as an A)
+        assertEquals(setOf(9, 2, 4), ChordFit.tones(read("A4")))
         assertEquals(setOf(0, 3, 6, 10), ChordFit.tones(read("Cm7(b5)")))
         assertEquals(setOf(10, 2, 6, 8), ChordFit.tones(read("Bb7#5")))
         assertEquals(setOf(6, 10, 1, 8), ChordFit.tones(read("Gb/Ab")))

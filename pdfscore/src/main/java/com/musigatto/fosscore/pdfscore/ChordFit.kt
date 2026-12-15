@@ -108,9 +108,10 @@ object ChordFit {
             }
         }
         val writtens = listOf(read.written) + when {
-            // a raised mark left unread after a chord is its 7, or a major chord's 4 (A4, its 4 read
-            // as a sharp: "A*")
-            unread && read.written == "" -> listOf("7", "4")
+            // a raised mark left unread after a chord is its 7; after one read with a sharp and no
+            // more, it may be a 4 read as that sharp (A4 read "A*")
+            unread && read.written == "" && read.alter == 1 && read.bassStep == null -> listOf("7", "4")
+            unread && read.written == "" -> listOf("7")
             unread && read.written == "m" -> listOf("m7")
             read.written == "7" || read.written == "m7" -> listOf(read.written.dropLast(1))
             // a sus whose raised number was not read: a sus2 or a sus4 (a 7sus is a 7sus4)

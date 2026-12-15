@@ -186,7 +186,7 @@ class MusicXmlScore private constructor(private val doc: Document) {
     /**
      * The score changed as [filter] asks, as MusicXML text for Verovio. [played]: the copy the
      * music is made from, never drawn, with its articulations written as they sound
-     * ([detachStaccatos]).
+     * ([strikeAccents], [detachStaccatos]).
      */
     fun prepare(filter: ScoreFilter = ScoreFilter(), played: Boolean = false): String {
         // Android's DOM cannot clone a Document, and parsing it again takes more than a second
@@ -202,13 +202,41 @@ class MusicXmlScore private constructor(private val doc: Document) {
                     lyricsUnderSystem(undo)
                 }
                 setPrograms(filter.programs, undo)
-                if (played) detachStaccatos(undo)
+                if (played) {
+                    strikeAccents(undo)
+                    detachStaccatos(undo)
+                }
             }
             return serialize()
         } finally {
             undo.asReversed().forEach { it() }
         }
     }
+
+    /**
+     * Verovio's MIDI plays every note at one velocity, whatever its articulations. Here a note
+     * (or chord) with an accent is struck [ACCENT] times as loud as written: its `dynamics`, or
+     * Verovio's default (100) when it has none.
+     */
+    private fun strikeAccents(undo: MutableList<() -> Unit>) {
+        for (measure in root.children("part").flatMap { it.children("measure") }) {
+            var accented = false
+            for (note in measure.children("note")) {
+                // a chord's accent is written on its first note: its other notes, marked <chord/>, have it too
+                if (note.child("chord") == null) accented = note.isAccented()
+                if (!accented) continue
+                val written = note.getAttribute("dynamics")
+                val loudness = written.toDoubleOrNull() ?: DEFAULT_DYNAMICS
+                if (loudness <= 0.0) continue
+                note.setAttribute("dynamics", Math.round(loudness * ACCENT).toString())
+                undo += { if (written.isEmpty()) note.removeAttribute("dynamics") else note.setAttribute("dynamics", written) }
+            }
+        }
+    }
+
+    private fun Element.isAccented(): Boolean =
+        child("notations")?.children("articulations").orEmpty()
+            .any { a -> a.child("accent") != null || a.child("strong-accent") != null }
 
     /**
      * Verovio's MIDI plays a staccato note for all its value. Here a note (or chord) with a
@@ -585,6 +613,12 @@ class MusicXmlScore private constructor(private val doc: Document) {
 
         // a slowing down's last step lasts half as long again: the tempo down to two thirds
         private const val SLOWED = 0.5
+
+        // an accent played: the note struck this many times as loud (Verovio's velocity 90 for 100, 117)
+        private const val ACCENT = 1.3
+
+        // a note's loudness when the file gives none: Verovio's velocity 90
+        private const val DEFAULT_DYNAMICS = 100.0
 
         // a note value and the one half as long, for a staccato played (its dots stay)
         private val SHORTER = mapOf(

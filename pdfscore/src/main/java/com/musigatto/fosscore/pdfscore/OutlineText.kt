@@ -160,7 +160,7 @@ object OutlineText {
      * The words read in the [spread] picture of [spot] (each its left and right there, in points,
      * and its text) given back to the parts they fall in: each part read, its box and its text (the
      * words in it, joined: a reader may cut "S'aiment" in two); words read well apart in one part
-     * come back each with its own box, where it was read.
+     * come back each with its own box, where it was read; a part read as nothing, its text empty.
      */
     fun spreadWords(spot: Spot, words: List<Triple<Double, Double, String>>): List<Pair<Box, String>> {
         val (lefts, _) = spread(spot)
@@ -176,7 +176,8 @@ object OutlineText {
                 groups.apply { if (isNotEmpty() && word.first - last().last().second < WORD_APART * spot.box.height) last() += word else add(mutableListOf(word)) }
             }
             if (groups.size <= 1) {
-                listOfNotNull(inPart.joinToString("") { it.third.trim() }.takeIf { it.isNotEmpty() }?.let { part to it })
+                // a part read as nothing stays, its text empty: in a row of chords it is read again
+                listOf(part to inPart.joinToString("") { it.third.trim() })
             } else {
                 groups.map { group ->
                     val left = (part.left + group.first().first - from).coerceIn(part.left, part.right)
@@ -198,7 +199,7 @@ object OutlineText {
         val level = { a: Box, b: Box -> min(a.bottom, b.bottom) - max(a.top, b.top) >= 0.5 * min(a.height, b.height) }
         return lines.mapValues { (box, placed) ->
             val row = lines.filterKeys { level(it, box) }.values.flatten().sortedBy { it.first.left }
-            if (!ChordSymbols.isRow(row.map { it.second })) emptyList()
+            if (!ChordSymbols.isRow(row.map { it.second }.filter { it.isNotBlank() })) emptyList()
             else placed.indices.filter { ChordSymbols.parse(placed[it].second) == null }
         }
     }

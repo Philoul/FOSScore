@@ -227,6 +227,11 @@ class OutlineTextTest {
         assertEquals(30.0 + line.box.height + 20.0, width, 1e-9)
         val read = OutlineText.spreadWords(line, listOf(Triple(1.0, 8.0, "S'"), Triple(9.0, 29.0, "aiment"), Triple(lefts[1] + 2, lefts[1] + 18, "Sont")))
         assertEquals(listOf(boxOf(syllables[0]) to "S'aiment", boxOf(syllables[1]) to "Sont"), read)
+        // a part the reader read nothing in stays, read as nothing: in a row of chords it is read
+        // again (Né en 17 à Leidenstadt, measure 62: the B♭ of "B♭ C F", read "C F", was lost)
+        val unread = OutlineText.spreadWords(line, listOf(Triple(lefts[1] + 2, lefts[1] + 18, "C")))
+        assertEquals(listOf(boxOf(syllables[0]) to "", boxOf(syllables[1]) to "C"), unread)
+        assertEquals(listOf(0), OutlineText.toReadAgain(mapOf(line.box to unread + (Box(300.0, 0.0, 310.0, 1.0) to "F"))).values.single())
     }
 
     /**

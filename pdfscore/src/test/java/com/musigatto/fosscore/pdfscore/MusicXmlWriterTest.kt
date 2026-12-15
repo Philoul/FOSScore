@@ -544,6 +544,19 @@ class MusicXmlWriterTest {
         assertEquals(listOf(1, 0, 0), notes.map { it.all("staccato").size })
     }
 
+    /** A chord's accent is written once too, on its first note, with its staccato in one articulations element. */
+    @Test
+    fun aChordHasOneAccent() {
+        val events = listOf(
+            placed(Chord(listOf(Pitch(0, 4), Pitch(2, 4)), Duration(NoteType.QUARTER), Stem.UP, Fraction.ZERO, 1, articulations = setOf(Articulation.STACCATO, Articulation.ACCENT)), 70.0),
+        )
+        val score = ScoreReading(listOf(Part(1)), listOf(ScoreMeasure(1, 0, true, true, listOf(staff(1, events)))))
+        val notes = parse(MusicXmlWriter.write(score)).all("note")
+        assertEquals(listOf(1, 0), notes.map { it.all("accent").size })
+        assertEquals(listOf(1, 0), notes.map { it.all("articulations").size })
+        assertEquals(listOf(1, 0), notes.map { it.all("staccato").size })
+    }
+
     /** A chord symbol over the music: a harmony, its root, kind and bass, before the note it stands over. */
     @Test
     fun chordSymbolsAreHarmonies() {

@@ -142,7 +142,13 @@ object Directions {
         // the same words read twice at one place (outlines read as words and as a line of text): once
         val words = words(page.texts.filter { over(it.y) && across(it.x) }, space)
             .fold(listOf<Words>()) { kept, w -> if (kept.any { it.text.equals(w.text, ignoreCase = true) && abs(it.x - w.x) <= TWICE * space }) kept else kept + w }
-        val harmonies = harmonies(page.texts.filter { over(it.y) && across(it.x) }, space, page.shapes)
+        // what is drawn by the chords: their outlines, and those named as symbols by their look (a
+        // raised 7 named a tuplet's 7), each one fill of its own
+        val drawn = page.shapes + page.glyphs.map { glyph ->
+            val box = glyph.box
+            DrawnShape(listOf(Point(box.left, box.top), Point(box.right, box.top), Point(box.right, box.bottom), Point(box.left, box.bottom)), false)
+        }
+        val harmonies = harmonies(page.texts.filter { over(it.y) && across(it.x) }, space, drawn)
         val marks = page.glyphs.filter { over(it.box.bottom) && across(it.box.left) }.mapNotNull { glyph ->
             when (glyph.name) {
                 "segno" -> Mark(glyph.box.left, Mark.Kind.SEGNO)

@@ -190,6 +190,21 @@ class DirectionsTest {
     }
 
     /**
+     * A raised 7 named as a symbol by its look (a tuplet's 7) is a mark left unread all the same
+     * (Né en 17 à Leidenstadt, measure 26: "Bm" for Bm7).
+     */
+    @Test
+    fun aRaisedMarkNamedAsASymbolIsLeftUnreadToo() {
+        val y = top - 2 * space
+        fun rect(l: Double, t: Double, r: Double, b: Double, fill: Int) = DrawnShape(listOf(Point(l, t), Point(r, t), Point(r, b), Point(l, b)), false, fill)
+        val shapes = listOf(rect(99.0, y - 9.0, 114.0, y, 0), rect(105.5, y - 5.5, 110.0, y, 2))
+        val glyphs = listOf(DrawnGlyph("tuplet9", Box(100.0, y - 8.0, 105.0, y)), DrawnGlyph("tuplet7", Box(110.5, y - 9.0, 113.0, y - 4.0)))
+        val texts = listOf(DrawnText("Bm", "ocr-lyrics", 100.0, y, 8.0, width = 10.0))
+        val page = PageDrawing(600.0, 800.0, listOf(clef, head) + glyphs, staffLines, shapes, texts)
+        assertEquals(listOf(true), Directions.read(page, Staves.find(page)).single().filterIsInstance<Harmony>().map { it.unread })
+    }
+
+    /**
      * One chord read twice at one place, once with its raised 7 ("Bm’") and once without ("Bm"),
      * is one chord, as read with more of its signs (Né en 17 à Leidenstadt: "Bm7 Bm" over one beat).
      */

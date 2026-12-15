@@ -141,13 +141,16 @@ class LyricsTest {
         assertEquals(listOf(Lyric("Pour", Syllabic.BEGIN), Lyric("quoi", Syllabic.END)), sung(heads, listOf(read)))
     }
 
-    /** A chord symbol, a dynamic or a melisma's line read from the pixels is no syllable; a lone capital is a word. */
+    /**
+     * A chord symbol, a dynamic or a melisma's line read from the pixels is no syllable; a lone
+     * capital on a line of words is a word.
+     */
     @Test
     fun chordsAndDynamicsReadAreNoLyrics() {
-        val heads = listOf(head(100.0), head(130.0), head(160.0), head(190.0))
+        val heads = listOf(head(100.0), head(130.0), head(160.0), head(190.0), head(220.0), head(250.0))
         val over = top - 2 * space
-        val texts = listOf("Gm", "mp", "___", "A").mapIndexed { i, w -> DrawnText(w, DrawnText.READ_LYRICS_FONT, 98.0 + 30 * i, over, 8.0, width = 8.0) }
-        assertEquals(listOf(null, null, null, Lyric("A", Syllabic.SINGLE)), sung(heads, texts))
+        val texts = listOf("Gm", "mp", "___", "A", "toi", "seul").mapIndexed { i, w -> DrawnText(w, DrawnText.READ_LYRICS_FONT, 98.0 + 30 * i, over, 8.0, width = 8.0) }
+        assertEquals(listOf(null, null, null, Lyric("A", Syllabic.SINGLE), Lyric("toi", Syllabic.SINGLE), Lyric("seul", Syllabic.SINGLE)), sung(heads, texts))
     }
 
     /**
@@ -283,6 +286,18 @@ class LyricsTest {
     fun aRowOfLoneCapitalChordsIsNoLyrics() {
         val heads = listOf(head(100.0), head(130.0), head(160.0), head(190.0))
         val texts = listOf("25", "D", "A", "Bm", "G").mapIndexed { i, w -> DrawnText(w, "ocr-lyrics", 70.0 + 30 * i, top - 2 * space, 8.0, width = 5.0) }
+        assertEquals(listOf(emptyList<Lyric>(), emptyList(), emptyList(), emptyList()), lyricsOf(attached(heads, texts)))
+    }
+
+    /**
+     * A lone capital on a row of chords read from the pixels is a chord too: the row is judged
+     * with the chords set aside as no syllable (Né en 17 à Leidenstadt, measure 10: the "G" after
+     * "G/B A/C# Bm7" was a chord and a lyric).
+     */
+    @Test
+    fun aLoneCapitalAmongChordsReadIsNoLyric() {
+        val heads = listOf(head(100.0), head(130.0), head(160.0), head(190.0))
+        val texts = listOf("G/B", "A/C#", "Bm7", "G").mapIndexed { i, w -> DrawnText(w, DrawnText.READ_LYRICS_FONT, 98.0 + 30 * i, top - 2 * space, 8.0, width = 8.0) }
         assertEquals(listOf(emptyList<Lyric>(), emptyList(), emptyList(), emptyList()), lyricsOf(attached(heads, texts)))
     }
 

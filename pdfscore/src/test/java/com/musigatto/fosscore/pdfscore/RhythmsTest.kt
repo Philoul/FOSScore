@@ -376,6 +376,32 @@ class RhythmsTest {
     }
 
     /**
+     * A chord with a second, its lower head set off left, tied whole: two ties bulging up over it,
+     * one bulging down under it. Each tie goes to a head in their order, whichever way it bulges
+     * (Né en 17 à Leidenstadt, measures 15-19: the tie under the chord was taken for the head over
+     * the set-off one, already tied, and the lowest note lost its tie).
+     */
+    @Test
+    fun tiesBulgingBothWaysFromAChordKeepTheOrderOfItsHeads() {
+        val d = c5 - 2 * space
+        val a = c5
+        val g = c5 + 0.5 * space
+        fun chord(x: Double) = listOf(head(x, d), head(x, a), head(x - 1.3 * space, g))
+        val first = chord(100.0)
+        val second = chord(140.0)
+        val from = 100.0 + 1.6 * space
+        val to = 140.0 - 1.6 * space
+        val ties = listOf(
+            arc(from, d - 0.3 * space, to, d - 0.3 * space, -0.5 * space),
+            arc(from, a - 0.3 * space, to, a - 0.3 * space, -0.5 * space),
+            arc(from, g + 0.1 * space, to, g + 0.1 * space, 0.5 * space),
+        )
+        val stems = listOf(100.0, 140.0).map { x -> DrawnLine(x, g, x, d - stemLength, 0.5) }
+        val measure = read(first + second, stems, ties).single()
+        assertEquals(listOf(setOf(0, 1, 2), emptySet<Int>()), tied(measure))
+    }
+
+    /**
      * A tie from a head shared by two stems is the voice's of the note it ends on (Lettre à France,
      * measures 9-12: the stem down's half started a tie too, which ended a measure later, a long
      * arc over the staff).

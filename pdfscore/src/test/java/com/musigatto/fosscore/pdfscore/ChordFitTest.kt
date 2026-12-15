@@ -91,6 +91,19 @@ class ChordFitTest {
     }
 
     /**
+     * A raised 7 read as a flat ("G’" for G7, Né en 17 à Leidenstadt, measure 56), its mark left
+     * unread: the notes say no flat, so the mark is its 7. Left with no mark, the flat just goes.
+     */
+    @Test
+    fun aRaisedSevenReadAsAFlatIsTheSeventhItsNotesSay() {
+        val notes = sounding(7 to 1.0, 11 to 0.5, 2 to 2.0, 5 to 0.5, 0 to 1.0)
+        val chosen = ChordFit.choose(read("G’"), notes, unread = true)
+        assertEquals("G 0 7", "${chosen.step} ${chosen.alter} ${chosen.written}")
+        val plain = ChordFit.choose(read("G’"), notes)
+        assertEquals("G 0 ", "${plain.step} ${plain.alter} ${plain.written}")
+    }
+
+    /**
      * A chord symbol written before the barline of the measure it belongs to ("Db" over the end of
      * measure 24, "Cm7(b5)" over that of 25, J'ai encore rêvé d'elle, 2026-12-04) goes to the
      * measure whose notes are its; one the notes before the barline are, stays.

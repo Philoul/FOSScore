@@ -95,8 +95,8 @@ object ChordFit {
 
     /**
      * What [read] may have been written as: its root's and bass's sign as read or as the [key]
-     * gives it (any flat or none without a key), its 7 or not (a 7 added only where a raised mark
-     * after it was left [unread]).
+     * gives it (any flat or none without a key), its 7 or not (a 7, or a 4, added only where a
+     * raised mark after it was left [unread]).
      */
     fun variants(read: ChordSymbol, key: Key? = null, unread: Boolean = false): List<ChordSymbol> {
         val alters = { step: Char, alter: Int ->
@@ -108,7 +108,10 @@ object ChordFit {
             }
         }
         val writtens = listOf(read.written) + when {
-            unread && read.written in listOf("", "m") -> listOf(read.written + "7")
+            // a raised mark left unread after a chord is its 7, or a major chord's 4 (A4, its 4 read
+            // as a sharp: "A*")
+            unread && read.written == "" -> listOf("7", "4")
+            unread && read.written == "m" -> listOf("m7")
             read.written == "7" || read.written == "m7" -> listOf(read.written.dropLast(1))
             // a sus whose raised number was not read: a sus2 or a sus4 (a 7sus is a 7sus4)
             read.written == "sus" -> listOf("sus2", "sus4")
@@ -129,8 +132,9 @@ object ChordFit {
         val w = chord.written.replace("(", "").replace(")", "")
         val minor = (w.startsWith("m") && !w.startsWith("maj")) || w.startsWith("min") || w.startsWith("dim") || w.startsWith("ø")
         val third = when {
-            "sus2" in w -> 2
-            "sus" in w -> 5
+            "sus2" in w || chord.kind == ChordSymbol.Kind.SUSPENDED_SECOND -> 2
+            // a sus4 written with its 4 alone ("A4") too
+            "sus" in w || chord.kind == ChordSymbol.Kind.SUSPENDED_FOURTH -> 5
             minor -> 3
             else -> 4
         }

@@ -118,8 +118,11 @@ object ChordFit {
             read.written == "sus" -> listOf("sus2", "sus4")
             else -> emptyList()
         }
+        // a raised mark left unread after a chord read with a flat and no more may be that flat or
+        // its 7 ("G’" for G7): without the flat, the mark is still there, its 7
+        val flatOr7 = unread && read.written == "" && read.alter == -1 && read.bassStep == null
         return alters(read.step, read.alter).flatMap { alter ->
-            writtens.flatMap { written ->
+            (if (flatOr7 && alter == 0) listOf("7") else writtens).flatMap { written ->
                 (read.bassStep?.let { alters(it, read.bassAlter) } ?: listOf(0)).mapNotNull { bassAlter ->
                     val text = read.step + sign(alter) + written + (read.bassStep?.let { "/$it" + sign(bassAlter) } ?: "")
                     ChordSymbols.parse(text)

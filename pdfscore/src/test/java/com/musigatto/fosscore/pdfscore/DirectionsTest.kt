@@ -189,6 +189,17 @@ class DirectionsTest {
         assertEquals(listOf(true), Directions.read(page, Staves.find(page)).single().filterIsInstance<Harmony>().map { it.unread })
     }
 
+    /**
+     * One chord read twice at one place, once with its raised 7 ("Bm’") and once without ("Bm"),
+     * is one chord, as read with more of its signs (Né en 17 à Leidenstadt: "Bm7 Bm" over one beat).
+     */
+    @Test
+    fun aChordReadTwiceIsOneAsReadWithMoreOfItsSigns() {
+        val y = top - 2 * space
+        val texts = listOf(DrawnText("Bm’", "ocr", 100.0, y, 8.0), DrawnText("Bm", "ocr-lyrics", 100.0, y, 8.0, width = 12.0), DrawnText("G", "ocr-lyrics", 160.0, y, 8.0, width = 6.0))
+        assertEquals(listOf("m7", ""), read(emptyList(), texts).filterIsInstance<Harmony>().map { it.chord.written })
+    }
+
     /** A run of chords read as one text, with its width: each chord at its share of it. */
     @Test
     fun aRunOfChordsIsSplitWhereEachIsWritten() {

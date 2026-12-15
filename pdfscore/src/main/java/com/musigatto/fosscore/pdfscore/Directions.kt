@@ -199,17 +199,21 @@ object Directions {
                 Harmony(start + minOf(chord.length * char / 2, CHORD_INSET * space), symbol, pixels && raisedAfter(start + chord.substringBefore('/').length * char, start, y, space, drawn))
             }
         }
-        // read twice, it left a mark unread if either reading did (a word read alone has no width:
+        // one chord read twice, with more of its signs one time ("Bm’" and "Bm"), is as read with
+        // them; and it left a mark unread if either reading did (a word read alone has no width:
         // its end guessed short of the mark)
         return found.sortedBy { it.x }.fold(listOf()) { kept, h ->
-            val same = kept.indexOfFirst { it.chord == h.chord && abs(it.x - h.x) <= TWICE * space }
-            when {
-                same < 0 -> kept + h
-                h.unread -> kept.toMutableList().also { it[same] = it[same].copy(unread = true) }
-                else -> kept
-            }
+            val same = kept.indexOfFirst { abs(it.x - h.x) <= TWICE * space && sameChord(it.chord, h.chord) }
+            if (same < 0) return@fold kept + h
+            val other = kept[same]
+            val fuller = if (h.chord.written.length > other.chord.written.length) h.copy(x = other.x) else other
+            kept.toMutableList().also { it[same] = fuller.copy(unread = other.unread || h.unread) }
         }
     }
+
+    /** Whether [a] and [b] are one chord read with fewer or more of its signs: one root, one bass, one's kind the start of the other's. */
+    private fun sameChord(a: ChordSymbol, b: ChordSymbol) = a.step == b.step && a.alter == b.alter && a.bassStep == b.bassStep && a.bassAlter == b.bassAlter &&
+        (a.written.startsWith(b.written) || b.written.startsWith(a.written))
 
     /**
      * Whether a small mark of [drawn] stands raised off the baseline [y] of a chord's letters (from

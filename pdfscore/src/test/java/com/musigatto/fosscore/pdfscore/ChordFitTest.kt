@@ -85,6 +85,9 @@ class ChordFitTest {
         val dMajor = com.musigatto.fosscore.pdfscore.music.Key(2)
         val chosen = ChordFit.choose(read("A*"), notes, dMajor, unread = true)
         assertEquals("A 0 4", "${chosen.step} ${chosen.alter} ${chosen.written}")
+        // a chord read with no sharp is no sus4 for a mark left unread: its 7 (a D7's raised 7
+        // became a sus4 under a G sung over it)
+        assertEquals("", ChordFit.choose(read("D"), sounding(2 to 2.0, 7 to 1.0, 9 to 1.0), unread = true).written)
     }
 
     /**

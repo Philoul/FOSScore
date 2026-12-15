@@ -326,9 +326,12 @@ private fun containsImage(svg: ByteArray): Boolean {
  * leaves out hidden, around a keyboard too, a staff drawn resting kept by an invisible clef;
  * tuplet brackets; the room between staves written as the staff distance; 4: a small note set off
  * left against a chord a second under it struck with it, not a grace note; 5: measures numbered as
- * the PDF prints them, a pickup 0 when it prints none).
+ * the PDF prints them, a pickup 0 when it prints none; 6: tempo words between a voice and its
+ * piano, a chord symbol's 7 put back only where a raised mark was left unread, one chord read
+ * twice written once, a lone capital among chords no lyric, a chord's ties in the order of its
+ * heads, accents read and played).
  */
-internal const val READER_VERSION = 5
+internal const val READER_VERSION = 6
 
 /**
  * What this reader stamps on what it reads, and reads again what another stamp is on: its version

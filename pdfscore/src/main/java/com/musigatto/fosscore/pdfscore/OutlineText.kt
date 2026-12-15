@@ -83,11 +83,13 @@ object OutlineText {
         val strokes = letterLines(page.lines, staves.first().space)
             .map { Box(minOf(it.x1, it.x2) - it.width / 2, minOf(it.y1, it.y2), maxOf(it.x1, it.x2) + it.width / 2, maxOf(it.y1, it.y2)) }
         // a chord whose letters are all named as symbols ("B♭" as a tuplet's 8 and a flat) is a
-        // letter all the same: an accidental never follows a tuplet's number, raised by it
+        // letter all the same: an accidental never follows a tuplet's number, raised by it; nor does
+        // another number ("F4" as a 9 and a 4)
         val namedChords = page.glyphs.filter { it.name?.startsWith("tuplet") == true }.mapNotNull { digit ->
             val space = staves.minBy { abs(it.top - digit.box.bottom) }.space
             page.glyphs.firstOrNull { sign ->
-                sign.name in ACCIDENTALS && sign.box.left >= digit.box.right - SIGN_GAP * space && sign.box.left <= digit.box.right + SIGN_GAP * space &&
+                (sign.name in ACCIDENTALS || sign !== digit && sign.name?.startsWith("tuplet") == true) &&
+                    sign.box.left >= digit.box.right - SIGN_GAP * space && sign.box.left <= digit.box.right + SIGN_GAP * space &&
                     sign.box.bottom <= digit.box.bottom - SIGN_RAISED * space
             }?.let { union(digit.box, it.box) }
         }

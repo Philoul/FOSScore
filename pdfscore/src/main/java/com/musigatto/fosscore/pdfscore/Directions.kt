@@ -142,7 +142,7 @@ object Directions {
         // the same words read twice at one place (outlines read as words and as a line of text): once
         val words = words(page.texts.filter { over(it.y) && across(it.x) }, space)
             .fold(listOf<Words>()) { kept, w -> if (kept.any { it.text.equals(w.text, ignoreCase = true) && abs(it.x - w.x) <= TWICE * space }) kept else kept + w }
-        val harmonies = harmonies(page.texts.filter { over(it.y) && across(it.x) }, space, page.shapes.map { it.box })
+        val harmonies = harmonies(page.texts.filter { over(it.y) && across(it.x) }, space, page.shapes)
         val marks = page.glyphs.filter { over(it.box.bottom) && across(it.box.left) }.mapNotNull { glyph ->
             when (glyph.name) {
                 "segno" -> Mark(glyph.box.left, Mark.Kind.SEGNO)
@@ -171,7 +171,7 @@ object Directions {
      * ([ChordSymbols.isRow]) gives one for each, the same chord read twice at one place once. A
      * chord read from the pixels with a raised mark of [drawn] right after its letters is [Harmony.unread].
      */
-    private fun harmonies(texts: List<DrawnText>, space: Double, drawn: List<Box> = emptyList()): List<Harmony> {
+    private fun harmonies(texts: List<DrawnText>, space: Double, drawn: List<DrawnShape> = emptyList()): List<Harmony> {
         val words = texts.flatMap { text ->
             val read = text.text
             val char = text.width?.let { it / read.length.coerceAtLeast(1) } ?: (CHAR_WIDTH * text.size)
@@ -204,13 +204,18 @@ object Directions {
 
     /**
      * Whether a small mark of [drawn] stands raised off the baseline [y] of a chord's letters (from
-     * [start] to [end]), at or right after them: its 7 or other raised number. The holes of the
-     * letters ("A", "B") are in them, no mark.
+     * [start] to [end]), at or right after them: its 7 or other raised number. The hole of a
+     * letter ("A", "B") is no mark: drawn with it (one fill), in it.
      */
-    private fun raisedAfter(end: Double, start: Double, y: Double, space: Double, drawn: List<Box>): Boolean = drawn.any { box ->
+    private fun raisedAfter(end: Double, start: Double, y: Double, space: Double, drawn: List<DrawnShape>): Boolean = drawn.any { shape ->
+        val box = shape.box
         box.left >= start && box.left <= end + RAISED_AFTER * space && box.bottom <= y - RAISED * space && box.top >= y - RAISED_TOP * space &&
             box.height <= RAISED_SIZE * space && box.width <= RAISED_SIZE * space &&
-            drawn.none { it !== box && it.left <= box.left && it.right >= box.right && it.top <= box.top && it.bottom >= box.bottom }
+            drawn.none { other ->
+                val around = other.box
+                other !== shape && shape.fill >= 0 && other.fill == shape.fill &&
+                    around.left <= box.left && around.right >= box.right && around.top <= box.top && around.bottom >= box.bottom
+            }
     }
 
     /**

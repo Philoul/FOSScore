@@ -153,6 +153,25 @@ class DirectionsTest {
         )
     }
 
+    /**
+     * A chord read from the pixels with a raised mark right after its letters left it unread
+     * ("Bm" for Bm7); an "A" read whole, the hole in its letter no mark, did not (Né en 17 à
+     * Leidenstadt: a 7 was put on such an "A").
+     */
+    @Test
+    fun aRaisedMarkAfterAChordReadIsLeftUnread() {
+        val y = top - 2 * space
+        fun rect(l: Double, t: Double, r: Double, b: Double) = DrawnShape(listOf(Point(l, t), Point(r, t), Point(r, b), Point(l, b)), false)
+        // "B", "m" and the raised 7; "A" and its hole
+        val shapes = listOf(
+            rect(100.0, y - 8.0, 105.0, y), rect(105.5, y - 5.5, 110.0, y), rect(110.5, y - 9.0, 113.0, y - 4.0),
+            rect(150.0, y - 8.0, 156.0, y), rect(152.0, y - 5.0, 154.0, y - 3.0),
+        )
+        val texts = listOf(DrawnText("Bm", "ocr-lyrics", 100.0, y, 8.0, width = 10.0), DrawnText("A", "ocr-lyrics", 150.0, y, 8.0, width = 6.0))
+        val page = PageDrawing(600.0, 800.0, listOf(clef, head), staffLines, shapes, texts)
+        assertEquals(listOf(true, false), Directions.read(page, Staves.find(page)).single().filterIsInstance<Harmony>().map { it.unread })
+    }
+
     /** A run of chords read as one text, with its width: each chord at its share of it. */
     @Test
     fun aRunOfChordsIsSplitWhereEachIsWritten() {

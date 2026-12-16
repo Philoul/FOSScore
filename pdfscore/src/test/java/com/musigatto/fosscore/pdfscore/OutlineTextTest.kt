@@ -396,6 +396,26 @@ class OutlineTextTest {
     }
 
     /**
+     * A short beam under the staff, its stems down, is no letter of the lyrics: one under measure
+     * 54 of J'ai encore rêvé d'elle was read "ln" ("ns" on the tablet), a stray syllable.
+     */
+    @Test
+    fun aBeamUnderTheStaffIsNoLyric() {
+        val bottom = top + 4 * space
+        val beam = DrawnShape(
+            listOf(Point(300.0, bottom + 9.0), Point(313.0, bottom + 7.5), Point(313.0, bottom + 10.5), Point(300.0, bottom + 12.0), Point(300.0, bottom + 9.0)),
+            curved = false, fill = 300,
+        )
+        val stems = listOf(DrawnLine(300.4, top + space, 300.4, bottom + 10.5, 0.4), DrawnLine(312.6, top + 2 * space, 312.6, bottom + 9.0, 0.4))
+        val spots = OutlineText.spots(PageDrawing(600.0, 800.0, emptyList(), staff + stems, listOf(beam), emptyList()))
+        assertEquals(emptyList<OutlineText.Spot>(), spots.filter { it.kind == OutlineText.Kind.LYRICS })
+        // a letter touching it is still one (the "f" of an "mf" under a beam, J'te dis)
+        val word = text(313.5, bottom + 8.0, 324.0, bottom + 14.0, fill = 301)
+        val withWord = OutlineText.spots(PageDrawing(600.0, 800.0, emptyList(), staff + stems, listOf(beam) + word, emptyList()))
+        assertEquals(listOf(boxOf(word)), withWord.filter { it.kind == OutlineText.Kind.LYRICS }.map { it.box })
+    }
+
+    /**
      * One fill whose outlines are on two verses (their hyphens drawn as one path) joins no two
      * lines: each outline is of the line it is on (J'ai encore rêvé d'elle, page 5: both verses
      * grown into one box were read as nothing).

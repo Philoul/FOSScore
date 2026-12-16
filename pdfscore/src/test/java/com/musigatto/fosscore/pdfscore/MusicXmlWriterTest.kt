@@ -662,9 +662,12 @@ class MusicXmlWriterTest {
 
     /**
      * A staff the PDF draws on a line though it only rests there keeps an invisible clef, at the
-     * line's first measure: Verovio hides a staff with no note on a line, the voice of an
+     * line's last measure: Verovio hides a staff with no note on a line, the voice of an
      * introduction disappeared with its chord symbols and tempo (J'ai encore rêvé d'elle, first
-     * line, 2026-12-04). A staff the PDF leaves out, or one with notes, has none.
+     * line, 2026-12-04). A staff the PDF leaves out, or one with notes, has none. The next line
+     * where the staff is drawn states its clef again, shown: Verovio drew no clef at the start
+     * of its lines after an invisible one (J'ai encore rêvé d'elle, the choir from measure 27,
+     * 2026-12-16), nor on the line whose first measure has one.
      */
     @Test
     fun aStaffDrawnRestingOnALineKeepsAnInvisibleClef() {
@@ -676,12 +679,16 @@ class MusicXmlWriterTest {
             ScoreMeasure(2, 0, false, false, listOf(rest(1), note(2))),
             // the second: the voice left out, as the PDF leaves it out
             ScoreMeasure(3, 0, true, false, listOf(rest(1).copy(hidden = true), note(2))),
+            // the third: the voice sings
+            ScoreMeasure(4, 0, true, false, listOf(note(1), note(2))),
         )
         val doc = parse(MusicXmlWriter.write(ScoreReading(listOf(Part(1), Part(1)), measures)))
         val invisible = doc.all("clef").filter { it.getAttribute("print-object") == "no" }
-        assertEquals(listOf("1"), invisible.map { (it.parentNode.parentNode as Element).getAttribute("number") })
+        assertEquals(listOf("2"), invisible.map { (it.parentNode.parentNode as Element).getAttribute("number") })
         assertEquals("P1", (invisible.single().parentNode.parentNode.parentNode as Element).getAttribute("id"))
         assertEquals("G", invisible.single().all("sign").single().textContent)
+        val voice = doc.all("part").first().all("measure")
+        assertEquals(listOf(1, 0, 0, 1), voice.map { m -> m.all("clef").count { it.getAttribute("print-object") != "no" } })
     }
 
     /**

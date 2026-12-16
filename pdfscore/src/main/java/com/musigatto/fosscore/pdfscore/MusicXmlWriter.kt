@@ -82,15 +82,18 @@ object MusicXmlWriter {
             val pickup = score.measures.firstOrNull()?.let(::isPickup) == true
             score.measures.forEachIndexed { index, measure ->
                 val staves = (0 until part.staves).mapNotNull { measure.staves.getOrNull(firstStaff + it) }
-                // the staves the PDF draws on this line though they only rest there, at its first measure
-                val resting = lines.firstOrNull { it.first() == index }?.let { line ->
+                // the staves the PDF draws on this line though they only rest there, at its last
+                // measure: an invisible clef in a line's first measure hides the clef Verovio draws
+                // at its start
+                val line = lines.first { index in it }
+                val resting = line.takeIf { it.last() == index }?.let { line ->
                     staves.indices.filter { s ->
                         !staves[s].hidden && line.none { i -> score.measures[i].staves.getOrNull(firstStaff + s)?.events.orEmpty().any { it.event is Chord } }
                     }.toSet()
                 }.orEmpty()
                 writeMeasure(
                     out, measure, staves, previous, firstStaff, part.staves, divisions, running,
-                    last = index == score.measures.lastIndex, resting = resting,
+                    last = index == score.measures.lastIndex, resting = resting, lineStart = line.first() == index,
                     number = measure.rank + shift, implicit = pickup && index == 0 && measure.rank + shift == 0,
                 )
                 previous = staves
@@ -142,6 +145,7 @@ object MusicXmlWriter {
         running: Array<Running>,
         last: Boolean,
         resting: Set<Int> = emptySet(),
+        lineStart: Boolean = false,
         number: Int = measure.rank,
         implicit: Boolean = false,
     ) {
@@ -168,7 +172,15 @@ object MusicXmlWriter {
         if (previous == null && staffCount > 1) attributes.append("        <staves>$staffCount</staves>\n")
         staves.forEachIndexed { s, staff ->
             val before = previous?.getOrNull(s)?.let { it.clefChanges.lastOrNull()?.value ?: it.clef }
-            staff.clef?.takeIf { previous == null || before != it }?.let { attributes.append(clef(it, s + 1, staffCount)) }
+            val changed = staff.clef?.takeIf { previous == null || before != it }
+            changed?.let { attributes.append(clef(it, s + 1, staffCount)) }
+            // after an invisible clef, Verovio draws none at the start of the lines that follow:
+            // stated again, shown, at the next one the staff is drawn on (a clef keeps a staff
+            // Verovio would hide)
+            if (lineStart && running[s].clefHidden && !staff.hidden) {
+                if (changed == null) (before ?: staff.clef)?.let { attributes.append(clef(it, s + 1, staffCount)) }
+                running[s].clefHidden = false
+            }
         }
         if (attributes.isNotEmpty()) out.append("      <attributes>\n").append(attributes).append("      </attributes>\n")
 
@@ -245,6 +257,7 @@ object MusicXmlWriter {
             // ScoreDefOptimizeFunctor::VisitStaff)
             if (s in resting) (staff.clefChanges.lastOrNull()?.value ?: staff.clef)?.let { kept ->
                 out.append("      <attributes>\n").append(clef(kept, s + 1, staffCount, shown = false)).append("      </attributes>\n")
+                running[s].clefHidden = true
             }
             // the syllables sung where no note is drawn: on hidden, silent notes of a voice of their
             // own, when their place says (between the notes around them), on the sixteenth
@@ -555,6 +568,8 @@ object MusicXmlWriter {
     /** What runs on over barlines on a staff: the octave line in force, the pitches tied on to their next note. */
     private class Running {
         var ottava = 0
+        // an invisible clef written last: the next line states its clef again
+        var clefHidden = false
         val tied = mutableMapOf<Pitch, MutableList<Boolean>>()
     }
 

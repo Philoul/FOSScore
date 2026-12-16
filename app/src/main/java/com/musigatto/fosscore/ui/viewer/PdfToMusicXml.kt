@@ -330,9 +330,11 @@ private fun containsImage(svg: ByteArray): Boolean {
  * piano, a chord symbol's 7 put back only where a raised mark was left unread, one chord read
  * twice written once, a lone capital among chords no lyric, a chord's ties in the order of its
  * heads, accents read and played; 7: a chord read twice, once guessed, as read; a raised 7 read as
- * a flat its 7; a sus's 2 read "?" its 2).
+ * a flat its 7; a sus's 2 read "?" its 2; 8: a chord's altered note written with its sign; a
+ * resting staff's clef shown again on the lines after; two words read as one at an elision each on
+ * its note).
  */
-internal const val READER_VERSION = 7
+internal const val READER_VERSION = 8
 
 /**
  * What this reader stamps on what it reads, and reads again what another stamp is on: its version

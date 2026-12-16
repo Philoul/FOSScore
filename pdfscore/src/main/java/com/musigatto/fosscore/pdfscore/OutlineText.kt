@@ -54,6 +54,7 @@ object OutlineText {
         val endings = systems.flatMap { system -> endings(page, system.staves.first(), boxes) }.map { Spot(it, Kind.ENDING) }
         // an octave line's "8va" is music, not text
         val taken = (metronome + endings).map { it.box } + StaffNotes.octaveMarks(page)
+        val beams = stemmedBeams(page, staves.first().space)
         val words = systems.flatMap { system ->
             val staff = system.staves.first()
             val space = staff.space
@@ -93,7 +94,18 @@ object OutlineText {
                     sign.box.bottom <= digit.box.bottom - SIGN_RAISED * space
             }?.let { union(digit.box, it.box) }
         }
-        val pieces = page.shapes.map { it.box } + namedChords
+        // a word drawn as one outline, its letters all named as symbols ("B♭7♯5" as a tuplet's 9, a
+        // flat, a 7 and a sharp): the outline holds a tuplet's number and more symbols side by side,
+        // which a slur over its notes' marks never does; each a letter
+        val namedWords = page.shapes.flatMap { shape ->
+            val box = shape.box
+            val space = staves.minBy { abs(it.top - box.bottom) }.space
+            if (box.height > NAMED_WORD_HEIGHT * space || box.width > NAMED_WORD_WIDTH * space) return@flatMap emptyList()
+            val inside = page.glyphs.filter { it.box.left >= box.left && it.box.right <= box.right && it.box.top >= box.top && it.box.bottom <= box.bottom }
+            if (inside.size < 2 || inside.none { it.name?.startsWith("tuplet") == true }) emptyList() else inside.map { it.box }
+        }
+        // a beam is no letter, but what touches it may be (the "f" of "mf" under one)
+        val pieces = page.shapes.map { it.box }.filter { box -> beams.none { within(box, it) } } + namedChords + namedWords
         val lyrics = systems.flatMap { system ->
             val first = system.staves.first()
             // each outline a letter (or a letter's piece): one fill may draw letters of two verses
@@ -385,6 +397,24 @@ object OutlineText {
         }
     }
 
+    /**
+     * The beams of [page] a stem ends on: music, not a letter, however short (one under a staff
+     * was read "ln" as a syllable).
+     */
+    private fun stemmedBeams(page: PageDrawing, space: Double): List<Box> {
+        val stems = page.lines.filter { it.isVertical && it.length >= space }
+        return Rhythms.beams(page, space).filter { beam ->
+            stems.any { stem ->
+                val x = stem.x1
+                x >= beam.left - STEM_ON_BEAM * space && x <= beam.right + STEM_ON_BEAM * space &&
+                    (abs(stem.y1 - beam.yAt(x)) <= space || abs(stem.y2 - beam.yAt(x)) <= space)
+            }
+        }.map { Box(it.left - STEM_ON_BEAM * space, minOf(it.yLeft, it.yRight) - space / 2, it.right + STEM_ON_BEAM * space, maxOf(it.yLeft, it.yRight) + space / 2) }
+    }
+
+    private fun within(box: Box, around: Box): Boolean =
+        box.left >= around.left && box.right <= around.right && box.top >= around.top && box.bottom <= around.bottom
+
     // [runs] of text with the [named] boxes beside them on their line, close enough to be letters of theirs
     private fun withNamedLetters(runs: List<Box>, named: List<Box>, space: Double): List<Box> {
         val out = runs.toMutableList()
@@ -430,6 +460,13 @@ object OutlineText {
     private const val GAP = 2.0
 
     // a chord's raised sign named as an accidental: this near its letter (in spaces), its bottom this far over the letter's at least
+    // the most a word drawn as one outline, its letters named as symbols, spans (spaces)
+    private const val NAMED_WORD_HEIGHT = 3.0
+    private const val NAMED_WORD_WIDTH = 8.0
+
+    // how far past a beam's end its stem may stand (spaces)
+    private const val STEM_ON_BEAM = 0.2
+
     private const val SIGN_GAP = 0.6
     private const val SIGN_RAISED = 0.3
     private val ACCIDENTALS = setOf("accidentalFlat", "accidentalSharp", "accidentalNatural")

@@ -453,9 +453,12 @@ private fun containsImage(svg: ByteArray): Boolean {
  * of chords judged over its level and its parts read as nothing read again, a chord all named as
  * symbols read, a chord's ties in the order of its heads, accents read and played; 19: a chord
  * read twice, once guessed, as read; a raised 7 read as a flat its 7; a sus's 2 read "?" its 2;
- * a chord and its raised number named as tuplets' numbers read).
+ * a chord and its raised number named as tuplets' numbers read; 20: a chord drawn as one outline,
+ * its letters named as symbols, read; a beam under the staff no letter; a chord's altered note
+ * written with its sign; a resting staff's clef shown again on the lines after; two words read as
+ * one at an elision each on its note).
  */
-internal const val READER_VERSION = 19
+internal const val READER_VERSION = 20
 
 /**
  * What this reader stamps on what it reads, and reads again what another stamp is on: its version

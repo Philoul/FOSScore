@@ -396,6 +396,26 @@ class OutlineTextTest {
     }
 
     /**
+     * A short beam under the staff, its stems down, is no letter of the lyrics: one under measure
+     * 54 of J'ai encore rêvé d'elle was read "ln" ("ns" on the tablet), a stray syllable.
+     */
+    @Test
+    fun aBeamUnderTheStaffIsNoLyric() {
+        val bottom = top + 4 * space
+        val beam = DrawnShape(
+            listOf(Point(300.0, bottom + 9.0), Point(313.0, bottom + 7.5), Point(313.0, bottom + 10.5), Point(300.0, bottom + 12.0), Point(300.0, bottom + 9.0)),
+            curved = false, fill = 300,
+        )
+        val stems = listOf(DrawnLine(300.4, top + space, 300.4, bottom + 10.5, 0.4), DrawnLine(312.6, top + 2 * space, 312.6, bottom + 9.0, 0.4))
+        val spots = OutlineText.spots(PageDrawing(600.0, 800.0, emptyList(), staff + stems, listOf(beam), emptyList()))
+        assertEquals(emptyList<OutlineText.Spot>(), spots.filter { it.kind == OutlineText.Kind.LYRICS })
+        // a letter touching it is still one (the "f" of an "mf" under a beam, J'te dis)
+        val word = text(313.5, bottom + 8.0, 324.0, bottom + 14.0, fill = 301)
+        val withWord = OutlineText.spots(PageDrawing(600.0, 800.0, emptyList(), staff + stems, listOf(beam) + word, emptyList()))
+        assertEquals(listOf(boxOf(word)), withWord.filter { it.kind == OutlineText.Kind.LYRICS }.map { it.box })
+    }
+
+    /**
      * One fill whose outlines are on two verses (their hyphens drawn as one path) joins no two
      * lines: each outline is of the line it is on (J'ai encore rêvé d'elle, page 5: both verses
      * grown into one box were read as nothing).
@@ -490,6 +510,27 @@ class OutlineTextTest {
         val tuplet = DrawnGlyph("tuplet3", Box(300.0, top - 2.4 * space, 303.0, top - space))
         val spots = OutlineText.spots(PageDrawing(600.0, 800.0, listOf(b, flat, tuplet), staff, emptyList(), emptyList()))
         assertEquals(listOf(Box(200.0, top - 2.8 * space, 209.2, top - space)), spots.filter { it.kind == OutlineText.Kind.LYRICS }.map { it.box })
+    }
+
+    /**
+     * A chord drawn as one outline whose letters are all named as symbols ("B♭7♯5" as a tuplet's
+     * 9, a flat on its level, a raised 7 and a sharp, J'ai encore rêvé d'elle, measure 2) is read
+     * all the same: the outline holds a tuplet's number and other symbols side by side. A slur
+     * over two staccato dots holds no word.
+     */
+    @Test
+    fun aChordDrawnAsOneOutlineAllNamedAsSymbolsIsRead() {
+        val word = rect(302.0, top - 2.6 * space, 326.0, top - 0.8 * space, fill = 7)
+        val named = listOf(
+            DrawnGlyph("tuplet9", Box(303.0, top - 2.3 * space, 309.0, top - space)),
+            DrawnGlyph("accidentalFlat", Box(309.6, top - 2.4 * space, 312.4, top - space)),
+            DrawnGlyph("tuplet7", Box(313.0, top - 2.4 * space, 316.0, top - 1.5 * space)),
+            DrawnGlyph("accidentalSharp", Box(317.0, top - 2.6 * space, 320.0, top - 1.2 * space)),
+        )
+        val slur = rect(100.0, top - 2.0 * space, 140.0, top - 0.5 * space, fill = 8)
+        val dots = listOf(110.0, 130.0).map { DrawnGlyph("articStaccatoAbove", Box(it, top - 1.2 * space, it + 1.0, top - 1.0 * space)) }
+        val spots = OutlineText.spots(PageDrawing(600.0, 800.0, named + dots, staff, listOf(word, slur), emptyList()))
+        assertEquals(listOf(303.0 to 320.0), spots.filter { it.kind == OutlineText.Kind.LYRICS }.map { it.box.left to it.box.right })
     }
 
     /**

@@ -150,8 +150,26 @@ object Lyrics {
      */
     private fun chords(row: List<DrawnText>): Boolean = ChordSymbols.isRow(row.sortedBy { it.x }.flatMap { words(it) }.map { it.text }.filterNot { Directions.isWords(it) })
 
-    /** One word of a run: its text and the x of its middle, estimated from the characters before it. */
-    private class Word(val text: String, val x: Double)
+    /**
+     * One word of a run: its text and the x of its middle, estimated from the characters before it;
+     * how wide a character of it is, when read from the pixels.
+     */
+    private class Word(val text: String, val x: Double, val char: Double? = null) {
+        /**
+         * Two words printed tight and read as one, the second elided ("Jet'aime" for "Je t'aime"):
+         * the first and the elided one, from its letter before the apostrophe, each at its letters;
+         * null for a word with no such elision inside or no width.
+         */
+        fun elided(): List<Word>? {
+            val char = char ?: return null
+            val at = Regex("""(?<=\p{L}{2})\p{L}['’]\p{L}""").find(text)?.range?.first ?: return null
+            val start = x - text.length * char / 2
+            return listOf(text.substring(0, at), text.substring(at)).fold(listOf<Word>()) { parts, part ->
+                val from = parts.sumOf { it.text.length }
+                parts + Word(part, start + (from + part.length / 2.0) * char)
+            }
+        }
+    }
 
     private fun words(text: DrawnText): List<Word> {
         // a word read from the pixels: its box says where it is. Syllables joined by a hyphen in it
@@ -162,7 +180,7 @@ object Lyrics {
             return pieces.map { piece ->
                 val middle = (piece.range.first + piece.range.last + 1) / 2.0 / read.length
                 val word = if (piece.value.all { it in DASHES }) "-" else piece.value.replace(Regex("[$DASHES]$"), "-")
-                Word(word, text.x + middle * width)
+                Word(word, text.x + middle * width, width / read.length.coerceAtLeast(1))
             }
         }
         val char = CHAR_WIDTH * text.size
@@ -189,8 +207,25 @@ object Lyrics {
             }
             // the upper voice's note; none free there (words written over a piano part, more
             // syllables than its melody has notes), a note of another voice under the word
-            fun nearest(among: List<PlacedEvent>) = among.filter { it !in taken && it.box.centerX > after && abs(it.box.centerX - word.x) <= REACH * space }
-                .minByOrNull { abs(it.box.centerX - word.x) }
+            fun nearest(among: List<PlacedEvent>, at: Word = word, past: Double = after) =
+                among.filter { it !in taken && it.box.centerX > past && abs(it.box.centerX - at.x) <= REACH * space }
+                    .minByOrNull { abs(it.box.centerX - at.x) }
+            // two words read as one at an elision, under two free notes of the melody: one on each
+            val parts = word.elided()?.let { (first, second) ->
+                val one = nearest(melody, first) ?: return@let null
+                val two = nearest(melody, second, one.box.centerX) ?: return@let null
+                listOf(one to first, two to second)
+            }
+            if (parts != null) {
+                for ((note, part) in parts) {
+                    taken[note] = part.text
+                    after = note.box.centerX
+                    order += note to part.text
+                }
+                xs[xs.lastIndex] = parts.first().second.x
+                xs += parts.last().second.x
+                continue
+            }
             val note = nearest(melody) ?: nearest(notes)
             note?.let {
                 taken[it] = word.text

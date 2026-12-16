@@ -142,6 +142,19 @@ class LyricsTest {
     }
 
     /**
+     * Two words printed tight, one of them elided, read as one ("Jet'aime" for "Je t'aime", J'ai
+     * encore rêvé d'elle, measure 64) under two free notes: each word on its note, the elided one
+     * from its letter before the apostrophe. Under one note, the word stays whole ("aujourd'hui").
+     */
+    @Test
+    fun twoWordsReadAsOneAtAnElisionGoToTheirNotes() {
+        val read = DrawnText("Jet'aime", DrawnText.READ_LYRICS_FONT, 128.0, top + 7 * space, 8.0, width = 32.0)
+        assertEquals(listOf(Lyric("Je", Syllabic.SINGLE), Lyric("t'aime", Syllabic.SINGLE)), sung(listOf(head(130.0), head(146.0)), listOf(read)))
+        val whole = DrawnText("aujourd'hui", DrawnText.READ_LYRICS_FONT, 128.0, top + 7 * space, 8.0, width = 44.0)
+        assertEquals(listOf(Lyric("aujourd'hui", Syllabic.SINGLE)), sung(listOf(head(148.0)), listOf(whole)))
+    }
+
+    /**
      * A chord symbol, a dynamic or a melisma's line read from the pixels is no syllable; a lone
      * capital on a line of words is a word.
      */

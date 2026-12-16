@@ -517,6 +517,13 @@ object MusicXmlWriter {
         }
     }
 
+    /**
+     * A chord's kind as written with the signs of its altered notes ("m7(♭5)", not "m7(b5)"): a
+     * letter "b" shown small reads as a 0 ("Cm709").
+     */
+    private fun withSigns(written: String): String =
+        written.replace(Regex("""b(?=\d)"""), "♭").replace(Regex("""#(?=\d)"""), "♯")
+
     private fun direction(direction: Direction, staff: Int, staffCount: Int): String {
         val on = if (staffCount > 1) "<staff>$staff</staff>" else ""
         return when (direction) {
@@ -528,7 +535,7 @@ object MusicXmlWriter {
             // a chord symbol: its root, its kind as written, its bass
             is Harmony -> with(direction.chord) {
                 "      <harmony placement=\"above\"><root><root-step>$step</root-step>" + (if (alter != 0) "<root-alter>$alter</root-alter>" else "") + "</root>" +
-                    "<kind text=\"${escape(written)}\">${kind.musicXml}</kind>" +
+                    "<kind text=\"${escape(withSigns(written))}\">${kind.musicXml}</kind>" +
                     (bassStep?.let { "<bass><bass-step>$it</bass-step>" + (if (bassAlter != 0) "<bass-alter>$bassAlter</bass-alter>" else "") + "</bass>" } ?: "") +
                     "$on</harmony>\n"
             }

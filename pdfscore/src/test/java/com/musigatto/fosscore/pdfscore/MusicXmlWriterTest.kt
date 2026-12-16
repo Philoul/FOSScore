@@ -578,6 +578,20 @@ class MusicXmlWriterTest {
     }
 
     /**
+     * A chord's altered note written with its sign, "m7(♭5)", not its letter: "Cm7b5" shown small
+     * read "Cm709" (J'ai encore rêvé d'elle, measure 26). A "b" or "#" before no number stays.
+     */
+    @Test
+    fun aChordsAlteredNoteIsWrittenWithItsSign() {
+        val events = listOf(placed(Chord(listOf(Pitch(0, 5)), Duration(NoteType.WHOLE), Stem.UP, Fraction.ZERO, 1), 70.0))
+        val directions = listOf("m7b5", "7#5", "m7(b5)", "sus").mapIndexed { i, written ->
+            Harmony(68.0 + i, ChordSymbol('C', 0, written, ChordSymbol.Kind.MAJOR))
+        }
+        val score = ScoreReading(listOf(Part(1)), listOf(ScoreMeasure(1, 0, true, true, listOf(staff(1, events, time = TimeSignature(4, 4)).copy(directions = directions)))))
+        assertEquals(listOf("m7♭5", "7♯5", "m7(♭5)", "sus"), parse(MusicXmlWriter.write(score)).all("kind").map { it.getAttribute("text") })
+    }
+
+    /**
      * A chord symbol goes by its place over the whole system, not by the voice under it: over a
      * note the voice holds, or a rest, the chord changes with the piano's beat (J'ai encore rêvé
      * d'elle, 2026-12-03: an Ebm7 a beat early, a Gb/Ab on the next note of the voice).

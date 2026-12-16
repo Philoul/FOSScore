@@ -93,7 +93,17 @@ object OutlineText {
                     sign.box.bottom <= digit.box.bottom - SIGN_RAISED * space
             }?.let { union(digit.box, it.box) }
         }
-        val pieces = page.shapes.map { it.box } + namedChords
+        // a word drawn as one outline, its letters all named as symbols ("B♭7♯5" as a tuplet's 9, a
+        // flat, a 7 and a sharp): the outline holds a tuplet's number and more symbols side by side,
+        // which a slur over its notes' marks never does; each a letter
+        val namedWords = page.shapes.flatMap { shape ->
+            val box = shape.box
+            val space = staves.minBy { abs(it.top - box.bottom) }.space
+            if (box.height > NAMED_WORD_HEIGHT * space || box.width > NAMED_WORD_WIDTH * space) return@flatMap emptyList()
+            val inside = page.glyphs.filter { it.box.left >= box.left && it.box.right <= box.right && it.box.top >= box.top && it.box.bottom <= box.bottom }
+            if (inside.size < 2 || inside.none { it.name?.startsWith("tuplet") == true }) emptyList() else inside.map { it.box }
+        }
+        val pieces = page.shapes.map { it.box } + namedChords + namedWords
         val lyrics = systems.flatMap { system ->
             val first = system.staves.first()
             // each outline a letter (or a letter's piece): one fill may draw letters of two verses
@@ -430,6 +440,10 @@ object OutlineText {
     private const val GAP = 2.0
 
     // a chord's raised sign named as an accidental: this near its letter (in spaces), its bottom this far over the letter's at least
+    // the most a word drawn as one outline, its letters named as symbols, spans (spaces)
+    private const val NAMED_WORD_HEIGHT = 3.0
+    private const val NAMED_WORD_WIDTH = 8.0
+
     private const val SIGN_GAP = 0.6
     private const val SIGN_RAISED = 0.3
     private val ACCIDENTALS = setOf("accidentalFlat", "accidentalSharp", "accidentalNatural")

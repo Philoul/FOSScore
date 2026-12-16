@@ -493,6 +493,27 @@ class OutlineTextTest {
     }
 
     /**
+     * A chord drawn as one outline whose letters are all named as symbols ("B♭7♯5" as a tuplet's
+     * 9, a flat on its level, a raised 7 and a sharp, J'ai encore rêvé d'elle, measure 2) is read
+     * all the same: the outline holds a tuplet's number and other symbols side by side. A slur
+     * over two staccato dots holds no word.
+     */
+    @Test
+    fun aChordDrawnAsOneOutlineAllNamedAsSymbolsIsRead() {
+        val word = rect(302.0, top - 2.6 * space, 326.0, top - 0.8 * space, fill = 7)
+        val named = listOf(
+            DrawnGlyph("tuplet9", Box(303.0, top - 2.3 * space, 309.0, top - space)),
+            DrawnGlyph("accidentalFlat", Box(309.6, top - 2.4 * space, 312.4, top - space)),
+            DrawnGlyph("tuplet7", Box(313.0, top - 2.4 * space, 316.0, top - 1.5 * space)),
+            DrawnGlyph("accidentalSharp", Box(317.0, top - 2.6 * space, 320.0, top - 1.2 * space)),
+        )
+        val slur = rect(100.0, top - 2.0 * space, 140.0, top - 0.5 * space, fill = 8)
+        val dots = listOf(110.0, 130.0).map { DrawnGlyph("articStaccatoAbove", Box(it, top - 1.2 * space, it + 1.0, top - 1.0 * space)) }
+        val spots = OutlineText.spots(PageDrawing(600.0, 800.0, named + dots, staff, listOf(word, slur), emptyList()))
+        assertEquals(listOf(303.0 to 320.0), spots.filter { it.kind == OutlineText.Kind.LYRICS }.map { it.box.left to it.box.right })
+    }
+
+    /**
      * A chord and its raised number all named as tuplets' numbers ("F4" as a 9 and a 4, Né en 17 à
      * Leidenstadt, measure 70) is read too: a tuplet's number is never raised off the one before
      * it. A tuplet's number of two digits on one level stays a tuplet's.

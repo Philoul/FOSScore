@@ -141,9 +141,17 @@ object Directions {
                 ?.let { PER_MINUTE.find(it.text)?.groupValues?.get(1)?.toIntOrNull() }
                 ?.let { TempoMark(note.box.left, beat, dots, it) }
         }
-        // the same words read twice at one place (outlines read as words and as a line of text): once
+        // the same words read twice at one place (outlines read as words and as a line of text), or
+        // whole once and their first words alone once ("To Coda", "To"): once, whole
+        fun within(short: Words, long: Words) = abs(short.x - long.x) <= TWICE * space &&
+            (long.text.equals(short.text, ignoreCase = true) || long.text.lowercase().startsWith(short.text.lowercase() + " "))
         val words = words(page.texts.filter { over(it.y) && across(it.x) }, space)
-            .fold(listOf<Words>()) { kept, w -> if (kept.any { it.text.equals(w.text, ignoreCase = true) && abs(it.x - w.x) <= TWICE * space }) kept else kept + w }
+            .fold(listOf<Words>()) { kept, w ->
+                when {
+                    kept.any { within(w, it) } -> kept
+                    else -> kept.filterNot { within(it, w) }.let { rest -> rest + w.copy(x = kept.firstOrNull { within(it, w) }?.x ?: w.x) }
+                }
+            }
         // what is drawn by the chords: their outlines, and those named as symbols by their look (a
         // raised 7 named a tuplet's 7), each one fill of its own
         val drawn = page.shapes + page.glyphs.map { glyph ->

@@ -287,6 +287,11 @@ class DirectionsTest {
     fun wordsReadTwiceAreOneDirection() {
         val texts = listOf(DrawnText("rall.", "ocr", 200.0, top - 2 * space, 8.0), DrawnText("rall.", "ocr-lyrics", 200.5, top - 2.2 * space, 8.0, width = 15.0))
         assertEquals(listOf(Words(200.0, "rall.")), read(emptyList(), texts))
+        // read whole once and its first word alone once (measure 63: "To Coda" shown "To CodaTo")
+        val coda = listOf(DrawnText("To Coda", "ocr-lyrics", 200.0, top - 2 * space, 8.0, width = 30.0), DrawnText("To", "ocr", 200.2, top - 2 * space, 8.0))
+        assertEquals(listOf(Words(200.0, "To Coda")), read(emptyList(), coda))
+        val first = listOf(coda[1], coda[0])
+        assertEquals(listOf(Words(200.0, "To Coda")), read(emptyList(), first))
     }
 
     /**

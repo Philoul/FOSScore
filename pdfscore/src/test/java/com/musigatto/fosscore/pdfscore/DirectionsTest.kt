@@ -175,6 +175,25 @@ class DirectionsTest {
     }
 
     /**
+     * A chord's letters are no raised mark where the text reader puts their line lower than they
+     * are drawn (J'ai encore rêvé d'elle, measures 12 and 49: the line read with the measure's
+     * number, "Ab" shown Ab7): raised is off the bottom of its first letter.
+     */
+    @Test
+    fun aChordsOwnLettersAreNoRaisedMarkUnderALineReadLow() {
+        val y = top - 2 * space
+        fun rect(l: Double, t: Double, r: Double, b: Double, fill: Int) = DrawnShape(listOf(Point(l, t), Point(r, t), Point(r, b), Point(l, b)), false, fill)
+        // "Ab" and "Ab7", drawn 2.5 over the line read: "A", the flat, the raised 7
+        val shapes = listOf(
+            rect(100.0, y - 10.5, 105.0, y - 2.5, 1), rect(105.5, y - 10.0, 108.5, y - 2.5, 2),
+            rect(150.0, y - 10.5, 155.0, y - 2.5, 3), rect(155.5, y - 10.0, 158.5, y - 2.5, 4), rect(160.5, y - 11.0, 163.0, y - 6.5, 5),
+        )
+        val texts = listOf(DrawnText("Ab Ab", "ocr-lyrics", 100.0, y, 8.0, width = 55.0))
+        val page = PageDrawing(600.0, 800.0, listOf(clef, head), staffLines, shapes, texts)
+        assertEquals(listOf(false, true), Directions.read(page, Staves.find(page)).single().filterIsInstance<Harmony>().map { it.unread })
+    }
+
+    /**
      * A chord read twice, as a word alone (no width: its end guessed short) and in its line (with
      * its width), left its raised mark unread if either reading saw it (Né en 17 à Leidenstadt,
      * measure 9: "Bm" for Bm7 kept the word's reading, the 7 unseen).

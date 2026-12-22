@@ -250,9 +250,17 @@ object Directions {
     /**
      * Whether a small mark of [drawn] stands raised off the baseline [y] of a chord's letters (from
      * [start] to [end]), at or right after them: its 7 or other raised number. The hole of a
-     * letter ("A", "B") is no mark: drawn with it (one fill), in it.
+     * letter ("A", "B") is no mark: drawn with it (one fill), in it. The baseline is that of its
+     * first letter as drawn where the text reader put it lower (its line read with a measure's
+     * number: the letters themselves were raised).
      */
-    private fun raisedAfter(end: Double, start: Double, y: Double, space: Double, drawn: List<DrawnShape>): Boolean = drawn.any { shape ->
+    private fun raisedAfter(end: Double, start: Double, y: Double, space: Double, drawn: List<DrawnShape>): Boolean {
+        val first = drawn.filter { abs(it.box.left - start) <= FIRST_LETTER * space && it.box.bottom in y - RAISED_TOP * space..y && it.box.height >= RAISED * space }
+        val base = first.maxOfOrNull { it.box.bottom } ?: y
+        return raisedOff(base, end, start, space, drawn)
+    }
+
+    private fun raisedOff(y: Double, end: Double, start: Double, space: Double, drawn: List<DrawnShape>): Boolean = drawn.any { shape ->
         val box = shape.box
         box.left >= start && box.left <= end + RAISED_AFTER * space && box.bottom <= y - RAISED * space && box.top >= y - RAISED_TOP * space &&
             box.height <= RAISED_SIZE * space && box.width <= RAISED_SIZE * space &&
@@ -316,6 +324,9 @@ object Directions {
     private const val RAISED_TOP = 3.0
     private const val RAISED_SIZE = 1.6
     private const val RAISED_AFTER = 1.0
+
+    // how far from where a chord's text starts (in spaces) its first letter is drawn
+    private const val FIRST_LETTER = 0.5
 
     /** How far left of a system (in spaces) a coda or segno in its margin may be. */
     private const val MARGIN_REACH = 8.0

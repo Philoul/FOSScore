@@ -64,6 +64,8 @@ class ChordSymbolsTest {
         // "BPm?7" shown Bbm77): one 7
         assertEquals(ChordSymbol('B', -1, "m7", ChordSymbol.Kind.MINOR_SEVENTH), ChordSymbols.parse("BPm?7"))
         assertEquals(ChordSymbol('A', -1, "7", ChordSymbol.Kind.DOMINANT), ChordSymbols.parse("Ab’7"))
+        // a flat read ">" right after the root (measure 74: "D>", no chord)
+        assertEquals(ChordSymbol('D', -1, "", ChordSymbol.Kind.MAJOR), ChordSymbols.parse("D>"))
     }
 
     @Test

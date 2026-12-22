@@ -20,13 +20,14 @@ object ChordFit {
      * Of [read] and its [variants], the one the [notes] sounding under it fit best: each note a
      * pitch class (0 C to 11 B) and how long it sounds. A flat is put back where the [key] has
      * one; a 7 added or taken away needs a clearer fit than a flat, and is added only where a
-     * raised mark after the chord was left [unread].
+     * raised mark after the chord was left [unread]. A 7 that is only a mark guessed at its end
+     * ([guessedSeven]) goes as easily as a flat.
      */
-    fun choose(read: ChordSymbol, notes: List<Pair<Int, Double>>, key: Key? = null, unread: Boolean = false): ChordSymbol {
+    fun choose(read: ChordSymbol, notes: List<Pair<Int, Double>>, key: Key? = null, unread: Boolean = false, guessedSeven: Boolean = false): ChordSymbol {
         val readFit = fitOf(read, notes) ?: return read
         // each other reading by what it gains over the one read, less what it must gain to be taken
         return variants(read, key, unread).filter { it != read }
-            .map { it to (fitOf(it, notes) ?: readFit) - readFit - if (it.written != read.written) OTHER_WRITTEN else AS_READ }
+            .map { it to (fitOf(it, notes) ?: readFit) - readFit - if (it.written != read.written && !(guessedSeven && dropsSeven(read, it))) OTHER_WRITTEN else AS_READ }
             .filter { it.second > 0 }
             .maxByOrNull { it.second }?.first ?: read
     }
@@ -46,6 +47,9 @@ object ChordFit {
         val missing = tones.count { it != fifth && heard[it] == 0.0 }
         return inside - (1 - inside) - MISSING * missing
     }
+
+    /** Whether [other] is [read] without its 7 ("Gb" for "Gb7", "Ebm" for "Ebm7"). */
+    private fun dropsSeven(read: ChordSymbol, other: ChordSymbol) = read.written.endsWith('7') && other.written == read.written.dropLast(1)
 
     private fun lengthOf(measure: ScoreMeasure): Fraction? =
         measure.staves.flatMap { it.events }.maxOfOrNull { it.event.onset + it.event.duration.length }
@@ -143,7 +147,7 @@ object ChordFit {
         val chosen = harmonies.indices.associate { i ->
             val from = starts[i]
             val to = starts.drop(i + 1).firstOrNull { it > from } ?: length
-            harmonies[i] to choose(harmonies[i].chord, notesOf(measure, from, to), measure.staves.firstOrNull()?.key, harmonies[i].unread)
+            harmonies[i] to choose(harmonies[i].chord, notesOf(measure, from, to), measure.staves.firstOrNull()?.key, harmonies[i].unread, harmonies[i].guessedSeven)
         }
         measure.copy(
             staves = measure.staves.map { staff ->

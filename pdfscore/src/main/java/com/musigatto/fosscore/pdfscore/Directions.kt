@@ -19,9 +19,10 @@ data class Words(override val x: Double, val text: String, val below: Boolean = 
 
 /**
  * A chord symbol over the music ("Gb/Ab"), where it is written; [unread] when it was read from the
- * pixels and a raised mark is drawn right after its letters (a 7 its reading left out: "Bm" for Bm7).
+ * pixels and a raised mark is drawn right after its letters (a 7 its reading left out: "Bm" for Bm7);
+ * [guessedSeven] when its 7 is only a mark the text reader guessed at its end ("Bb?", "GP?").
  */
-data class Harmony(override val x: Double, val chord: ChordSymbol, val unread: Boolean = false) : Direction
+data class Harmony(override val x: Double, val chord: ChordSymbol, val unread: Boolean = false, val guessedSeven: Boolean = false) : Direction
 
 /** A sign a jump goes to: a segno ("D.S." jumps back to it) or a coda ("To Coda" jumps on to it). */
 data class Mark(override val x: Double, val kind: Kind) : Direction {
@@ -207,7 +208,9 @@ object Directions {
                 // where it stands: its middle, as a chord is written centred over its beat (it may
                 // start left of it, before the barline of its measure: Gb/Ab over measure 53 of
                 // J'ai encore rêvé d'elle went into 52)
-                val harmony = Harmony(start + chord.length * char / 2, symbol, pixels && raisedAfter(start + chord.substringBefore('/').length * char, start, y, space, drawn))
+                // its 7 only a mark at its end: read without it, no 7
+                val guessedSeven = '7' in symbol.written && ChordSymbols.parse(chord.trimEnd(*MARKS))?.written?.contains('7') == false
+                val harmony = Harmony(start + chord.length * char / 2, symbol, pixels && raisedAfter(start + chord.substringBefore('/').length * char, start, y, space, drawn), guessedSeven)
                 Read(harmony, chord.length, chord.any { it in GUESSED }, start, measured)
             }
         }
@@ -231,9 +234,10 @@ object Directions {
                 else -> if (read.guessed) other else read
             }
             val unread = other.harmony.unread || h.unread
+            val guessedSeven = other.harmony.guessedSeven && h.guessedSeven
             val placed = if (read.measured && !other.measured) read else other
             kept.toMutableList().also {
-                it[same] = fuller.copy(harmony = fuller.harmony.copy(x = placed.harmony.x, unread = unread), start = placed.start, measured = placed.measured)
+                it[same] = fuller.copy(harmony = fuller.harmony.copy(x = placed.harmony.x, unread = unread, guessedSeven = guessedSeven), start = placed.start, measured = placed.measured)
             }
         }.map { it.harmony }
     }
@@ -295,6 +299,9 @@ object Directions {
 
     /** The marks a text reader may give for a raised sign it misread (a flat, a 7): [ChordSymbols] guesses which. */
     private const val GUESSED = "’'?P"
+
+    /** The marks a text reader may give for a raised 7 at a chord's end. */
+    private val MARKS = charArrayOf('?', '’', '\'')
 
     /** How far under a row of chords (in spaces) a text is still on it. */
     private const val ROW = 1.0

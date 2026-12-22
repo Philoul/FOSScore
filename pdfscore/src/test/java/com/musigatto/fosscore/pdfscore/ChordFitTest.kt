@@ -134,6 +134,18 @@ class ChordFitTest {
     }
 
     /**
+     * A 7 that is only a mark the text reader guessed ("GP?" for Gb, J'ai encore rêvé d'elle,
+     * measures 34 and 63, shown Gb7) is weighed like a reading, not like a 7 read: the notes, with
+     * no Fb under it, take it away. A 7 read as itself stays.
+     */
+    @Test
+    fun aSeventhGuessedFromAMarkIsWhatTheNotesSay() {
+        val gb = sounding(6 to 2.0, 10 to 1.0, 1 to 1.0, 5 to 0.25)
+        assertEquals("", ChordFit.choose(read("GP?"), gb, guessedSeven = true).written)
+        assertEquals("7", ChordFit.choose(read("Gb7"), gb).written)
+    }
+
+    /**
      * A chord symbol is written centred over the note it is played on: it starts on the note nearest
      * its middle, on any staff, even a little right of it ("F7" over the triplet on beat 3 of measure
      * 26 of J'ai encore rêvé d'elle, its middle just short of it, not on the piano's beat 2).

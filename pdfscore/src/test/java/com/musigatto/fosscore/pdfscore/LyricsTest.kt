@@ -19,8 +19,8 @@ class LyricsTest {
     private fun stem(head: DrawnGlyph) = DrawnLine(head.box.right, head.box.centerY, head.box.right, head.box.centerY - 3.5 * space, 0.5)
 
     /** Each note's lyric, left to right, null when it has none. */
-    private fun sung(heads: List<DrawnGlyph>, texts: List<DrawnText>): List<Lyric?> {
-        val page = PageDrawing(600.0, 800.0, listOf(clef) + heads, staffLines + heads.map { stem(it) }, emptyList(), texts)
+    private fun sung(heads: List<DrawnGlyph>, texts: List<DrawnText>, lines: List<DrawnLine> = emptyList()): List<Lyric?> {
+        val page = PageDrawing(600.0, 800.0, listOf(clef) + heads, staffLines + heads.map { stem(it) } + lines, emptyList(), texts)
         val reading = StaffNotes.read(page, Staves.find(page)).single().single()
         val attached = Lyrics.attach(page, listOf(reading to Rhythms.read(page, reading)))
         return attached.single().second.flatMap { m -> m.events.map { (it.event as Chord).lyrics.firstOrNull() } }
@@ -139,6 +139,20 @@ class LyricsTest {
         val heads = listOf(head(107.0), head(128.0))
         val read = DrawnText("Pour-quoi", DrawnText.READ_LYRICS_FONT, 100.0, top + 7 * space, 8.0, width = 40.0)
         assertEquals(listOf(Lyric("Pour", Syllabic.BEGIN), Lyric("quoi", Syllabic.END)), sung(heads, listOf(read)))
+    }
+
+    /**
+     * A word held over several notes, its line drawn after it ("croire___", J'ai encore rêvé d'elle,
+     * measure 63), is written from its first note, not centred under it: it goes to the note at its
+     * start (it went to the next sixteenth, under its middle). Without the line, its middle says.
+     */
+    @Test
+    fun aWordWithItsLineGoesToTheNoteAtItsStart() {
+        val y = top + 7 * space
+        val word = DrawnText("croire", DrawnText.READ_LYRICS_FONT, 131.0, y, 8.0, width = 25.0)
+        val line = DrawnLine(158.0, y + 0.5, 175.0, y + 0.5, 0.5)
+        assertEquals(listOf(Lyric("croire", Syllabic.SINGLE), null), sung(listOf(head(130.0), head(142.0)), listOf(word), listOf(line)))
+        assertEquals(listOf(null, Lyric("croire", Syllabic.SINGLE)), sung(listOf(head(130.0), head(142.0)), listOf(word)))
     }
 
     /**

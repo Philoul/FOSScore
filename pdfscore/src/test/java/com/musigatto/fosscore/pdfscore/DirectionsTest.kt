@@ -175,6 +175,25 @@ class DirectionsTest {
     }
 
     /**
+     * A chord's letters are no raised mark where the text reader puts their line lower than they
+     * are drawn (J'ai encore rêvé d'elle, measures 12 and 49: the line read with the measure's
+     * number, "Ab" shown Ab7): raised is off the bottom of its first letter.
+     */
+    @Test
+    fun aChordsOwnLettersAreNoRaisedMarkUnderALineReadLow() {
+        val y = top - 2 * space
+        fun rect(l: Double, t: Double, r: Double, b: Double, fill: Int) = DrawnShape(listOf(Point(l, t), Point(r, t), Point(r, b), Point(l, b)), false, fill)
+        // "Ab" and "Ab7", drawn 2.5 over the line read: "A", the flat, the raised 7
+        val shapes = listOf(
+            rect(100.0, y - 10.5, 105.0, y - 2.5, 1), rect(105.5, y - 10.0, 108.5, y - 2.5, 2),
+            rect(150.0, y - 10.5, 155.0, y - 2.5, 3), rect(155.5, y - 10.0, 158.5, y - 2.5, 4), rect(160.5, y - 11.0, 163.0, y - 6.5, 5),
+        )
+        val texts = listOf(DrawnText("Ab Ab", "ocr-lyrics", 100.0, y, 8.0, width = 55.0))
+        val page = PageDrawing(600.0, 800.0, listOf(clef, head), staffLines, shapes, texts)
+        assertEquals(listOf(false, true), Directions.read(page, Staves.find(page)).single().filterIsInstance<Harmony>().map { it.unread })
+    }
+
+    /**
      * A chord read twice, as a word alone (no width: its end guessed short) and in its line (with
      * its width), left its raised mark unread if either reading saw it (Né en 17 à Leidenstadt,
      * measure 9: "Bm" for Bm7 kept the word's reading, the 7 unseen).
@@ -233,11 +252,23 @@ class DirectionsTest {
         assertEquals(listOf("Bb", "A", "G"), named(listOf(DrawnText("B", "ocr", 100.0, y, 8.0), flat)))
     }
 
+    /**
+     * A 7 that is only a mark right after a flat read "P" ("GP?" for Gb, J'ai encore rêvé d'elle) is
+     * a guess; one read as itself is not, nor one read as a mark after the chord's kind ("Bm’" for
+     * Bm7, Né en 17 à Leidenstadt, measure 12).
+     */
+    @Test
+    fun aSeventhReadAsAMarkIsAGuess() {
+        val y = top - 2 * space
+        val texts = listOf(DrawnText("GP?", "ocr", 100.0, y, 8.0), DrawnText("Gb7", "ocr", 200.0, y, 8.0), DrawnText("Bm’", "ocr", 300.0, y, 8.0))
+        assertEquals(listOf(true, false, false), read(emptyList(), texts).map { (it as Harmony).guessedSeven })
+    }
+
     /** A run of chords read as one text, with its width: each chord at its share of it. */
     @Test
     fun aRunOfChordsIsSplitWhereEachIsWritten() {
         val text = DrawnText("Ebm  Gb/Ab", "ocr-lyrics", 100.0, top - 2 * space, 8.0, width = 100.0)
-        assertEquals(listOf("E" to 105.0, "G" to 155.0), read(emptyList(), listOf(text)).map { (it as Harmony).chord.step.toString() to it.x })
+        assertEquals(listOf("E" to 115.0, "G" to 175.0), read(emptyList(), listOf(text)).map { (it as Harmony).chord.step.toString() to it.x })
     }
 
     /** A line of lyrics over the staff gives no chord, its lone capital "A" no more than the rest. */
@@ -256,19 +287,24 @@ class DirectionsTest {
     fun wordsReadTwiceAreOneDirection() {
         val texts = listOf(DrawnText("rall.", "ocr", 200.0, top - 2 * space, 8.0), DrawnText("rall.", "ocr-lyrics", 200.5, top - 2.2 * space, 8.0, width = 15.0))
         assertEquals(listOf(Words(200.0, "rall.")), read(emptyList(), texts))
+        // read whole once and its first word alone once (measure 63: "To Coda" shown "To CodaTo")
+        val coda = listOf(DrawnText("To Coda", "ocr-lyrics", 200.0, top - 2 * space, 8.0, width = 30.0), DrawnText("To", "ocr", 200.2, top - 2 * space, 8.0))
+        assertEquals(listOf(Words(200.0, "To Coda")), read(emptyList(), coda))
+        val first = listOf(coda[1], coda[0])
+        assertEquals(listOf(Words(200.0, "To Coda")), read(emptyList(), first))
     }
 
     /**
-     * A chord stands a little into its text, up to its middle: written centred over its beat it
-     * may start left of the barline of its measure (Gb/Ab over measure 53 of J'ai encore rêvé
-     * d'elle, 3 points before it, went into measure 52, 2026-12-03).
+     * A chord stands at the middle of its text: written centred over its beat it may start left of
+     * the barline of its measure (Gb/Ab over measure 53 of J'ai encore rêvé d'elle, 3 points before
+     * it, went into measure 52, 2026-12-03).
      */
     @Test
-    fun aChordStandsALittleIntoItsText() {
+    fun aChordStandsAtTheMiddleOfItsText() {
         val y = top - 2 * space
         val texts = listOf(DrawnText("Ebm", "ocr", 100.0, y, 8.0), DrawnText("Gb/Ab", "ocr", 197.0, y, 8.0))
-        // over a barline at 200: one space into it, past the barline
-        assertEquals(listOf(105.0, 202.0), read(emptyList(), texts).map { it.x })
+        // over a barline at 200: its middle past the barline
+        assertEquals(listOf(106.0, 207.0), read(emptyList(), texts).map { it.x })
     }
 
     /** A row of chords may say how to play as well ("a tempo"): still a row of chords, its words a direction. */

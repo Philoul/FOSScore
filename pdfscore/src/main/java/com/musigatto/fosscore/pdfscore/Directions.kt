@@ -19,9 +19,11 @@ data class Words(override val x: Double, val text: String, val below: Boolean = 
 
 /**
  * A chord symbol over the music ("Gb/Ab"), where it is written; [unread] when it was read from the
- * pixels and a raised mark is drawn right after its letters (a 7 its reading left out: "Bm" for Bm7).
+ * pixels and a raised mark is drawn right after its letters (a 7 its reading left out: "Bm" for Bm7);
+ * [guessedSeven] when its 7 is only a mark the text reader left right after a flat it read "P"
+ * ("GP?": maybe that flat read as two marks, the Gb of J'ai encore rêvé d'elle).
  */
-data class Harmony(override val x: Double, val chord: ChordSymbol, val unread: Boolean = false) : Direction
+data class Harmony(override val x: Double, val chord: ChordSymbol, val unread: Boolean = false, val guessedSeven: Boolean = false) : Direction
 
 /** A sign a jump goes to: a segno ("D.S." jumps back to it) or a coda ("To Coda" jumps on to it). */
 data class Mark(override val x: Double, val kind: Kind) : Direction {
@@ -139,9 +141,17 @@ object Directions {
                 ?.let { PER_MINUTE.find(it.text)?.groupValues?.get(1)?.toIntOrNull() }
                 ?.let { TempoMark(note.box.left, beat, dots, it) }
         }
-        // the same words read twice at one place (outlines read as words and as a line of text): once
+        // the same words read twice at one place (outlines read as words and as a line of text), or
+        // whole once and their first words alone once ("To Coda", "To"): once, whole
+        fun within(short: Words, long: Words) = abs(short.x - long.x) <= TWICE * space &&
+            (long.text.equals(short.text, ignoreCase = true) || long.text.lowercase().startsWith(short.text.lowercase() + " "))
         val words = words(page.texts.filter { over(it.y) && across(it.x) }, space)
-            .fold(listOf<Words>()) { kept, w -> if (kept.any { it.text.equals(w.text, ignoreCase = true) && abs(it.x - w.x) <= TWICE * space }) kept else kept + w }
+            .fold(listOf<Words>()) { kept, w ->
+                when {
+                    kept.any { within(w, it) } -> kept
+                    else -> kept.filterNot { within(it, w) }.let { rest -> rest + w.copy(x = kept.firstOrNull { within(it, w) }?.x ?: w.x) }
+                }
+            }
         // what is drawn by the chords: their outlines, and those named as symbols by their look (a
         // raised 7 named a tuplet's 7), each one fill of its own
         val drawn = page.shapes + page.glyphs.map { glyph ->
@@ -182,40 +192,47 @@ object Directions {
             val read = text.text
             val char = text.width?.let { it / read.length.coerceAtLeast(1) } ?: (CHAR_WIDTH * text.size)
             val pixels = text.font == DrawnText.READ_FONT || text.font == DrawnText.READ_LYRICS_FONT
-            Regex("""\S+""").findAll(read).map { m -> Triple(text.y, text.x + m.range.first * char, m.value) to (char to pixels) }.toList()
+            Regex("""\S+""").findAll(read).map { m -> Triple(text.y, text.x + m.range.first * char, m.value) to Triple(char, pixels, text.width != null) }.toList()
         }
-        val rows = mutableListOf<MutableList<Pair<Triple<Double, Double, String>, Pair<Double, Boolean>>>>()
+        val rows = mutableListOf<MutableList<Pair<Triple<Double, Double, String>, Triple<Double, Boolean, Boolean>>>>()
         for (word in words.sortedBy { it.first.first }) {
             val row = rows.lastOrNull()?.takeIf { word.first.first - it.first().first.first <= ROW * space }
             if (row != null) row += word else rows += mutableListOf(word)
         }
-        /** A chord as read: from a text of [signs] characters, a mark taken for a sign in it if [guessed]. */
-        data class Read(val harmony: Harmony, val signs: Int, val guessed: Boolean)
+        /**
+         * A chord as read: from a text of [signs] characters starting at [start], a mark taken for a
+         * sign in it if [guessed]; its middle [measured] if the text was read with its width.
+         */
+        data class Read(val harmony: Harmony, val signs: Int, val guessed: Boolean, val start: Double, val measured: Boolean)
         val found = rows.flatMap { row ->
             val ordered = row.sortedBy { it.first.second }
             // a row of chords may say how to play too ("rall.", "a tempo"): those words are no chords
             if (!ChordSymbols.isRow(ordered.map { it.first.third }.filterNot { isWords(it) })) return@flatMap emptyList()
             ordered.mapNotNull { (word, how) ->
                 val (y, left, text) = word
-                val (char, pixels) = how
+                val (char, pixels, measured) = how
                 val chord = ChordSymbols.withoutNumber(text)
                 val symbol = ChordSymbols.parse(chord) ?: ChordSymbols.parse(chord.trimEnd('?', '’', '\'', ')', '.')) ?: return@mapNotNull null
                 val start = left + (text.length - chord.length) * char
-                // where it stands: a little into it, up to its middle, as a chord written centred
-                // over its beat may start left of it, before the barline of its measure (Gb/Ab
-                // over measure 53 of J'ai encore rêvé d'elle went into 52)
-                val harmony = Harmony(start + minOf(chord.length * char / 2, CHORD_INSET * space), symbol, pixels && raisedAfter(start + chord.substringBefore('/').length * char, start, y, space, drawn))
-                Read(harmony, chord.length, chord.any { it in GUESSED })
+                // where it stands: its middle, as a chord is written centred over its beat (it may
+                // start left of it, before the barline of its measure: Gb/Ab over measure 53 of
+                // J'ai encore rêvé d'elle went into 52)
+                // its 7 only a mark right after a flat read "P": maybe that flat's outline read twice
+                val guessedSeven = '7' in symbol.written && FLAT_THEN_MARK.matches(chord)
+                val harmony = Harmony(start + chord.length * char / 2, symbol, pixels && raisedAfter(start + chord.substringBefore('/').length * char, start, y, space, drawn), guessedSeven)
+                Read(harmony, chord.length, chord.any { it in GUESSED }, start, measured)
             }
         }
         // one chord read twice, with more of its signs one time ("Bm’" and "Bm"), is as read with
         // them; and it left a mark unread if either reading did (a word read alone has no width:
         // its end guessed short of the mark). Read once with a mark guessed a sign ("A’", a flat)
-        // and once with as many signs read ("A4"), it is as read: the guess was wrong
-        return found.sortedBy { it.harmony.x }.fold(listOf<Read>()) { kept, read ->
+        // and once with as many signs read ("A4"), it is as read: the guess was wrong. Both start
+        // at one place (the middle of a word read alone is guessed), the one read with its width
+        // says where its middle is
+        return found.sortedBy { it.start }.fold(listOf<Read>()) { kept, read ->
             val h = read.harmony
             val same = kept.indexOfFirst {
-                abs(it.harmony.x - h.x) <= TWICE * space &&
+                abs(it.start - read.start) <= TWICE * space &&
                     (sameChord(it.harmony.chord, h.chord) || it.harmony.chord.step == h.chord.step && it.guessed != read.guessed)
             }
             if (same < 0) return@fold kept + read
@@ -226,7 +243,11 @@ object Directions {
                 else -> if (read.guessed) other else read
             }
             val unread = other.harmony.unread || h.unread
-            kept.toMutableList().also { it[same] = fuller.copy(harmony = fuller.harmony.copy(x = other.harmony.x, unread = unread)) }
+            val guessedSeven = other.harmony.guessedSeven && h.guessedSeven
+            val placed = if (read.measured && !other.measured) read else other
+            kept.toMutableList().also {
+                it[same] = fuller.copy(harmony = fuller.harmony.copy(x = placed.harmony.x, unread = unread, guessedSeven = guessedSeven), start = placed.start, measured = placed.measured)
+            }
         }.map { it.harmony }
     }
 
@@ -237,9 +258,17 @@ object Directions {
     /**
      * Whether a small mark of [drawn] stands raised off the baseline [y] of a chord's letters (from
      * [start] to [end]), at or right after them: its 7 or other raised number. The hole of a
-     * letter ("A", "B") is no mark: drawn with it (one fill), in it.
+     * letter ("A", "B") is no mark: drawn with it (one fill), in it. The baseline is that of its
+     * first letter as drawn where the text reader put it lower (its line read with a measure's
+     * number: the letters themselves were raised).
      */
-    private fun raisedAfter(end: Double, start: Double, y: Double, space: Double, drawn: List<DrawnShape>): Boolean = drawn.any { shape ->
+    private fun raisedAfter(end: Double, start: Double, y: Double, space: Double, drawn: List<DrawnShape>): Boolean {
+        val first = drawn.filter { abs(it.box.left - start) <= FIRST_LETTER * space && it.box.bottom in y - RAISED_TOP * space..y && it.box.height >= RAISED * space }
+        val base = first.maxOfOrNull { it.box.bottom } ?: y
+        return raisedOff(base, end, start, space, drawn)
+    }
+
+    private fun raisedOff(y: Double, end: Double, start: Double, space: Double, drawn: List<DrawnShape>): Boolean = drawn.any { shape ->
         val box = shape.box
         box.left >= start && box.left <= end + RAISED_AFTER * space && box.bottom <= y - RAISED * space && box.top >= y - RAISED_TOP * space &&
             box.height <= RAISED_SIZE * space && box.width <= RAISED_SIZE * space &&
@@ -288,11 +317,11 @@ object Directions {
     /** The marks a text reader may give for a raised sign it misread (a flat, a 7): [ChordSymbols] guesses which. */
     private const val GUESSED = "’'?P"
 
+    /** A chord read as its root, a flat read "P" and a mark ("GP?"). */
+    private val FLAT_THEN_MARK = Regex("""^[A-G]P[?’']$""")
+
     /** How far under a row of chords (in spaces) a text is still on it. */
     private const val ROW = 1.0
-
-    // how far into a chord symbol (in spaces, its middle at most) is where it stands
-    private const val CHORD_INSET = 1.0
 
     /** A character's width, as a share of the text's size (a guess good enough to place a chord). */
     private const val CHAR_WIDTH = 0.5
@@ -303,6 +332,9 @@ object Directions {
     private const val RAISED_TOP = 3.0
     private const val RAISED_SIZE = 1.6
     private const val RAISED_AFTER = 1.0
+
+    // how far from where a chord's text starts (in spaces) its first letter is drawn
+    private const val FIRST_LETTER = 0.5
 
     /** How far left of a system (in spaces) a coda or segno in its margin may be. */
     private const val MARGIN_REACH = 8.0

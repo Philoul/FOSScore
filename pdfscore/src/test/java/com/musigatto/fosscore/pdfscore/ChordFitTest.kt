@@ -104,12 +104,12 @@ class ChordFitTest {
     }
 
     /**
-     * A chord symbol written before the barline of the measure it belongs to ("Db" over the end of
-     * measure 24, "Cm7(b5)" over that of 25, J'ai encore rêvé d'elle, 2026-12-04) goes to the
-     * measure whose notes are its; one the notes before the barline are, stays.
+     * A chord symbol written over the end of a measure is played there, ahead of the barline ("Db"
+     * over the last eighth of measure 24, "Cm7(b5)" over the last quarter of 25, J'ai encore rêvé
+     * d'elle), even where the notes after the barline are its: it stays where it is written.
      */
     @Test
-    fun aChordWrittenBeforeItsBarlineGoesWhereItsNotesAre() {
+    fun aChordWrittenBeforeTheBarlineIsPlayedThere() {
         fun measure(rank: Int, left: Double, notes: List<Pitch>, chords: List<Harmony>) = ScoreMeasure(
             rank, 0, rank == 1, rank == 1,
             listOf(
@@ -127,14 +127,45 @@ class ChordFitTest {
         val ab7 = listOf(Pitch(5, 4, -1), Pitch(0, 5), Pitch(2, 5, -1), Pitch(4, 5, -1))
         val db = listOf(Pitch(1, 4, -1), Pitch(3, 4), Pitch(5, 4, -1))
         val early = ChordFit.fit(listOf(measure(1, 0.0, ab7, listOf(Harmony(12.0, read("Ab7")), Harmony(95.0, read("Db")))), measure(2, 100.0, db, emptyList())))
-        assertEquals(listOf(listOf("Ab7"), listOf("Db")), early.map { m -> m.staves[0].directions.map { (it as Harmony).chord.text() } })
-        assertEquals(100.0, early[1].staves[0].directions.single().x, 0.0)
-        // a chord that is the end of its measure's stays there
+        assertEquals(listOf(listOf("Ab7", "Db"), emptyList()), early.map { m -> m.staves[0].directions.map { (it as Harmony).chord.text() } })
+        assertEquals(95.0, early[0].staves[0].directions.last().x, 0.0)
         val kept = ChordFit.fit(listOf(measure(1, 0.0, ab7, listOf(Harmony(12.0, read("Db")), Harmony(95.0, read("Ab7")))), measure(2, 100.0, db, emptyList())))
         assertEquals(listOf(listOf("Db", "Ab7"), emptyList()), kept.map { m -> m.staves[0].directions.map { (it as Harmony).chord.text() } })
     }
 
-    private fun ChordSymbol.text() = "$step${if (alter == -1) "b" else ""}$written"
+    /**
+     * A 7 that is only a mark left by a flat read "P" ("GP?" for Gb, J'ai encore rêvé d'elle,
+     * measures 34 and 63, shown Gb7) is weighed like a reading, not like a 7 read: the notes, with
+     * no Fb under it, take it away. A 7 read as itself stays.
+     */
+    @Test
+    fun aSeventhGuessedFromAMarkIsWhatTheNotesSay() {
+        val gb = sounding(6 to 2.0, 10 to 1.0, 1 to 1.0, 5 to 0.25)
+        assertEquals("", ChordFit.choose(read("GP?"), gb, guessedSeven = true).written)
+        assertEquals("7", ChordFit.choose(read("Gb7"), gb).written)
+    }
+
+    /**
+     * A chord symbol is written centred over the note it is played on: it starts on the note nearest
+     * its middle, on any staff, even a little right of it ("F7" over the triplet on beat 3 of measure
+     * 26 of J'ai encore rêvé d'elle, its middle just short of it, not on the piano's beat 2).
+     */
+    @Test
+    fun aChordStartsOnTheNoteNearestItsMiddle() {
+        val g = listOf(Pitch(4, 4))
+        val staff = MeasureStaff(
+            StaffBox(1, 90.0, 200.0, 100.0, 120.0, 5.0, 95.0), Clef(Clef.Sign.G, 2), Key(-5), TimeSignature(4, 4), emptyList(),
+            listOf(0.0, 140.0, 180.0).mapIndexed { i, left ->
+                val x = if (i == 0) 100.0 else left
+                PlacedEvent(Chord(g, Duration(NoteType.QUARTER), Stem.UP, Fraction.of(i.toLong(), 4), 1), Box(x, 100.0, x + 6, 105.0))
+            },
+        )
+        assertEquals(Fraction.of(1, 2), ChordFit.harmonyOnset(174.0, listOf(staff), Fraction.of(3, 4)))
+        assertEquals(Fraction.of(1, 4), ChordFit.harmonyOnset(150.0, listOf(staff), Fraction.of(3, 4)))
+        assertEquals(Fraction.ZERO, ChordFit.harmonyOnset(90.0, listOf(staff), Fraction.of(3, 4)))
+    }
+
+    private fun ChordSymbol.text() ="$step${if (alter == -1) "b" else ""}$written"
 
     /** The notes of a chord as written, a sus or an altered fifth included. */
     @Test

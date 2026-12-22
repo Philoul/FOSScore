@@ -456,9 +456,12 @@ private fun containsImage(svg: ByteArray): Boolean {
  * a chord and its raised number named as tuplets' numbers read; 20: a chord drawn as one outline,
  * its letters named as symbols, read; a beam under the staff no letter; a chord's altered note
  * written with its sign; a resting staff's clef shown again on the lines after; two words read as
- * one at an elision each on its note).
+ * one at an elision each on its note; 21: reader 18 of the OCR branch (chords before a barline
+ * played there, at the middle of their text; a 7 read twice one 7; a 7 guessed after a flat read
+ * "P" what the notes say; raised marks off the first letter; words read whole and in part once; a
+ * ">" after a root its flat; a held word placed by its start)).
  */
-internal const val READER_VERSION = 20
+internal const val READER_VERSION = 21
 
 /**
  * What this reader stamps on what it reads, and reads again what another stamp is on: its version

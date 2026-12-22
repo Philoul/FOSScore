@@ -19,6 +19,8 @@ import kotlin.math.abs
  *   numbered from the top: mixed, the words of one line took the notes of the other.
  * - A word read from the pixels ([DrawnText.READ_LYRICS_FONT]) comes with its width: its middle is
  *   known, not estimated.
+ * - A word held over several notes, its line drawn after it ("croire___"), is written from its
+ *   first note rather than centred under it: placed by its start.
  */
 /** A syllable sung where it is written, at [x], with no note drawn under it (lyrics over a piano part). */
 data class PlacedLyric(val x: Double, val lyric: Lyric)
@@ -43,6 +45,8 @@ object Lyrics {
         fun distance(text: DrawnText, staff: Staff) = maxOf(0.0, staff.top - text.y, text.y - staff.bottom)
         // the "a" of "a tempo" read apart is of the direction too
         val phrased = Directions.phrases(page.texts, top.space).keys
+        // the level lines a word held over several notes is drawn with
+        val held = Strokes.of(page).filter { it.isHorizontal && it.length >= HELD_LINE * top.space }
         val lyricLike = page.texts.filter { lyricLike(it, top) && it !in phrased }
         val byStaff = lyricLike
             .filter { text -> others.none { distance(text, it) < own.minOf { s -> distance(text, s) } } }
@@ -92,7 +96,7 @@ object Lyrics {
                 else -> over.reversed()
             }
             side.sortedBy { row -> if (row.sumOf { words(it).size } >= FULL_ROW) 0 else 1 }.forEachIndexed { r, row ->
-                val line = sung(row.sortedBy { it.x }, measures, space, r + 1)
+                val line = sung(row.sortedBy { it.x }, measures, space, r + 1, held)
                 line.onNotes.forEach { (note, lyric) -> sung[note] = sung[note].orEmpty() + lyric }
                 floating += line.floating
             }
@@ -190,7 +194,7 @@ object Lyrics {
     }
 
     /** Each word to the nearest free note of the upper voice, left to right; then the syllables. */
-    private fun sung(texts: List<DrawnText>, measures: List<MeasureReading>, space: Double, number: Int): Sung {
+    private fun sung(texts: List<DrawnText>, measures: List<MeasureReading>, space: Double, number: Int, held: List<DrawnLine> = emptyList()): Sung {
         val notes = measures.flatMap { it.events }.filter { (it.event as? Chord)?.let { c -> !c.grace } == true }
         val upper = notes.minOfOrNull { it.event.voice }
         val melody = notes.filter { it.event.voice == upper }.sortedBy { it.box.centerX }
@@ -198,7 +202,7 @@ object Lyrics {
         var after = Double.NEGATIVE_INFINITY
         val order = mutableListOf<Pair<PlacedEvent?, String>>()
         val xs = mutableListOf<Double>()
-        for (word in texts.flatMap { words(it) }) {
+        for ((word, text) in texts.flatMap { text -> words(text).map { it to text } }) {
             xs += word.x
             // a lone hyphen between syllables only says the word goes on
             if (word.text.all { it == '-' }) {
@@ -226,7 +230,15 @@ object Lyrics {
                 xs += parts.last().second.x
                 continue
             }
-            val note = nearest(melody) ?: nearest(notes)
+            // held over several notes, its line after it: written from its first note
+            val char = word.char ?: (CHAR_WIDTH * text.size)
+            val start = word.x - word.text.length * char / 2
+            val end = word.x + word.text.length * char / 2
+            val line = word.text.endsWith("_") || held.any { l ->
+                minOf(l.x1, l.x2) in end - HELD_GAP * space..end + HELD_REACH * space && abs(l.y1 - text.y) <= HELD_Y * space
+            }
+            val at = if (line) Word(word.text, start + HELD_INSET * space, word.char) else word
+            val note = nearest(melody, at) ?: nearest(notes, at)
             note?.let {
                 taken[it] = word.text
                 after = it.box.centerX
@@ -289,4 +301,14 @@ object Lyrics {
 
     /** How far from a note (in spaces) the middle of its syllable may be. */
     private const val REACH = 3.0
+
+    // a held word's line (in spaces): at least this long, starting this near its end (before it,
+    // after it), this near its line of text
+    private const val HELD_LINE = 1.0
+    private const val HELD_GAP = 0.5
+    private const val HELD_REACH = 1.5
+    private const val HELD_Y = 0.8
+
+    // where a held word stands (in spaces into it from its start): over its first note's head
+    private const val HELD_INSET = 0.5
 }

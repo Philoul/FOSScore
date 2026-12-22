@@ -133,7 +133,27 @@ class ChordFitTest {
         assertEquals(listOf(listOf("Db", "Ab7"), emptyList()), kept.map { m -> m.staves[0].directions.map { (it as Harmony).chord.text() } })
     }
 
-    private fun ChordSymbol.text() = "$step${if (alter == -1) "b" else ""}$written"
+    /**
+     * A chord symbol is written centred over the note it is played on: it starts on the note nearest
+     * its middle, on any staff, even a little right of it ("F7" over the triplet on beat 3 of measure
+     * 26 of J'ai encore rêvé d'elle, its middle just short of it, not on the piano's beat 2).
+     */
+    @Test
+    fun aChordStartsOnTheNoteNearestItsMiddle() {
+        val g = listOf(Pitch(4, 4))
+        val staff = MeasureStaff(
+            StaffBox(1, 90.0, 200.0, 100.0, 120.0, 5.0, 95.0), Clef(Clef.Sign.G, 2), Key(-5), TimeSignature(4, 4), emptyList(),
+            listOf(0.0, 140.0, 180.0).mapIndexed { i, left ->
+                val x = if (i == 0) 100.0 else left
+                PlacedEvent(Chord(g, Duration(NoteType.QUARTER), Stem.UP, Fraction.of(i.toLong(), 4), 1), Box(x, 100.0, x + 6, 105.0))
+            },
+        )
+        assertEquals(Fraction.of(1, 2), ChordFit.harmonyOnset(174.0, listOf(staff), Fraction.of(3, 4)))
+        assertEquals(Fraction.of(1, 4), ChordFit.harmonyOnset(150.0, listOf(staff), Fraction.of(3, 4)))
+        assertEquals(Fraction.ZERO, ChordFit.harmonyOnset(90.0, listOf(staff), Fraction.of(3, 4)))
+    }
+
+    private fun ChordSymbol.text() ="$step${if (alter == -1) "b" else ""}$written"
 
     /** The notes of a chord as written, a sus or an altered fifth included. */
     @Test

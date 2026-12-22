@@ -182,40 +182,45 @@ object Directions {
             val read = text.text
             val char = text.width?.let { it / read.length.coerceAtLeast(1) } ?: (CHAR_WIDTH * text.size)
             val pixels = text.font == DrawnText.READ_FONT || text.font == DrawnText.READ_LYRICS_FONT
-            Regex("""\S+""").findAll(read).map { m -> Triple(text.y, text.x + m.range.first * char, m.value) to (char to pixels) }.toList()
+            Regex("""\S+""").findAll(read).map { m -> Triple(text.y, text.x + m.range.first * char, m.value) to Triple(char, pixels, text.width != null) }.toList()
         }
-        val rows = mutableListOf<MutableList<Pair<Triple<Double, Double, String>, Pair<Double, Boolean>>>>()
+        val rows = mutableListOf<MutableList<Pair<Triple<Double, Double, String>, Triple<Double, Boolean, Boolean>>>>()
         for (word in words.sortedBy { it.first.first }) {
             val row = rows.lastOrNull()?.takeIf { word.first.first - it.first().first.first <= ROW * space }
             if (row != null) row += word else rows += mutableListOf(word)
         }
-        /** A chord as read: from a text of [signs] characters, a mark taken for a sign in it if [guessed]. */
-        data class Read(val harmony: Harmony, val signs: Int, val guessed: Boolean)
+        /**
+         * A chord as read: from a text of [signs] characters starting at [start], a mark taken for a
+         * sign in it if [guessed]; its middle [measured] if the text was read with its width.
+         */
+        data class Read(val harmony: Harmony, val signs: Int, val guessed: Boolean, val start: Double, val measured: Boolean)
         val found = rows.flatMap { row ->
             val ordered = row.sortedBy { it.first.second }
             // a row of chords may say how to play too ("rall.", "a tempo"): those words are no chords
             if (!ChordSymbols.isRow(ordered.map { it.first.third }.filterNot { isWords(it) })) return@flatMap emptyList()
             ordered.mapNotNull { (word, how) ->
                 val (y, left, text) = word
-                val (char, pixels) = how
+                val (char, pixels, measured) = how
                 val chord = ChordSymbols.withoutNumber(text)
                 val symbol = ChordSymbols.parse(chord) ?: ChordSymbols.parse(chord.trimEnd('?', '’', '\'', ')', '.')) ?: return@mapNotNull null
                 val start = left + (text.length - chord.length) * char
-                // where it stands: a little into it, up to its middle, as a chord written centred
-                // over its beat may start left of it, before the barline of its measure (Gb/Ab
-                // over measure 53 of J'ai encore rêvé d'elle went into 52)
-                val harmony = Harmony(start + minOf(chord.length * char / 2, CHORD_INSET * space), symbol, pixels && raisedAfter(start + chord.substringBefore('/').length * char, start, y, space, drawn))
-                Read(harmony, chord.length, chord.any { it in GUESSED })
+                // where it stands: its middle, as a chord is written centred over its beat (it may
+                // start left of it, before the barline of its measure: Gb/Ab over measure 53 of
+                // J'ai encore rêvé d'elle went into 52)
+                val harmony = Harmony(start + chord.length * char / 2, symbol, pixels && raisedAfter(start + chord.substringBefore('/').length * char, start, y, space, drawn))
+                Read(harmony, chord.length, chord.any { it in GUESSED }, start, measured)
             }
         }
         // one chord read twice, with more of its signs one time ("Bm’" and "Bm"), is as read with
         // them; and it left a mark unread if either reading did (a word read alone has no width:
         // its end guessed short of the mark). Read once with a mark guessed a sign ("A’", a flat)
-        // and once with as many signs read ("A4"), it is as read: the guess was wrong
-        return found.sortedBy { it.harmony.x }.fold(listOf<Read>()) { kept, read ->
+        // and once with as many signs read ("A4"), it is as read: the guess was wrong. Both start
+        // at one place (the middle of a word read alone is guessed), the one read with its width
+        // says where its middle is
+        return found.sortedBy { it.start }.fold(listOf<Read>()) { kept, read ->
             val h = read.harmony
             val same = kept.indexOfFirst {
-                abs(it.harmony.x - h.x) <= TWICE * space &&
+                abs(it.start - read.start) <= TWICE * space &&
                     (sameChord(it.harmony.chord, h.chord) || it.harmony.chord.step == h.chord.step && it.guessed != read.guessed)
             }
             if (same < 0) return@fold kept + read
@@ -226,7 +231,10 @@ object Directions {
                 else -> if (read.guessed) other else read
             }
             val unread = other.harmony.unread || h.unread
-            kept.toMutableList().also { it[same] = fuller.copy(harmony = fuller.harmony.copy(x = other.harmony.x, unread = unread)) }
+            val placed = if (read.measured && !other.measured) read else other
+            kept.toMutableList().also {
+                it[same] = fuller.copy(harmony = fuller.harmony.copy(x = placed.harmony.x, unread = unread), start = placed.start, measured = placed.measured)
+            }
         }.map { it.harmony }
     }
 
@@ -290,9 +298,6 @@ object Directions {
 
     /** How far under a row of chords (in spaces) a text is still on it. */
     private const val ROW = 1.0
-
-    // how far into a chord symbol (in spaces, its middle at most) is where it stands
-    private const val CHORD_INSET = 1.0
 
     /** A character's width, as a share of the text's size (a guess good enough to place a chord). */
     private const val CHAR_WIDTH = 0.5

@@ -4,6 +4,7 @@ import com.musigatto.fosscore.pdfscore.music.Chord
 import com.musigatto.fosscore.pdfscore.music.Fraction
 import com.musigatto.fosscore.pdfscore.music.Key
 import com.musigatto.fosscore.pdfscore.music.Pitch
+import kotlin.math.abs
 
 /**
  * The music under a chord symbol says what the text reader could not: a flat it missed (Ebm7 read
@@ -152,18 +153,15 @@ object ChordFit {
     }
 
     /**
-     * Where a chord symbol written at [x] starts in its measure ([length] long): with the last
-     * note or rest begun under it or before it, on any staff of the system ([staves]), not only
-     * the one it is over (a voice holding a note while the piano plays the beats); the measure's
-     * start before them all.
+     * Where a chord symbol whose middle is at [x] starts in its measure ([length] long): with the
+     * note or rest nearest it, as it is written centred over it, on any staff of the system
+     * ([staves]), not only the one it is over (a voice holding a note while the piano plays the
+     * beats); the measure's start without any.
      */
     fun harmonyOnset(x: Double, staves: List<MeasureStaff>, length: Fraction): Fraction =
         staves.flatMap { it.events }
-            .filter { (it.event as? Chord)?.grace != true && it.box.left <= x + DIRECTION_REACH && it.event.onset < length }
-            .maxOfOrNull { it.event.onset } ?: Fraction.ZERO
-
-    // how far right of a note (in points) what is written over it still stands over it
-    private const val DIRECTION_REACH = 5.0
+            .filter { (it.event as? Chord)?.grace != true && it.event.onset < length }
+            .minByOrNull { abs(it.box.centerX - x) }?.event?.onset ?: Fraction.ZERO
 
     private fun root(chord: ChordSymbol) = Math.floorMod(STEP_PC.getValue(chord.step) + chord.alter, 12)
 

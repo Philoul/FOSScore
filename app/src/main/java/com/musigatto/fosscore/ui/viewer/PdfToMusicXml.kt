@@ -455,16 +455,12 @@ private fun containsImage(svg: ByteArray): Boolean {
  * number named as tuplets' numbers read; 17: a chord drawn as one outline, its letters named as
  * symbols, read; a beam under the staff no letter; a chord's altered note written with its sign; a
  * resting staff's clef shown again on the lines after; two words read as one at an elision each on
- * its note; 9: a chord written before a barline played there, at the middle of its text; a 7 read
+ * its note; 18: a chord written before a barline played there, at the middle of its text; a 7 read
  * twice one 7; a 7 guessed after a flat read "P" what the notes say; raised marks off a chord's
  * first letter; words read whole and in part once; a ">" after a root its flat; a held word placed
  * by its start).
  */
-<<<<<<< HEAD
-internal const val READER_VERSION = 17
-=======
-internal const val READER_VERSION = 9
->>>>>>> feature/play-pdf
+internal const val READER_VERSION = 18
 
 /**
  * What this reader stamps on what it reads, and reads again what another stamp is on: its version

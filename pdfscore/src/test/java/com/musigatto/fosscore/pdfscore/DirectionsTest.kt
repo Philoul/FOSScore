@@ -233,12 +233,16 @@ class DirectionsTest {
         assertEquals(listOf("Bb", "A", "G"), named(listOf(DrawnText("B", "ocr", 100.0, y, 8.0), flat)))
     }
 
-    /** A 7 that is only a mark at a chord's end ("GP?" for Gb, J'ai encore rêvé d'elle) is a guess; one read as itself is not. */
+    /**
+     * A 7 that is only a mark right after a flat read "P" ("GP?" for Gb, J'ai encore rêvé d'elle) is
+     * a guess; one read as itself is not, nor one read as a mark after the chord's kind ("Bm’" for
+     * Bm7, Né en 17 à Leidenstadt, measure 12).
+     */
     @Test
     fun aSeventhReadAsAMarkIsAGuess() {
         val y = top - 2 * space
-        val texts = listOf(DrawnText("GP?", "ocr", 100.0, y, 8.0), DrawnText("Gb7", "ocr", 200.0, y, 8.0))
-        assertEquals(listOf(true, false), read(emptyList(), texts).map { (it as Harmony).guessedSeven })
+        val texts = listOf(DrawnText("GP?", "ocr", 100.0, y, 8.0), DrawnText("Gb7", "ocr", 200.0, y, 8.0), DrawnText("Bm’", "ocr", 300.0, y, 8.0))
+        assertEquals(listOf(true, false, false), read(emptyList(), texts).map { (it as Harmony).guessedSeven })
     }
 
     /** A run of chords read as one text, with its width: each chord at its share of it. */

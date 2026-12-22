@@ -134,7 +134,7 @@ class ChordFitTest {
     }
 
     /**
-     * A 7 that is only a mark the text reader guessed ("GP?" for Gb, J'ai encore rêvé d'elle,
+     * A 7 that is only a mark left by a flat read "P" ("GP?" for Gb, J'ai encore rêvé d'elle,
      * measures 34 and 63, shown Gb7) is weighed like a reading, not like a 7 read: the notes, with
      * no Fb under it, take it away. A 7 read as itself stays.
      */

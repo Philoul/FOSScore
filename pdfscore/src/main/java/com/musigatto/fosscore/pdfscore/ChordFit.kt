@@ -20,8 +20,8 @@ object ChordFit {
      * Of [read] and its [variants], the one the [notes] sounding under it fit best: each note a
      * pitch class (0 C to 11 B) and how long it sounds. A flat is put back where the [key] has
      * one; a 7 added or taken away needs a clearer fit than a flat, and is added only where a
-     * raised mark after the chord was left [unread]. A 7 that is only a mark guessed at its end
-     * ([guessedSeven]) goes as easily as a flat.
+     * raised mark after the chord was left [unread]. A 7 that is only a mark left by a flat read
+     * "P" ([guessedSeven]) goes as easily as a flat.
      */
     fun choose(read: ChordSymbol, notes: List<Pair<Int, Double>>, key: Key? = null, unread: Boolean = false, guessedSeven: Boolean = false): ChordSymbol {
         val readFit = fitOf(read, notes) ?: return read

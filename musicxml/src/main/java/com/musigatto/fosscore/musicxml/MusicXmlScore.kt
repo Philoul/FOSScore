@@ -100,6 +100,9 @@ class MusicXmlScore private constructor(private val doc: Document) {
      * The music slowed down by "rall.", "rit." (and their kin), by measure (0 up, as the parts have
      * them): from the words to the end of the measure after theirs, or to a new tempo or "a tempo"
      * before, little by little, a step a quarter note ([Hold.stretch]), to two thirds of the tempo.
+     * A slowing down leading to a fermata ends with it: the music after it is in time again (a
+     * "rit." over a fermata, then the drum's lead-in to the next verse, J'ai encore rêvé d'elle,
+     * measure 41).
      */
     val slowings: Map<Int, List<Hold>> by lazy { readSlowings() }
 
@@ -110,12 +113,15 @@ class MusicXmlScore private constructor(private val doc: Document) {
         val ends = mutableListOf<Double>()
         val slow = sortedSetOf<Double>()
         val back = sortedSetOf<Double>()
+        // where the notes held by a fermata end
+        val held = sortedSetOf<Double>()
         root.children("part").forEachIndexed { p, part ->
             var divisions = 1
             var at = 0.0
             part.children("measure").forEach { measure ->
                 if (p == 0) starts += at
                 var time = 0
+                var onset = 0
                 var length = 0
                 for (e in measure.children()) {
                     val duration = e.child("duration")?.text()?.toIntOrNull() ?: 0
@@ -123,7 +129,13 @@ class MusicXmlScore private constructor(private val doc: Document) {
                         "attributes" -> e.child("divisions")?.text()?.toIntOrNull()?.takeIf { it > 0 }?.let { divisions = it }
                         "backup" -> time -= duration
                         "forward" -> time += duration
-                        "note" -> if (e.child("grace") == null && e.child("chord") == null) time += duration
+                        "note" -> if (e.child("grace") == null) {
+                            if (e.child("chord") == null) {
+                                onset = time
+                                time += duration
+                            }
+                            if (e.child("notations")?.child("fermata") != null && duration > 0) held += at + (onset + duration).toDouble() / divisions
+                        }
                         "direction" -> {
                             val q = at + time.toDouble() / divisions
                             val words = e.children("direction-type").flatMap { it.children("words") }.joinToString(" ") { it.text().trim() }
@@ -143,8 +155,13 @@ class MusicXmlScore private constructor(private val doc: Document) {
         val out = sortedMapOf<Int, MutableList<Hold>>()
         for (from in slow) {
             val m = starts.indexOfLast { it <= from + 1e-9 }.takeIf { it >= 0 } ?: continue
-            // to the end of the measure after its own (its own, the last), or to the music back in time
-            val to = minOf(ends.getOrElse(m + 1) { ends[m] }, back.firstOrNull { it > from + 1e-9 } ?: Double.MAX_VALUE)
+            // to the end of the measure after its own (its own, the last), or to the music back in
+            // time, or to the end of the fermata it leads to
+            val to = minOf(
+                ends.getOrElse(m + 1) { ends[m] },
+                back.firstOrNull { it > from + 1e-9 } ?: Double.MAX_VALUE,
+                held.firstOrNull { it > from + 1e-9 } ?: Double.MAX_VALUE,
+            )
             if (to <= from) continue
             val n = kotlin.math.ceil(to - from - 1e-9).toInt().coerceAtLeast(1)
             val step = (to - from) / n

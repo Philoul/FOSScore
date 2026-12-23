@@ -462,9 +462,10 @@ private fun containsImage(svg: ByteArray): Boolean {
  * ">" after a root its flat; a held word placed by its start); 22: reader 19 of the OCR branch (a
  * chord with no note under it placed where it stands in its measure, a measure rest no mark of it);
  * 23: reader 20 of the OCR branch (a chord between two beats on the one whose notes are its own,
- * never taken off the beat).
+ * never taken off the beat); 24: reader 21 of the OCR branch (on scans, a digit named an octave
+ * sign a tuplet's number; a tuplet's number over part of a beam the notes it is centred on).
  */
-internal const val READER_VERSION = 23
+internal const val READER_VERSION = 24
 
 /**
  * What this reader stamps on what it reads, and reads again what another stamp is on: its version

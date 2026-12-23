@@ -4,6 +4,7 @@ import com.musigatto.fosscore.pdfscore.music.Chord
 import com.musigatto.fosscore.pdfscore.music.Fraction
 import com.musigatto.fosscore.pdfscore.music.Key
 import com.musigatto.fosscore.pdfscore.music.Pitch
+import com.musigatto.fosscore.pdfscore.music.Rest
 import kotlin.math.abs
 
 /**
@@ -157,15 +158,31 @@ object ChordFit {
     }
 
     /**
-     * Where a chord symbol whose middle is at [x] starts in its measure ([length] long): with the
-     * note or rest nearest it, as it is written centred over it, on any staff of the system
-     * ([staves]), not only the one it is over (a voice holding a note while the piano plays the
-     * beats); the measure's start without any.
+     * Where a chord symbol whose middle is at [x] starts in its measure ([length] long), read as a
+     * musician reads it: from where it stands between the notes and rests written around it, on
+     * any staff of the system ([staves]), not only the one it is over, and the measure's barlines.
+     * Its time is taken in proportion between the two around it, then set on the start of a note
+     * or rest or on a beat, whichever is nearest: a chord needs no note of its own (a change over a
+     * note held through it). A measure rest, drawn in the middle of its measure, starts at its
+     * beginning: it is no mark of where a chord over it starts.
      */
-    fun harmonyOnset(x: Double, staves: List<MeasureStaff>, length: Fraction): Fraction =
-        staves.flatMap { it.events }
-            .filter { (it.event as? Chord)?.grace != true && it.event.onset < length }
-            .minByOrNull { abs(it.box.centerX - x) }?.event?.onset ?: Fraction.ZERO
+    fun harmonyOnset(x: Double, staves: List<MeasureStaff>, length: Fraction): Fraction {
+        val written = staves.flatMap { it.events }
+            .filter { (it.event as? Chord)?.grace != true && (it.event as? Rest)?.wholeMeasure != true && it.event.onset < length }
+            .map { it.box.centerX to it.event.onset }
+        val left = staves.minOfOrNull { it.box.left } ?: return Fraction.ZERO
+        val right = staves.maxOf { it.box.right }
+        val marks = (written + (left to Fraction.ZERO) + (right to length)).sortedBy { it.first }
+        val before = marks.lastOrNull { it.first <= x } ?: marks.first()
+        val after = marks.firstOrNull { it.first > x && it.second >= before.second } ?: marks.last()
+        val share = if (after.first > before.first) ((x - before.first) / (after.first - before.first)).coerceIn(0.0, 1.0) else 0.0
+        val time = before.second.toDouble() + share * (after.second - before.second).toDouble()
+        val beat = staves.firstNotNullOfOrNull { it.time }?.let { Fraction.of(1, it.beatType.toLong()) } ?: Fraction.of(1, 4)
+        val beats = generateSequence(Fraction.ZERO) { it + beat }.takeWhile { it < length }
+        return (written.map { it.second } + beats).minByOrNull { abs(it.toDouble() - time) } ?: Fraction.ZERO
+    }
+
+    private fun Fraction.toDouble() = numerator.toDouble() / denominator
 
     private fun root(chord: ChordSymbol) = Math.floorMod(STEP_PC.getValue(chord.step) + chord.alter, 12)
 

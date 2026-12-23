@@ -159,8 +159,10 @@ object ChordFit {
      * or rest or on a beat, whichever is nearest: a chord needs no note of its own (a change over a
      * note held through it). A measure rest, drawn in the middle of its measure, starts at its
      * beginning: it is no mark of where a chord over it starts. A [chord] written well between two
-     * such times, over neither, starts on the one whose notes are its own ("F7" between beats 2
-     * and 3, its A heard from beat 3 on); the nearest when they tell nothing.
+     * beats, over neither, starts on the one whose notes are its own ("F7" between beats 2 and 3,
+     * its A heard from beat 3 on); the nearest when they tell nothing. The notes never take a chord
+     * off a beat: chords change on the beat ("Cm7(b5)" over the first two eighths of a measure is
+     * on its first beat, whatever the second eighth sounds).
      */
     fun harmonyOnset(x: Double, staves: List<MeasureStaff>, length: Fraction, chord: ChordSymbol? = null): Fraction {
         val written = staves.flatMap { it.events }
@@ -174,13 +176,13 @@ object ChordFit {
         val share = if (after.first > before.first) ((x - before.first) / (after.first - before.first)).coerceIn(0.0, 1.0) else 0.0
         val time = before.second.toDouble() + share * (after.second - before.second).toDouble()
         val beat = staves.firstNotNullOfOrNull { it.time }?.let { Fraction.of(1, it.beatType.toLong()) } ?: Fraction.of(1, 4)
-        val beats = generateSequence(Fraction.ZERO) { it + beat }.takeWhile { it < length }
+        val beats = generateSequence(Fraction.ZERO) { it + beat }.takeWhile { it < length }.toList()
         val times = (written.map { it.second } + beats).distinct().sorted()
         val nearest = times.minByOrNull { abs(it.toDouble() - time) } ?: Fraction.ZERO
         val lower = times.lastOrNull { it.toDouble() <= time } ?: return nearest
         val upper = times.firstOrNull { it.toDouble() > time } ?: return nearest
         val between = (time - lower.toDouble()) / (upper - lower).toDouble()
-        if (chord == null || between < BETWEEN || between > 1 - BETWEEN) return nearest
+        if (chord == null || between < BETWEEN || between > 1 - BETWEEN || lower !in beats || upper !in beats) return nearest
         val tones = tones(chord)
         val own = { from: Fraction ->
             val to = times.firstOrNull { it > from } ?: length

@@ -115,7 +115,24 @@ class SymbolRules(
             val b = blobs[i]
             BitmapSymbol(prediction.names[i], b.x0, b.y0, b.x1, b.y1, prediction.confidences[i], i)
         }
-        return arpeggios(timeSignatures(flags(rests(context(named)), prediction)).filter(::clefFits))
+        return arpeggios(timeSignatures(flags(rests(context(named)), prediction)).filter(::clefFits)).map(::tupletNumber)
+    }
+
+    /**
+     * A tuplet's number, which the classifier has no class for and names an octave sign (a small
+     * italic digit, as the "8" of "8va"): a symbol so named is read again by the digit
+     * classifier, and a digit other than 8 is a tuplet's number (Halleluya, measures 102 to 116:
+     * every "3" of the sixteenth triplets named an octave sign, the notes under it moved an octave
+     * and the triplets read as sixteenths).
+     */
+    internal fun tupletNumber(
+        s: BitmapSymbol,
+        readDigit: (Blob) -> Classified = { model.digits.classify(Features.of(it.mask, space, model.thresholds)) },
+    ): BitmapSymbol {
+        if (s.name != "ottava" || s.blob !in blobs.indices) return s
+        val read = readDigit(blobs[s.blob])
+        val digit = read.name.removePrefix("timeSig").toIntOrNull() ?: return s
+        return if (digit in 2..9 && digit != 8) s.copy(name = "tuplet$digit", confidence = read.score) else s
     }
 
     /**

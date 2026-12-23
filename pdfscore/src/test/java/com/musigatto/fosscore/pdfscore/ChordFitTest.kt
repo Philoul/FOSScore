@@ -217,6 +217,13 @@ class ChordFitTest {
         assertEquals(Fraction.of(1, 4), ChordFit.harmonyOnset(140.0, staves, Fraction.of(1)))
         // over beat 2's notes, it is on beat 2 whatever they are
         assertEquals(Fraction.of(1, 4), ChordFit.harmonyOnset(129.0, staves, Fraction.of(1), read("F7")))
+        // between the first two eighths of a measure, a passing D then an E of its own: still on
+        // beat 1, the notes take no chord off the beat ("Cm7(b5)" moved to the second eighth)
+        val eighths = staff(100.0, listOf(1, 2, 0, 4, 2, 0, 1, 2).mapIndexed { i, step ->
+            val x = 100.0 + 12.5 * i
+            PlacedEvent(Chord(listOf(Pitch(step, 4)), Duration(NoteType.EIGHTH), Stem.UP, Fraction.of(i.toLong(), 8), 1), Box(x, 100.0, x + 6, 105.0))
+        })
+        assertEquals(Fraction.ZERO, ChordFit.harmonyOnset(107.0, listOf(eighths), Fraction.of(1), read("C")))
     }
 
     private fun ChordSymbol.text() ="$step${if (alter == -1) "b" else ""}$written"

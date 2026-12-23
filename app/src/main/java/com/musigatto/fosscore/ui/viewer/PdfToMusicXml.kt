@@ -459,9 +459,10 @@ private fun containsImage(svg: ByteArray): Boolean {
  * one at an elision each on its note; 21: reader 18 of the OCR branch (chords before a barline
  * played there, at the middle of their text; a 7 read twice one 7; a 7 guessed after a flat read
  * "P" what the notes say; raised marks off the first letter; words read whole and in part once; a
- * ">" after a root its flat; a held word placed by its start)).
+ * ">" after a root its flat; a held word placed by its start); 22: reader 19 of the OCR branch (a
+ * chord with no note under it placed where it stands in its measure, a measure rest no mark of it).
  */
-internal const val READER_VERSION = 21
+internal const val READER_VERSION = 22
 
 /**
  * What this reader stamps on what it reads, and reads again what another stamp is on: its version

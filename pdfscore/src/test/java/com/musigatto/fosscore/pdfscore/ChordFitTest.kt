@@ -7,6 +7,7 @@ import com.musigatto.fosscore.pdfscore.music.Fraction
 import com.musigatto.fosscore.pdfscore.music.Key
 import com.musigatto.fosscore.pdfscore.music.NoteType
 import com.musigatto.fosscore.pdfscore.music.Pitch
+import com.musigatto.fosscore.pdfscore.music.Rest
 import com.musigatto.fosscore.pdfscore.music.Stem
 import com.musigatto.fosscore.pdfscore.music.TimeSignature
 import org.junit.Assert.assertEquals
@@ -163,6 +164,30 @@ class ChordFitTest {
         assertEquals(Fraction.of(1, 2), ChordFit.harmonyOnset(174.0, listOf(staff), Fraction.of(3, 4)))
         assertEquals(Fraction.of(1, 4), ChordFit.harmonyOnset(150.0, listOf(staff), Fraction.of(3, 4)))
         assertEquals(Fraction.ZERO, ChordFit.harmonyOnset(90.0, listOf(staff), Fraction.of(3, 4)))
+    }
+
+    /**
+     * A chord symbol needs no note of its own: a change written over a note held through it starts
+     * where it stands between the notes around it, on the beat nearest it; a measure rest, drawn
+     * in the middle of its measure though it starts at its beginning, tells nothing of where a
+     * chord over it starts (a chord over a silent staff was moved to the measure's start).
+     */
+    @Test
+    fun aChordWithNoNoteUnderItStartsWhereItStandsInTheMeasure() {
+        fun staff(top: Double, events: List<PlacedEvent>) = MeasureStaff(
+            StaffBox(1, 90.0, 200.0, top, top + 20, 5.0, 95.0), Clef(Clef.Sign.G, 2), Key(0), TimeSignature(4, 4), emptyList(), events,
+        )
+        val held = staff(100.0, listOf(PlacedEvent(Chord(listOf(Pitch(4, 4)), Duration(NoteType.WHOLE), Stem.UP, Fraction.ZERO, 1), Box(100.0, 100.0, 106.0, 105.0))))
+        val silent = staff(150.0, listOf(PlacedEvent(Rest(Duration(NoteType.WHOLE), Fraction.ZERO, 1, wholeMeasure = true), Box(142.0, 155.0, 150.0, 158.0))))
+        // a whole note held, the piano silent: the chord in the middle of the measure is on beat 3
+        assertEquals(Fraction.of(1, 2), ChordFit.harmonyOnset(150.0, listOf(held, silent), Fraction.of(1)))
+        assertEquals(Fraction.ZERO, ChordFit.harmonyOnset(104.0, listOf(held, silent), Fraction.of(1)))
+        // a voice singing quarters over a silent piano: the chord goes on the quarter under it
+        val quarters = staff(100.0, listOf(100.0, 125.0, 150.0, 175.0).mapIndexed { i, x ->
+            PlacedEvent(Chord(listOf(Pitch(4, 4)), Duration(NoteType.QUARTER), Stem.UP, Fraction.of(i.toLong(), 4), 1), Box(x, 100.0, x + 6, 105.0))
+        })
+        assertEquals(Fraction.of(1, 2), ChordFit.harmonyOnset(148.0, listOf(quarters, silent), Fraction.of(1)))
+        assertEquals(Fraction.of(1, 4), ChordFit.harmonyOnset(127.0, listOf(quarters, silent), Fraction.of(1)))
     }
 
     private fun ChordSymbol.text() ="$step${if (alter == -1) "b" else ""}$written"

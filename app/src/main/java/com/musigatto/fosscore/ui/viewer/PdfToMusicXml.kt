@@ -336,9 +336,10 @@ private fun containsImage(svg: ByteArray): Boolean {
  * twice one 7; a 7 guessed after a flat read "P" what the notes say; raised marks off a chord's
  * first letter; words read whole and in part once; a ">" after a root its flat; a held word placed
  * by its start; 10: a chord with no note under it placed where it stands in its measure, a
- * measure rest no mark of it).
+ * measure rest no mark of it; 11: a chord between two beats on the one whose notes are its own,
+ * never taken off the beat).
  */
-internal const val READER_VERSION = 10
+internal const val READER_VERSION = 11
 
 /**
  * What this reader stamps on what it reads, and reads again what another stamp is on: its version

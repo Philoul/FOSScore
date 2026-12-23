@@ -197,7 +197,7 @@ object MusicXmlWriter {
                 if (cursor > Fraction.ZERO) out.append("      <backup><duration>${units(cursor, divisions)}</duration></backup>\n")
                 cursor = Fraction.ZERO
                 for (harmony in harmonies.sortedBy { it.x }) {
-                    val at = ChordFit.harmonyOnset(harmony.x, measure.staves, length)
+                    val at = ChordFit.harmonyOnset(harmony.x, measure.staves, length, harmony.chord)
                     if (at > cursor) out.append("      <forward><duration>${units(at - cursor, divisions)}</duration></forward>\n")
                     if (at < cursor) out.append("      <backup><duration>${units(cursor - at, divisions)}</duration></backup>\n")
                     cursor = at

@@ -56,13 +56,7 @@ object ChordFit {
         measure.staves.flatMap { it.events }.maxOfOrNull { it.event.onset + it.event.duration.length }
 
     /** The notes (pitch classes, how long each) sounding in [measure] from [from] to [to], on every staff. */
-    private fun notesOf(measure: ScoreMeasure, from: Fraction, to: Fraction): List<Pair<Int, Double>> =
-        measure.staves.flatMap { it.events }.mapNotNull { (it.event as? Chord)?.takeIf { c -> !c.grace } }.flatMap { chord ->
-            val end = chord.onset + chord.duration.length
-            val heard = minOf(end, to) - maxOf(chord.onset, from)
-            if (heard <= Fraction.ZERO) emptyList()
-            else chord.pitches.filterNotNull().map { Math.floorMod(STEP_PC.getValue(Pitch.STEPS[it.step]) + it.alter, 12) to heard.numerator.toDouble() / heard.denominator }
-        }
+    private fun notesOf(measure: ScoreMeasure, from: Fraction, to: Fraction): List<Pair<Int, Double>> = soundingIn(measure.staves, from, to)
 
     /**
      * What [read] may have been written as: its root's and bass's sign as read or as the [key]
@@ -144,7 +138,7 @@ object ChordFit {
         val harmonies = measure.staves.flatMap { it.directions.filterIsInstance<Harmony>() }.sortedBy { it.x }
         if (harmonies.isEmpty()) return@map measure
         val length = lengthOf(measure) ?: return@map measure
-        val starts = harmonies.map { harmonyOnset(it.x, measure.staves, length) }
+        val starts = harmonies.map { harmonyOnset(it.x, measure.staves, length, it.chord) }
         val chosen = harmonies.indices.associate { i ->
             val from = starts[i]
             val to = starts.drop(i + 1).firstOrNull { it > from } ?: length
@@ -164,9 +158,13 @@ object ChordFit {
      * Its time is taken in proportion between the two around it, then set on the start of a note
      * or rest or on a beat, whichever is nearest: a chord needs no note of its own (a change over a
      * note held through it). A measure rest, drawn in the middle of its measure, starts at its
-     * beginning: it is no mark of where a chord over it starts.
+     * beginning: it is no mark of where a chord over it starts. A [chord] written well between two
+     * beats, over neither, starts on the one whose notes are its own ("F7" between beats 2 and 3,
+     * its A heard from beat 3 on); the nearest when they tell nothing. The notes never take a chord
+     * off a beat: chords change on the beat ("Cm7(b5)" over the first two eighths of a measure is
+     * on its first beat, whatever the second eighth sounds).
      */
-    fun harmonyOnset(x: Double, staves: List<MeasureStaff>, length: Fraction): Fraction {
+    fun harmonyOnset(x: Double, staves: List<MeasureStaff>, length: Fraction, chord: ChordSymbol? = null): Fraction {
         val written = staves.flatMap { it.events }
             .filter { (it.event as? Chord)?.grace != true && (it.event as? Rest)?.wholeMeasure != true && it.event.onset < length }
             .map { it.box.centerX to it.event.onset }
@@ -178,9 +176,43 @@ object ChordFit {
         val share = if (after.first > before.first) ((x - before.first) / (after.first - before.first)).coerceIn(0.0, 1.0) else 0.0
         val time = before.second.toDouble() + share * (after.second - before.second).toDouble()
         val beat = staves.firstNotNullOfOrNull { it.time }?.let { Fraction.of(1, it.beatType.toLong()) } ?: Fraction.of(1, 4)
-        val beats = generateSequence(Fraction.ZERO) { it + beat }.takeWhile { it < length }
-        return (written.map { it.second } + beats).minByOrNull { abs(it.toDouble() - time) } ?: Fraction.ZERO
+        val beats = generateSequence(Fraction.ZERO) { it + beat }.takeWhile { it < length }.toList()
+        val times = (written.map { it.second } + beats).distinct().sorted()
+        val nearest = times.minByOrNull { abs(it.toDouble() - time) } ?: Fraction.ZERO
+        val lower = times.lastOrNull { it.toDouble() <= time } ?: return nearest
+        val upper = times.firstOrNull { it.toDouble() > time } ?: return nearest
+        val between = (time - lower.toDouble()) / (upper - lower).toDouble()
+        if (chord == null || between < BETWEEN || between > 1 - BETWEEN || lower !in beats || upper !in beats) return nearest
+        val tones = tones(chord)
+        val own = { from: Fraction ->
+            val to = times.firstOrNull { it > from } ?: length
+            val heard = soundingIn(staves, from, to)
+            val all = heard.sumOf { it.second }
+            if (all == 0.0) null else heard.filter { it.first in tones }.sumOf { it.second } / all
+        }
+        val early = own(lower) ?: return nearest
+        val late = own(upper) ?: return nearest
+        return when {
+            late - early > OWN_NOTES -> upper
+            early - late > OWN_NOTES -> lower
+            else -> nearest
+        }
     }
+
+    /** The notes (pitch classes, how long each) sounding on [staves] from [from] to [to]. */
+    private fun soundingIn(staves: List<MeasureStaff>, from: Fraction, to: Fraction): List<Pair<Int, Double>> =
+        staves.flatMap { it.events }.mapNotNull { (it.event as? Chord)?.takeIf { c -> !c.grace } }.flatMap { chord ->
+            val end = chord.onset + chord.duration.length
+            val heard = minOf(end, to) - maxOf(chord.onset, from)
+            if (heard <= Fraction.ZERO) emptyList()
+            else chord.pitches.filterNotNull().map { Math.floorMod(STEP_PC.getValue(Pitch.STEPS[it.step]) + it.alter, 12) to heard.toDouble() }
+        }
+
+    // how far from both times around it (a share of the time between them) a chord is over neither
+    private const val BETWEEN = 0.25
+
+    // how much more of its own notes the time after (or before) must have to take it
+    private const val OWN_NOTES = 0.1
 
     private fun Fraction.toDouble() = numerator.toDouble() / denominator
 

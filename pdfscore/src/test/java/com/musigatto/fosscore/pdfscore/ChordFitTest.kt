@@ -190,6 +190,42 @@ class ChordFitTest {
         assertEquals(Fraction.of(1, 4), ChordFit.harmonyOnset(127.0, listOf(quarters, silent), Fraction.of(1)))
     }
 
+    /**
+     * A chord written well between two beats, over neither, starts on the one whose notes are its
+     * own: "F7" between beats 2 and 3 of measure 26 of J'ai encore rêvé d'elle, the piano still
+     * playing Cm7(b5) on beat 2 and F7, with its A, from beat 3. A chord over its note stays there.
+     */
+    @Test
+    fun aChordBetweenTwoBeatsStartsOnTheOneItsNotesAreHeard() {
+        fun staff(top: Double, events: List<PlacedEvent>) = MeasureStaff(
+            StaffBox(1, 90.0, 200.0, top, top + 20, 5.0, 95.0), Clef(Clef.Sign.G, 2), Key(-5), TimeSignature(4, 4), emptyList(), events,
+        )
+        val voice = staff(100.0, listOf(
+            PlacedEvent(Chord(listOf(Pitch(4, 5, -1)), Duration(NoteType.HALF), Stem.DOWN, Fraction.ZERO, 1), Box(100.0, 100.0, 106.0, 105.0)),
+            PlacedEvent(Chord(listOf(Pitch(3, 5)), Duration(NoteType.QUARTER), Stem.DOWN, Fraction.of(1, 2), 1), Box(150.0, 100.0, 156.0, 105.0)),
+            PlacedEvent(Chord(listOf(Pitch(3, 5)), Duration(NoteType.QUARTER), Stem.DOWN, Fraction.of(3, 4), 1), Box(175.0, 100.0, 181.0, 105.0)),
+        ))
+        val cm7b5 = listOf(Pitch(0, 4), Pitch(2, 4, -1), Pitch(4, 4, -1), Pitch(6, 4, -1))
+        val f7 = listOf(Pitch(3, 4), Pitch(5, 4), Pitch(0, 5), Pitch(2, 5, -1))
+        val piano = staff(150.0, listOf(cm7b5, cm7b5, f7, f7).mapIndexed { i, notes ->
+            val x = 100.0 + 25 * i
+            PlacedEvent(Chord(notes, Duration(NoteType.QUARTER), Stem.UP, Fraction.of(i.toLong(), 4), 1), Box(x, 150.0, x + 6, 160.0))
+        })
+        val staves = listOf(voice, piano)
+        assertEquals(Fraction.of(1, 2), ChordFit.harmonyOnset(140.0, staves, Fraction.of(1), read("F7")))
+        // by where it stands alone, it is a little nearer beat 2 (as the rule before it placed it)
+        assertEquals(Fraction.of(1, 4), ChordFit.harmonyOnset(140.0, staves, Fraction.of(1)))
+        // over beat 2's notes, it is on beat 2 whatever they are
+        assertEquals(Fraction.of(1, 4), ChordFit.harmonyOnset(129.0, staves, Fraction.of(1), read("F7")))
+        // between the first two eighths of a measure, a passing D then an E of its own: still on
+        // beat 1, the notes take no chord off the beat ("Cm7(b5)" moved to the second eighth)
+        val eighths = staff(100.0, listOf(1, 2, 0, 4, 2, 0, 1, 2).mapIndexed { i, step ->
+            val x = 100.0 + 12.5 * i
+            PlacedEvent(Chord(listOf(Pitch(step, 4)), Duration(NoteType.EIGHTH), Stem.UP, Fraction.of(i.toLong(), 8), 1), Box(x, 100.0, x + 6, 105.0))
+        })
+        assertEquals(Fraction.ZERO, ChordFit.harmonyOnset(107.0, listOf(eighths), Fraction.of(1), read("C")))
+    }
+
     private fun ChordSymbol.text() ="$step${if (alter == -1) "b" else ""}$written"
 
     /** The notes of a chord as written, a sus or an altered fifth included. */

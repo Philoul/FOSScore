@@ -460,9 +460,11 @@ private fun containsImage(svg: ByteArray): Boolean {
  * played there, at the middle of their text; a 7 read twice one 7; a 7 guessed after a flat read
  * "P" what the notes say; raised marks off the first letter; words read whole and in part once; a
  * ">" after a root its flat; a held word placed by its start); 22: reader 19 of the OCR branch (a
- * chord with no note under it placed where it stands in its measure, a measure rest no mark of it).
+ * chord with no note under it placed where it stands in its measure, a measure rest no mark of it);
+ * 23: reader 20 of the OCR branch (a chord between two beats on the one whose notes are its own,
+ * never taken off the beat).
  */
-internal const val READER_VERSION = 22
+internal const val READER_VERSION = 23
 
 /**
  * What this reader stamps on what it reads, and reads again what another stamp is on: its version

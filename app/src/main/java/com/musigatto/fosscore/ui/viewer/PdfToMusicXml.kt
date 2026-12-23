@@ -337,9 +337,10 @@ private fun containsImage(svg: ByteArray): Boolean {
  * first letter; words read whole and in part once; a ">" after a root its flat; a held word placed
  * by its start; 10: a chord with no note under it placed where it stands in its measure, a
  * measure rest no mark of it; 11: a chord between two beats on the one whose notes are its own,
- * never taken off the beat).
+ * never taken off the beat; 12: on scans, a digit named an octave sign a tuplet's number; a
+ * tuplet's number over part of a beam the notes it is centred on).
  */
-internal const val READER_VERSION = 11
+internal const val READER_VERSION = 12
 
 /**
  * What this reader stamps on what it reads, and reads again what another stamp is on: its version

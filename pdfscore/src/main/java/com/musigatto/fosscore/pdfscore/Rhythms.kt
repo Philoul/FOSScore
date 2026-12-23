@@ -773,7 +773,9 @@ object Rhythms {
 
     /**
      * The tuplets of a staff: a number ("tuplet3"), and the notes it covers. Those are between the
-     * hooks of its bracket when it has one; else under the beam it sits on.
+     * hooks of its bracket when it has one; else under the beam it sits on, the [count] of them
+     * the number is centred on when the beam holds more (six sixteenths under one beam, a "3"
+     * under each three: Halleluya, measures 102 to 116).
      */
     private fun tuplets(reading: StaffReading, lines: List<DrawnLine>, beams: List<Beam>, space: Double): List<Tuplet> =
         reading.symbols.mapNotNull { glyph ->
@@ -785,8 +787,24 @@ object Rhythms {
             left?.let { l -> right?.let { r -> Tuplet(count, l, r) } }
                 ?: beams.filter { number.centerX in it.left..it.right && abs(it.yAt(number.centerX) - number.centerY) <= 2.5 * space }
                     .minByOrNull { abs(it.yAt(number.centerX) - number.centerY) }
-                    ?.let { Tuplet(count, it.left, it.right) }
+                    ?.let { beam -> centred(count, number, beam, reading, space) }
         }
+
+    /**
+     * The stretch of [beam] its tuplet [number] covers: all of it, or, when more than [count]
+     * columns of heads hang from it, the [count] next to each other the number stands nearest the
+     * middle of.
+     */
+    private fun centred(count: Int, number: Box, beam: Beam, reading: StaffReading, space: Double): Tuplet {
+        val columns = mutableListOf<MutableList<Box>>()
+        for (head in reading.notes.map { it.head.box }.filter { it.centerX in beam.left - space..beam.right + space }.sortedBy { it.centerX }) {
+            columns.lastOrNull()?.takeIf { abs(it.first().centerX - head.centerX) < 0.5 * space }?.add(head) ?: columns.add(mutableListOf(head))
+        }
+        if (columns.size <= count) return Tuplet(count, beam.left, beam.right)
+        val runs = (0..columns.size - count).map { columns.subList(it, it + count) }
+        val run = runs.minBy { run -> abs((run.first().minOf { it.left } + run.last().maxOf { it.right }) / 2 - number.centerX) }
+        return Tuplet(count, run.first().minOf { it.left } - 0.2 * space, run.last().maxOf { it.right } + 0.2 * space)
+    }
 
     private val TUPLET = Regex("^tuplet([0-9])$")
 

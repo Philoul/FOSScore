@@ -97,6 +97,20 @@ internal object PdfCompanion {
 
     private fun placesFile(context: Context, key: String): File = File(dir(context), name(key) + "." + PLACES_EXTENSION)
 
+    /**
+     * What a development build read of the PDF's text, raw ([OcrTrace]), beside its companion: the
+     * library export carries it, to tell a misreading of the tablet from one of the reader.
+     */
+    const val OCR_EXTENSION = "ocr"
+
+    private fun ocrFile(context: Context, key: String): File = File(dir(context), name(key) + "." + OCR_EXTENSION)
+
+    /** Keeps [trace] as the raw text read of [key] ([OCR_EXTENSION]). */
+    fun keepOcr(context: Context, key: String, trace: OcrTrace) {
+        dir(context).mkdirs()
+        written(ocrFile(context, key), trace.text())
+    }
+
     /** Where the companion's notes are on the PDF; null when they were not kept. */
     fun places(context: Context, key: String): CompanionPlaces? = readPlaces(placesFile(context, key))
 
@@ -111,6 +125,7 @@ internal object PdfCompanion {
     fun forget(context: Context, key: String) {
         file(context, key).delete()
         placesFile(context, key).delete()
+        ocrFile(context, key).delete()
         noMusic(context, key).delete()
         File(context.cacheDir, "scores/" + file(context, key).name).deleteRecursively()
         dropParts(context, key)
@@ -285,6 +300,8 @@ private suspend fun readOutlineText(
     page: PageDrawing,
     lock: suspend (suspend () -> Any?) -> Any?,
     work: () -> CoroutineDispatcher,
+    /** Where each text read is written down, raw, in a development build ([OcrTrace]). */
+    trace: OcrTrace? = null,
 ): PageDrawing {
     val (lines, spots) = OutlineText.spots(page).partition { it.kind == OutlineText.Kind.LYRICS }
     if (spots.isEmpty() && lines.isEmpty()) return page
@@ -306,6 +323,7 @@ private suspend fun readOutlineText(
             val picture = spreadPicture(GrayCrop(crop.width, crop.height, crop.pixels), box.left - margin, scale, spot, margin)
             reader.readWords(picture, OCR_DPI.toInt())
         }
+        trace?.add(index, "LYRICS", box.left, box.top, box.right, box.bottom, words.joinToString(" ") { it.text }, null)
         box to OutlineText.spreadWords(spot, words.map { Triple(it.left / scale - margin, it.right / scale - margin, it.text) })
     }.toMap()
     // in a row of chords (judged over all the lines on its level: chords far apart are each a line),
@@ -321,9 +339,11 @@ private suspend fun readOutlineText(
                 withContext(work()) { doc.cropGray(index, dpi, partBox.left - partMargin, partBox.top - partMargin, partBox.right + partMargin, partBox.bottom + partMargin) }
             } as? MuPdfDoc.GrayPage ?: return@fold read
             val reread = withContext(work()) { reader.readLine(GrayCrop(part.width, part.height, part.pixels), dpi.toInt()) }?.trim()
+            trace?.add(index, "CHORDS_AGAIN", partBox.left, partBox.top, partBox.right, partBox.bottom, reread, reread?.takeIf { ChordSymbols.parse(it) != null })
             if (reread != null && ChordSymbols.parse(reread) != null) read.toMutableList().also { it[i] = partBox to reread } else read
         }
         if (Log.isLoggable(LOG_TAG, Log.DEBUG)) Log.d(LOG_TAG, "page $index: lyrics read \"${placed.joinToString(" ") { it.second }}\"")
+        trace?.add(index, "LYRICS_KEPT", box.left, box.top, box.right, box.bottom, null, placed.joinToString(" ") { it.second })
         placed
     }
     val read = spots.mapNotNull { spot ->
@@ -346,6 +366,7 @@ private suspend fun readOutlineText(
         // each text read, on demand only (adb shell setprop log.tag.<tag> DEBUG): a page of lyrics
         // flooded the log, and Android dropped the live player's lines with them
         if (Log.isLoggable(LOG_TAG, Log.DEBUG)) Log.d(LOG_TAG, "page $index: ${spot.kind} read \"$text\" -> $meant")
+        trace?.add(index, spot.kind.name, box.left, box.top, box.right, box.bottom, text, meant)
         meant?.let { box to it }
     }.toMap()
     return OutlineText.withLyrics(OutlineText.withTexts(page, read), lyrics)
@@ -505,6 +526,8 @@ internal suspend fun convertPdfToMusicXml(
         // the PDF page each of [pages] is (a page that cannot be read is left out)
         val pdfPages = mutableListOf<Int>()
         var scanned = 0
+        // the text read, raw, kept beside the companion by a development build only
+        val trace = if (BuildConfig.READER_DEV.isNotEmpty()) OcrTrace() else null
         for (index in 0 until doc.pageCount) {
             pause()
             onProgress(Conversion.Reading(index + 1, doc.pageCount))
@@ -539,7 +562,7 @@ internal suspend fun convertPdfToMusicXml(
                     val named = withContext(work()) { outlines.name(raw) }
                     val tNamed = SystemClock.elapsedRealtime()
                     // its text drawn as outlines too: what the music needs of it is read from the pixels
-                    readOutlineText(context, doc, index, named, lock, work).also {
+                    readOutlineText(context, doc, index, named, lock, work, trace).also {
                         // how long naming the symbols and reading the text each took (the Tab 3 took 40 s a page)
                         Log.i(LOG_TAG, "page $index: symbols named in ${tNamed - t2} ms, text read in ${SystemClock.elapsedRealtime() - tNamed} ms")
                     }
@@ -578,7 +601,11 @@ internal suspend fun convertPdfToMusicXml(
         }
         val (xml, places) = withContext(work()) { written(score, title, pages, pdfPages) }
         val written = SystemClock.elapsedRealtime()
-        withContext(Dispatchers.IO) { PdfCompanion.keep(context, key, xml, places) }
+        withContext(Dispatchers.IO) {
+            PdfCompanion.keep(context, key, xml, places)
+            // never in the way of the companion: a trace not kept is only said
+            trace?.let { runCatching { PdfCompanion.keepOcr(context, key, it) }.onFailure { e -> Log.w(LOG_TAG, "text read not kept: ${e.message}") } }
+        }
         val glyphs = pages.flatMap { it.glyphs }
         val report = ConversionReport(
             pages = pages.size,

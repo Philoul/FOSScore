@@ -268,8 +268,8 @@ class LibraryBackup(private val context: Context, private val dbName: String = A
         private val HASH = Regex("[0-9a-f]{32}")
         private val EXTENSION = Regex("[a-z0-9]{1,8}")
         private val SHEET_ENTRY = Regex("""${BackupManifest.SHEETS_DIR}[0-9a-f]{32}\.[a-z0-9]{1,8}""")
-        // a companion and its places on the PDF
-        private val COMPANION_EXTENSIONS = listOf(PdfCompanion.EXTENSION, PdfCompanion.PLACES_EXTENSION)
+        // a companion, its places on the PDF, and (development builds) the PDF's text as read
+        private val COMPANION_EXTENSIONS = listOf(PdfCompanion.EXTENSION, PdfCompanion.PLACES_EXTENSION, PdfCompanion.OCR_EXTENSION)
         private val COMPANION_ENTRY =
             Regex("""${PdfCompanion.DIR}/[0-9a-f]{32}\.(${COMPANION_EXTENSIONS.joinToString("|")})""")
 

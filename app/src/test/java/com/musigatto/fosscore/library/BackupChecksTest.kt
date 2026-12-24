@@ -96,6 +96,8 @@ class BackupChecksTest {
         assertFalse(LibraryBackup.isExpected("companions/../../evil.musicxml"))
         assertTrue(LibraryBackup.isExpected("companions/0123456789abcdef0123456789abcdef.places"))
         assertFalse(LibraryBackup.isExpected("companions/0123456789abcdef0123456789abcdef.none"))
+        // what a development build read of the PDF's text, raw, to compare with a reading elsewhere
+        assertTrue(LibraryBackup.isExpected("companions/0123456789abcdef0123456789abcdef.ocr"))
         assertEquals("companions/0123456789abcdef0123456789abcdef.musicxml", LibraryBackup.companionEntry("0123456789abcdef0123456789abcdef"))
     }
 }

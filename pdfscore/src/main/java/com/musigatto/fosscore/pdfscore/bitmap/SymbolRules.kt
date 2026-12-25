@@ -263,8 +263,9 @@ class SymbolRules(
             if (!hasHead) continue
             var parts = listOf(s.blob) + blobs.indices.filter { j ->
                 val b = blobs[j]
+                // over or under it (a staff line cut it), or beside it but for a stem's gap (its root at the stem)
                 j != s.blob && j !in used && b.pass == 2 && b.parent == parent && (names[j].startsWith("flag") || names[j] == "other") &&
-                    b.x0 <= s.x1 && b.x1 >= s.x0 && maxOf(b.y0 - s.y1, s.y0 - b.y1) <= 0.5 * space + thickness
+                    maxOf(b.x0 - s.x1, s.x0 - b.x1) <= FLAG_PIECE_GAP * space && maxOf(b.y0 - s.y1, s.y0 - b.y1) <= 0.5 * space + thickness
             }
             if (parts.drop(1).any { it in used }) parts = listOf(s.blob)
             used.addAll(parts)
@@ -282,11 +283,21 @@ class SymbolRules(
                 compareBy<Segment>({ kotlin.math.abs((it.x0 + it.x1) / 2.0 - flag.x0) }, { it.x0 }, { it.x1 }, { it.y0 }, { it.y1 }),
             )
             stem?.let {
-                val hooks = minOf(parts.sumOf { hooks(blobs[it].mask) }, 3)
+                // counted on the whole flag: a curve's piece alone is crossed twice by a column
+                val hooks = minOf(hooks(union(parts.map { blobs[it] })), 3)
                 flag = flag.copy(name = FLAG_NAMES[hooks - 1] + if (s.name.endsWith("Up")) "Up" else "Down")
             }
             out += flag
         }
+        return out
+    }
+
+    /** The ink of [parts] in one mask, each where it is on the page. */
+    private fun union(parts: List<Blob>): InkMask {
+        val x0 = parts.minOf { it.x0 }
+        val y0 = parts.minOf { it.y0 }
+        val out = InkMask(parts.maxOf { it.x1 } - x0 + 1, parts.maxOf { it.y1 } - y0 + 1)
+        for (p in parts) for (y in 0 until p.mask.height) for (x in 0 until p.mask.width) if (p.mask[x, y]) out[p.x0 - x0 + x, p.y0 - y0 + y] = true
         return out
     }
 
@@ -530,11 +541,14 @@ class SymbolRules(
         /** A system's opening clef starts within this many spaces of its staff's left end. */
         private const val OPENING_CLEF_REACH = 4.0
 
-        // an arpeggio's wavy line: this wide and at least this tall (spaces), at most this share of
-        // its rows split in two strokes, swaying this far (spaces), turning this often (turns a space, and at least)
+        /** Two pieces of a flag side by side are at most this far apart (spaces): the gap a stem taken out leaves. */
+        private const val FLAG_PIECE_GAP = 0.3
+
         /** The name of an arpeggio's wavy line. */
         const val WAVY_LINE = "wiggleArpeggiatoUp"
 
+        // an arpeggio's wavy line: this wide and at least this tall (spaces), at most this share of
+        // its rows split in two strokes, swaying this far (spaces), turning this often (turns a space, and at least)
         private const val WAVE_WIDTH_MIN = 0.3
         private const val WAVE_WIDTH_MAX = 0.8
         private const val WAVE_HEIGHT_MIN = 2.0

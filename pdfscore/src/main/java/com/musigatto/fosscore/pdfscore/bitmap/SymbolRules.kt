@@ -123,7 +123,8 @@ class SymbolRules(
      * italic digit, as the "8" of "8va"): a symbol so named is read again by the digit
      * classifier, and a digit other than 8 is a tuplet's number (Halleluya, measures 102 to 116:
      * every "3" of the sixteenth triplets named an octave sign, the notes under it moved an octave
-     * and the triplets read as sixteenths).
+     * and the triplets read as sixteenths). With a dashed line after it, the digit stays an octave
+     * sign, and a 1 or a 5 is the "15" of a "15ma" (two octaves).
      */
     internal fun tupletNumber(
         s: BitmapSymbol,
@@ -132,6 +133,8 @@ class SymbolRules(
         if (s.name != "ottava" || s.blob !in blobs.indices) return s
         val read = readDigit(blobs[s.blob])
         val digit = read.name.removePrefix("timeSig").toIntOrNull() ?: return s
+        // with its dashed line after it, an octave sign: a "15" (one blob, read 1 or 5) two octaves
+        if (octaveDashes(s) != null) return if (digit == 1 || digit == 5) s.copy(name = "quindicesima") else s
         return if (digit in 2..9 && digit != 8) s.copy(name = "tuplet$digit", confidence = read.score) else s
     }
 
@@ -140,7 +143,11 @@ class SymbolRules(
      * beside or over a head or rest.
      */
     private fun context(symbols: List<BitmapSymbol>): List<BitmapSymbol> {
-        val near = symbols.filter { staffDistance(it) <= (REACH[it.name] ?: 4.5) }
+        // an octave sign over notes on ledger lines stands further out, its dashed line after it
+        val near = symbols.filter {
+            val distance = staffDistance(it)
+            distance <= (REACH[it.name] ?: 4.5) || distance <= OCTAVE_REACH && octaveDashes(it) != null
+        }
         val heads = near.filter { it.name in HEADS_AND_RESTS }
         return near.filter { s ->
             s.name != "augmentationDot" || heads.any { h ->
@@ -151,6 +158,35 @@ class SymbolRules(
             }
         }
     }
+
+    /** The dashed line of an octave sign, in pixels: from its first dash to its last, at their height. */
+    class OctaveDashes(val x0: Int, val x1: Int, val y: Double)
+
+    /**
+     * The dashed line running on from octave sign [s] ("8va - - - -", "15ma - - -"): small flat
+     * blobs at its height, the first within [FIRST_DASH_GAP] spaces of it (past its "va"), each
+     * next within [DASH_GAP] of the last; null with fewer than [MIN_DASHES].
+     */
+    internal fun octaveDashes(s: BitmapSymbol): OctaveDashes? {
+        if (!isOctaveSign(s.name)) return null
+        val dashes = blobs.filter { b ->
+            val w = b.x1 - b.x0 + 1
+            val h = b.y1 - b.y0 + 1
+            b.pass == 1 && b.x0 > s.x1 && h <= DASH_HEIGHT * space + thickness && w >= DASH_MIN * space && w <= DASH_MAX * space &&
+                (b.y0 + b.y1) / 2.0 in s.y0 - 0.5 * space..s.y1 + 0.5 * space
+        }.sortedBy { it.x0 }
+        var end = s.x1
+        val run = mutableListOf<Blob>()
+        for (dash in dashes) {
+            if (dash.x0 - end > (if (run.isEmpty()) FIRST_DASH_GAP else DASH_GAP) * space) break
+            run += dash
+            end = dash.x1
+        }
+        if (run.size < MIN_DASHES) return null
+        return OctaveDashes(run.first().x0, run.last().x1, run.map { (it.y0 + it.y1) / 2.0 }.average())
+    }
+
+    private fun isOctaveSign(name: String) = name.startsWith("ottava") || name.startsWith("quindicesima")
 
     /** How far out of the nearest staff (by its first and last lines) a symbol's centre is, in spaces. */
     private fun staffDistance(s: BitmapSymbol): Double {
@@ -428,6 +464,20 @@ class SymbolRules(
 
         /** A system's opening clef starts within this many spaces of its staff's left end. */
         private const val OPENING_CLEF_REACH = 4.0
+
+        // an octave sign's dashes: at most this tall (spaces, over a line's thickness), this wide
+        private const val DASH_HEIGHT = 0.4
+        private const val DASH_MIN = 0.25
+        private const val DASH_MAX = 1.5
+
+        // the gap before the first dash (past the sign's "va" or "ma") and between dashes, in spaces
+        private const val FIRST_DASH_GAP = 3.0
+        private const val DASH_GAP = 2.0
+
+        private const val MIN_DASHES = 2
+
+        // how far out of its staff an octave sign followed by its dashes stands: as far as notes on ledger lines
+        private const val OCTAVE_REACH = 8.0
 
         /** A fermata's dot is at most this wide and tall, in spaces. */
         private const val DOT_SIZE = 0.7

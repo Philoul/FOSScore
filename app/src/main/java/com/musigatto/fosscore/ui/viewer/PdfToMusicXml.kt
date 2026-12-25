@@ -483,9 +483,10 @@ private fun containsImage(svg: ByteArray): Boolean {
  * measure rest no mark of it; 20: a chord between two beats on the one whose notes are its own,
  * never taken off the beat; 21: on scans, a digit named an octave sign a tuplet's number; a
  * tuplet's number over part of a beam the notes it is centred on; 22: on scans, a staff whose
- * line is blurred a pixel or two off found).
+ * line is blurred a pixel or two off found; 23: on scans, an octave sign far over its notes kept
+ * with its dashed line, the line read to where the octave ends, a "15" with it two octaves).
  */
-internal const val READER_VERSION = 22
+internal const val READER_VERSION = 23
 
 /**
  * What this reader stamps on what it reads, and reads again what another stamp is on: its version

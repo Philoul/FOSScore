@@ -70,10 +70,13 @@ object BitmapPage {
         val rules = SymbolRules(page.blobs, page.staves, page.space, page.thickness, page.deskewed, model)
         val prediction = rules.predict(scores(page, model), model.symbols.classes)
         val keep = rules.select(prediction)
-        val glyphs = trusted(rules.symbols(prediction, keep)).map { s ->
+        val symbols = trusted(rules.symbols(prediction, keep))
+        val glyphs = symbols.map { s ->
             DrawnGlyph(s.name, Box(s.x0 * scale, s.y0 * scale, (s.x1 + 1) * scale, (s.y1 + 1) * scale), confidence = s.confidence, font = "bitmap")
         }
-        val lines = staffLines(page) + ledgerLines(page) + stemsAndBarlines(page, prediction)
+        // an octave sign's dashes as one line: the reading follows it to where the octave ends
+        val octaveLines = symbols.mapNotNull { rules.octaveDashes(it) }.map { DrawnLine(it.x0.toDouble(), it.y, it.x1 + 1.0, it.y, page.thickness) }
+        val lines = staffLines(page) + ledgerLines(page) + stemsAndBarlines(page, prediction) + octaveLines
         // the braces, as the tall curved shapes the systems are read with (Staves.braces)
         val shapes = beams(page, prediction, keep) + curves(page, prediction, keep) + braces(page.deskewed, page.staves, page.systems).map { b ->
             DrawnShape(listOf(Point(b.x0.toDouble(), b.y0.toDouble()), Point(b.x1.toDouble(), b.y0.toDouble()), Point(b.x1.toDouble(), b.y1.toDouble()), Point(b.x0.toDouble(), b.y1.toDouble())), curved = true)

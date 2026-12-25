@@ -111,9 +111,14 @@ class SymbolRules(
 
     /** The named symbols of the page, every rule applied. */
     fun symbols(prediction: Prediction, keep: List<Int>): List<BitmapSymbol> {
-        val named = keep.filter { prediction.names[it] !in NON_SYMBOLS }.map { i ->
+        // an arpeggio's wavy line, whatever it was named, and none of its pieces
+        val wavy = blobs.indices.filter { isWavyLine(blobs[it]) }.toSet()
+        val named = keep.filter { prediction.names[it] !in NON_SYMBOLS && it !in wavy && blobs[it].parent !in wavy }.map { i ->
             val b = blobs[i]
             BitmapSymbol(prediction.names[i], b.x0, b.y0, b.x1, b.y1, prediction.confidences[i], i)
+        } + wavy.map { i ->
+            val b = blobs[i]
+            BitmapSymbol(WAVY_LINE, b.x0, b.y0, b.x1, b.y1, 1.0, i)
         }
         return arpeggios(timeSignatures(flags(rests(context(named)), prediction)).filter(::clefFits)).map(::tupletNumber)
     }
@@ -344,8 +349,68 @@ class SymbolRules(
             if (s.name == "restQuarter" && s.blob in blobs.indices && blobs[s.blob].stems.isNotEmpty() && heads.any { h ->
                     h.x0 >= s.x1 - 0.2 * space && h.x0 <= s.x1 + ARPEGGIO_GAP * space && h.centerY >= s.y0 - 0.5 * space && h.centerY <= s.y1 + 0.5 * space
                 }
-            ) s.copy(name = "wiggleArpeggiatoUp") else s
+            ) s.copy(name = WAVY_LINE) else s
         }
+    }
+
+    /**
+     * Whether [b] is an arpeggio's wavy line, whatever the classifier named it (Halleluya's
+     * "other" or "composite"): narrow and tall, one stroke per row (a few rows aside), its middle
+     * swaying left and right again and again, by [WAVE_SWAY] of a space at least, and turning at
+     * least [WAVE_TURNS] times a space (a quarter rest, a zigzag too, turns two or three times).
+     */
+    internal fun isWavyLine(b: Blob): Boolean {
+        val w = b.x1 - b.x0 + 1
+        val h = b.y1 - b.y0 + 1
+        if (b.pass != 1 || w < WAVE_WIDTH_MIN * space || w > WAVE_WIDTH_MAX * space || h < WAVE_HEIGHT_MIN * space) return false
+        var split = 0
+        val middles = (0 until h).mapNotNull { y ->
+            val runs = mutableListOf<Pair<Int, Int>>()
+            var x = 0
+            while (x < w) {
+                if (!b.mask[x, y]) {
+                    x++
+                    continue
+                }
+                val start = x
+                while (x < w && b.mask[x, y]) x++
+                runs += start to x - 1
+            }
+            if (runs.size > 1) split++
+            runs.singleOrNull()?.let { (a, z) -> (a + z) / 2.0 }
+        }
+        if (split > WAVE_SPLIT_ROWS * h) return false
+        // the turns of the middle, each a sway of at least [WAVE_SWAY] from the last extreme
+        val sway = maxOf(2.0, WAVE_SWAY * space)
+        var turns = 0
+        var extreme = middles.firstOrNull() ?: return false
+        var rising: Boolean? = null
+        // before the first sway, the leftmost and rightmost middles so far: a line may start mid-sway
+        var low = extreme
+        var high = extreme
+        for (m in middles) {
+            when (rising) {
+                null -> {
+                    low = minOf(low, m)
+                    high = maxOf(high, m)
+                    if (m - low >= sway || high - m >= sway) {
+                        rising = m - low >= sway
+                        extreme = m
+                    }
+                }
+                true -> if (m > extreme) extreme = m else if (extreme - m >= sway) {
+                    turns++
+                    rising = false
+                    extreme = m
+                }
+                false -> if (m < extreme) extreme = m else if (m - extreme >= sway) {
+                    turns++
+                    rising = true
+                    extreme = m
+                }
+            }
+        }
+        return turns >= maxOf(WAVE_MIN_TURNS.toDouble(), WAVE_TURNS * h / space)
     }
 
     private fun isDigit(s: BitmapSymbol) = s.name.startsWith("timeSig") && s.name.length > 7 && s.name.substring(7).all { it.isDigit() }
@@ -464,6 +529,19 @@ class SymbolRules(
 
         /** A system's opening clef starts within this many spaces of its staff's left end. */
         private const val OPENING_CLEF_REACH = 4.0
+
+        // an arpeggio's wavy line: this wide and at least this tall (spaces), at most this share of
+        // its rows split in two strokes, swaying this far (spaces), turning this often (turns a space, and at least)
+        /** The name of an arpeggio's wavy line. */
+        const val WAVY_LINE = "wiggleArpeggiatoUp"
+
+        private const val WAVE_WIDTH_MIN = 0.3
+        private const val WAVE_WIDTH_MAX = 0.8
+        private const val WAVE_HEIGHT_MIN = 2.0
+        private const val WAVE_SPLIT_ROWS = 0.1
+        private const val WAVE_SWAY = 0.1
+        private const val WAVE_TURNS = 1.0
+        private const val WAVE_MIN_TURNS = 4
 
         // an octave sign's dashes: at most this tall (spaces, over a line's thickness), this wide
         private const val DASH_HEIGHT = 0.4

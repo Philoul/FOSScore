@@ -801,11 +801,21 @@ object Rhythms {
         val numbers = reading.symbols.mapNotNull { glyph ->
             TUPLET.find(glyph.name.orEmpty())?.groupValues?.get(1)?.toInt()?.let { it to glyph.box }
         }
-        // a number over the beam, or centred on a head at its end, past the stem the beam stops at
-        // (Halleluya's scan, 113: the last "3" of a run, under its last head)
-        fun spans(beam: Beam, x: Double) = x in beam.left - TUPLET_PAST_BEAM * space..beam.right + TUPLET_PAST_BEAM * space
-        fun beamOf(number: Box) = beams.filter { spans(it, number.centerX) && abs(it.yAt(number.centerX) - number.centerY) <= 2.5 * space }
+        // a number over the beam; or, over none, centred on the head at a beam's end, past the stem
+        // the beam stops at (Halleluya's scan, 113: the last "3" of a run, under its last head). A
+        // number between two groups, over no head, is neither's (Lettre à France, 43: a "3" for the
+        // whole run, after its first group)
+        fun spans(beam: Beam, x: Double) = x in beam.left..beam.right
+        fun onEndHead(beam: Beam, number: Box): Boolean {
+            val x = number.centerX
+            val end = if (x > beam.right) beam.right else beam.left
+            if (abs(x - end) > TUPLET_PAST_BEAM * space) return false
+            val head = reading.notes.minByOrNull { abs(it.head.box.centerX - x) }?.head?.box ?: return false
+            return x in head.left..head.right && head.left <= end + 0.2 * space && head.right >= end - 0.2 * space
+        }
+        fun nearest(number: Box, over: (Beam) -> Boolean) = beams.filter { over(it) && abs(it.yAt(number.centerX) - number.centerY) <= 2.5 * space }
             .minByOrNull { abs(it.yAt(number.centerX) - number.centerY) }
+        fun beamOf(number: Box) = nearest(number) { spans(it, number.centerX) } ?: nearest(number) { onEndHead(it, number) }
         val near = numbers.associate { (_, number) -> number to beamOf(number) }
         return numbers.mapNotNull { (count, number) ->
             val hooks = lines.filter { it.isVertical && it.length <= 1.2 * space && abs((it.y1 + it.y2) / 2 - number.centerY) <= 1.5 * space }
@@ -843,7 +853,7 @@ object Rhythms {
 
     private val TUPLET = Regex("^tuplet([0-9])$")
 
-    /** A tuplet's number may stand this far past its beam's ends (spaces): over a head beside the last stem. */
+    /** A tuplet's number may stand this far past its beam's ends (spaces): on the head beside the end stem. */
     private const val TUPLET_PAST_BEAM = 0.75
 
     /**

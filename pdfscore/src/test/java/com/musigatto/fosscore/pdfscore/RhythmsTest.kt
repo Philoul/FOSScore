@@ -1357,6 +1357,24 @@ class RhythmsTest {
         assertEquals(listOf(0L, 1, 2, 3, 4, 6).map { Fraction.of(it, 24) }, onsets(measure))
     }
 
+    /**
+     * A "3" just past a group's beam, over the gap before the next group and no head, is no tuplet
+     * of the group's last notes (Lettre à France, 43: a "3" for the whole run, after its first
+     * group, made its last three notes a triplet, and the measure lost all its triplets).
+     */
+    @Test
+    fun aThreeOverTheGapAfterABeamIsNotItsTriplet() {
+        val heads = (0 until 6).map { head(100.0 + it * 3 * space, g4) }
+        val stems = heads.map { stemUp(it) }
+        val beams = listOf(flatBeamUp(stems[0].x1, stems[5].x1, stems[0].y2, 0), flatBeamUp(stems[0].x1, stems[5].x1, stems[0].y2, 1))
+        val after = head(stems[5].x1 + 3 * space, g4)
+        val measure = read(
+            heads + after, stems + beams + stemUp(after),
+            texts = listOf(number("3", stems[5].x1 + 0.3 * space, stems[0].y2 - 0.5 * space)),
+        ).single()
+        assertEquals((0L..6).map { Fraction.of(it, 16) }, onsets(measure))
+    }
+
     /** A fingering "3" over a quarter is no triplet: a third of a quarter is no note's value. */
     @Test
     fun aFingeringIsNoTuplet() {

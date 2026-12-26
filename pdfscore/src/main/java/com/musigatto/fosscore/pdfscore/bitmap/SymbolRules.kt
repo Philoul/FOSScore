@@ -37,6 +37,9 @@ class SymbolRules(
         val confidences = DoubleArray(blobs.size)
         blobs.forEachIndexed { i, blob ->
             val p = scores[i].copyOf()
+            // a piece named a composite that is a beam over most of its width is a beam (Halleluya's
+            // scan, 75: a run's main beam, cut from its stems, named a composite then nothing)
+            val beamPiece = blob.pass >= 2 && composite >= 0 && p[composite] >= 0.5 && isBeamPiece(blob)
             if (blob.pass >= 2 && composite >= 0) p[composite] = 0.0
             if (blob.pass != 2) classes.forEachIndexed { c, name -> if (name in FLAGS) p[c] = 0.0 }
             // a tie's arc is no time signature's digit (Halleluya's scan, 72: a tie over the staff's
@@ -46,8 +49,13 @@ class SymbolRules(
             if (sum > 0) for (c in p.indices) p[c] /= sum
             var best = 0
             for (c in 1 until p.size) if (p[c] > p[best]) best = c
-            names += classes[best]
-            confidences[i] = p[best]
+            if (beamPiece) {
+                names += "beam"
+                confidences[i] = scores[i][composite]
+            } else {
+                names += classes[best]
+                confidences[i] = p[best]
+            }
         }
         val forced = blobs.filter { it.pass == 2 }.map { it.parent }.toSet()
             .filter { names[it] == "slur" || names[it] == "other" || names[it] == "beam" }.toSet()
@@ -124,6 +132,25 @@ class SymbolRules(
             BitmapSymbol(WAVY_LINE, b.x0, b.y0, b.x1, b.y1, 1.0, i)
         }
         return arpeggios(timeSignatures(flags(rests(context(named)), prediction)).filter(::clefFits)).map(::tupletNumber)
+    }
+
+    /**
+     * Whether piece [b] is a beam: [BEAM_PIECE_MIN_LENGTH] spaces long at least, one of its beams
+     * ([BitmapPage.beamShapes]) spanning [BEAM_PIECE_SPAN] of it and joining two stems of its
+     * composite at least (a stem reaching it, half a space given).
+     */
+    private fun isBeamPiece(b: Blob): Boolean {
+        val width = b.x1 - b.x0 + 1
+        val stems = blobs.getOrNull(b.parent)?.stems.orEmpty()
+        return width >= BEAM_PIECE_MIN_LENGTH * space && BitmapPage.beamShapes(b, space).any { s ->
+            val (left, right) = s.points[0] to s.points[1]
+            val joined = stems.count { stem ->
+                val x = (stem.x0 + stem.x1) / 2.0
+                val y = left.y + (right.y - left.y) * (x - left.x) / (right.x - left.x)
+                x >= left.x && x <= right.x && stem.y0 <= y + 0.5 * space && stem.y1 >= y - 0.5 * space
+            }
+            right.x - left.x >= BEAM_PIECE_SPAN * width && joined >= 2
+        }
     }
 
     /**
@@ -616,6 +643,11 @@ class SymbolRules(
 
         val NON_SYMBOLS = setOf("other", "text", "slur", "beam", "composite")
         /** A tie's arc is at least this wide, in spaces. */
+        // a piece named a composite is a beam when one of its beams spans this share of it, the
+        // piece this long at least (spaces)
+        private const val BEAM_PIECE_SPAN = 0.8
+        private const val BEAM_PIECE_MIN_LENGTH = 2.0
+
         private const val ARC_MIN_WIDTH = 1.5
 
         /** A tie's arc is at most this tall, in spaces. */

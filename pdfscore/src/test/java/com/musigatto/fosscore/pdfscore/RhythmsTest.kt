@@ -1319,6 +1319,24 @@ class RhythmsTest {
         assertEquals((0..8).map { Fraction.of(it.toLong(), 24) } + Fraction.of(3, 8), onsets(measure))
     }
 
+    /**
+     * An eighth and a sixteenth beamed under a "3" centred on the eighth's head, left of the beam's
+     * start at its stem: a triplet still (Halleluya's scan, measures 113 and 115: the last "3" of a
+     * run, under its last head, past the beam's end, made no triplet).
+     */
+    @Test
+    fun aThreeOverAHeadPastTheBeamsEndMakesATriplet() {
+        val heads = listOf(head(100.0, g4), head(112.0, g4))
+        val after = head(140.0, g4)
+        val stems = heads.map { stemUp(it) }
+        val beams = listOf(flatBeamUp(stems[0].x1, stems[1].x1, stems[0].y2, 0), flatBeamUp(stems[1].x1 - space, stems[1].x1, stems[0].y2, 1))
+        val measure = read(
+            heads + after, stems + beams + stemUp(after),
+            texts = listOf(number("3", heads[0].box.centerX, stems[0].y2 - 0.5 * space)),
+        ).single()
+        assertEquals(listOf(Fraction.ZERO, Fraction.of(1, 12), Fraction.of(1, 8)), onsets(measure))
+    }
+
     /** A fingering "3" over a quarter is no triplet: a third of a quarter is no note's value. */
     @Test
     fun aFingeringIsNoTuplet() {

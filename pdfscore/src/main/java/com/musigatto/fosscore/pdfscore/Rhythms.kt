@@ -796,7 +796,10 @@ object Rhythms {
         val numbers = reading.symbols.mapNotNull { glyph ->
             TUPLET.find(glyph.name.orEmpty())?.groupValues?.get(1)?.toInt()?.let { it to glyph.box }
         }
-        fun beamOf(number: Box) = beams.filter { number.centerX in it.left..it.right && abs(it.yAt(number.centerX) - number.centerY) <= 2.5 * space }
+        // a number over the beam, or centred on a head at its end, past the stem the beam stops at
+        // (Halleluya's scan, 113: the last "3" of a run, under its last head)
+        fun spans(beam: Beam, x: Double) = x in beam.left - TUPLET_PAST_BEAM * space..beam.right + TUPLET_PAST_BEAM * space
+        fun beamOf(number: Box) = beams.filter { spans(it, number.centerX) && abs(it.yAt(number.centerX) - number.centerY) <= 2.5 * space }
             .minByOrNull { abs(it.yAt(number.centerX) - number.centerY) }
         val near = numbers.associate { (_, number) -> number to beamOf(number) }
         return numbers.mapNotNull { (count, number) ->
@@ -809,7 +812,7 @@ object Rhythms {
             val beam = near[number] ?: numbers.filter { (_, other) -> near[other] != null && abs(other.centerY - number.centerY) <= 0.5 * space }
                 .flatMap { (_, other) ->
                     beams.filter { b ->
-                        number.centerX in b.left..b.right && other.centerX in b.left..b.right && abs(b.yAt(other.centerX) - other.centerY) <= 2.5 * space
+                        spans(b, number.centerX) && spans(b, other.centerX) && abs(b.yAt(other.centerX) - other.centerY) <= 2.5 * space
                     }
                 }.minByOrNull { abs(it.yAt(number.centerX) - number.centerY) }
             left?.let { l -> right?.let { r -> Tuplet(count, l, r) } }
@@ -834,6 +837,9 @@ object Rhythms {
     }
 
     private val TUPLET = Regex("^tuplet([0-9])$")
+
+    /** A tuplet's number may stand this far past its beam's ends (spaces): over a head beside the last stem. */
+    private const val TUPLET_PAST_BEAM = 0.75
 
     /**
      * The thin upright lines that may be stems, a stem drawn in pieces (one from the heads, one on

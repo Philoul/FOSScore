@@ -343,9 +343,10 @@ private fun containsImage(svg: ByteArray): Boolean {
  * with its dashed line, the line read to where the octave ends, a "15" with it two octaves; 15: on
  * scans, an arpeggio's wavy line found by its shape, whatever the classifier named it; 16: on
  * scans, a flag's pieces a stem's gap apart joined, its hooks counted on the whole flag; 17: on
- * scans, a beam's stub a beam, whatever it was named).
+ * scans, a beam's stub a beam, whatever it was named; 18: on scans, a tie touching a staff
+ * line, or over heads at a ledger line's height, no longer erased with the line).
  */
-internal const val READER_VERSION = 17
+internal const val READER_VERSION = 18
 
 /**
  * What this reader stamps on what it reads, and reads again what another stamp is on: its version

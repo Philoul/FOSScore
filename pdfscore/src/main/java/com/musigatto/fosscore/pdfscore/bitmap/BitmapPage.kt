@@ -239,13 +239,53 @@ object BitmapPage {
     }
 
     /** The beams of the blobs read as beams, kept or pieces of a composite. */
-    private fun beams(page: PageAnalysis, prediction: Prediction, keep: List<Int>): List<DrawnShape> {
-        val kept = keep.toSet()
-        return page.blobs.indices.filter { i ->
-            val b = page.blobs[i]
-            prediction.names[i] == "beam" && (i in kept || (b.pass == 2 && prediction.names[b.parent] == "composite"))
-        }.flatMap { beamShapes(page.blobs[it], page.space) }
+    private fun beams(page: PageAnalysis, prediction: Prediction, keep: List<Int>): List<DrawnShape> =
+        beamPieces(page.blobs, prediction.names, keep.toSet(), page.space).flatMap { beamShapes(page.blobs[it], page.space) }
+
+    /**
+     * The blobs that are beams: read as beams, kept or pieces of a composite; and a beam's stub, a
+     * piece of a beamed group whatever it was named ([isBeamStub]).
+     */
+    internal fun beamPieces(blobs: List<Blob>, names: List<String>, kept: Set<Int>, space: Double): List<Int> {
+        val beams = blobs.indices.filter { i ->
+            val b = blobs[i]
+            names[i] == "beam" && (i in kept || (b.pass == 2 && names[b.parent] == "composite"))
+        }
+        val stubs = blobs.indices.filter { i -> i !in beams && isBeamStub(blobs, i, beams, space) }
+        return (beams + stubs).sorted()
     }
+
+    /**
+     * Whether piece [i] of a beamed group is a beam's stub (a sixteenth's short beam at the start or
+     * end of a group, a flat filled rectangle the classifier names a whole rest): a piece of a
+     * composite, filled, no thicker than a beam and at least [STUB_MIN_LENGTH] spaces long,
+     * against one of its stems, its middle within [STUB_REACH] spaces over or under a beam of the
+     * same group.
+     */
+    private fun isBeamStub(blobs: List<Blob>, i: Int, beams: List<Int>, space: Double): Boolean {
+        val b = blobs[i]
+        if (b.pass != 2 || b.parent !in blobs.indices) return false
+        val w = b.x1 - b.x0 + 1
+        val h = b.y1 - b.y0 + 1
+        if (h > STUB_MAX_THICKNESS * space || w < STUB_MIN_LENGTH * space || w > STUB_MAX_LENGTH * space) return false
+        if (b.mask.count() < STUB_FILL * w * h) return false
+        val stem = blobs[b.parent].stems.any { s -> s.x0 <= b.x1 + 2 && s.x1 >= b.x0 - 2 && s.y0 <= b.y1 + 2 && s.y1 >= b.y0 - 2 }
+        if (!stem) return false
+        val middle = (b.y0 + b.y1) / 2.0
+        return beams.any { j ->
+            val beam = blobs[j]
+            beam.parent == b.parent && beam.x0 <= b.x1 && beam.x1 >= b.x0 &&
+                kotlin.math.abs((beam.y0 + beam.y1) / 2.0 - middle) <= STUB_REACH * space
+        }
+    }
+
+    // a beam's stub: at most this thick, this long (spaces), this share of its box inked, its
+    // middle this far from its group's beam's
+    private const val STUB_MAX_THICKNESS = 0.75
+    private const val STUB_MIN_LENGTH = 0.6
+    private const val STUB_MAX_LENGTH = 2.5
+    private const val STUB_FILL = 0.85
+    private const val STUB_REACH = 1.2
 
     /**
      * A beam blob's beams (SPEC 12): per column, the ink runs at least max(2, rnd(D / 4)) long (a run

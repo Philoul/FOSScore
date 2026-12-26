@@ -490,9 +490,10 @@ private fun containsImage(svg: ByteArray): Boolean {
  * line, the line read to where the octave ends, a "15" with it two octaves); 27: reader 24 of the
  * OCR branch (on scans, an arpeggio's wavy line found by its shape, whatever the classifier named it);
  * 28: reader 25 of the OCR branch (on scans, a flag's pieces a stem's gap apart joined, its hooks
- * counted on the whole flag).
+ * counted on the whole flag); 29: reader 26 of the OCR branch (on scans, a beam's stub a beam,
+ * whatever it was named).
  */
-internal const val READER_VERSION = 28
+internal const val READER_VERSION = 29
 
 /**
  * What this reader stamps on what it reads, and reads again what another stamp is on: its version

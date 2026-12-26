@@ -28,29 +28,39 @@ class SymbolRules(
     /**
      * The blobs' classes from their kNN [scores] (in [classes] order): no 'composite' for a piece,
      * no flag but for a piece (a flag only exists cut from its stem); a component cut into pieces
-     * and read as a slur, a beam or nothing is a composite, and its pieces are heads, flags, dots,
-     * accidentals or nothing.
+     * and read as a slur, a beam or nothing (or only as what it cannot be) is a composite, and its
+     * pieces are heads, flags, dots, accidentals or nothing.
      */
     fun predict(scores: List<DoubleArray>, classes: List<String>): Prediction {
         val composite = classes.indexOf("composite")
         val names = mutableListOf<String>()
         val confidences = DoubleArray(blobs.size)
+        val ruledOut = mutableSetOf<Int>()
         blobs.forEachIndexed { i, blob ->
             val p = scores[i].copyOf()
+            // a piece named a composite that is a beam over most of its width is a beam (Halleluya's
+            // scan, 75: a run's main beam, cut from its stems, named a composite then nothing)
+            val beamPiece = blob.pass >= 2 && composite >= 0 && p[composite] >= 0.5 && isBeamPiece(blob)
             if (blob.pass >= 2 && composite >= 0) p[composite] = 0.0
             if (blob.pass != 2) classes.forEachIndexed { c, name -> if (name in FLAGS) p[c] = 0.0 }
             // a tie's arc is no time signature's digit (Halleluya's scan, 72: a tie over the staff's
             // top line named an "8")
             if (isArc(blob)) classes.forEachIndexed { c, name -> if (name.startsWith("timeSig")) p[c] = 0.0 }
             val sum = p.sum()
-            if (sum > 0) for (c in p.indices) p[c] /= sum
+            if (sum > 0) for (c in p.indices) p[c] /= sum else ruledOut += i
             var best = 0
             for (c in 1 until p.size) if (p[c] > p[best]) best = c
-            names += classes[best]
-            confidences[i] = p[best]
+            if (beamPiece) {
+                names += "beam"
+                confidences[i] = scores[i][composite]
+            } else {
+                names += classes[best]
+                confidences[i] = p[best]
+            }
         }
+        // or named only what it cannot be (Halleluya's scan, 76: a chord on its stem named a flag)
         val forced = blobs.filter { it.pass == 2 }.map { it.parent }.toSet()
-            .filter { names[it] == "slur" || names[it] == "other" || names[it] == "beam" }.toSet()
+            .filter { names[it] == "slur" || names[it] == "other" || names[it] == "beam" || it in ruledOut }.toSet()
         forced.forEach { names[it] = "composite" }
         blobs.forEachIndexed { j, blob ->
             val name = names[j]
@@ -127,6 +137,25 @@ class SymbolRules(
     }
 
     /**
+     * Whether piece [b] is a beam: [BEAM_PIECE_MIN_LENGTH] spaces long at least, one of its beams
+     * ([BitmapPage.beamShapes]) spanning [BEAM_PIECE_SPAN] of it and joining two stems of its
+     * composite at least (a stem reaching it, half a space given).
+     */
+    private fun isBeamPiece(b: Blob): Boolean {
+        val width = b.x1 - b.x0 + 1
+        val stems = blobs.getOrNull(b.parent)?.stems.orEmpty()
+        return width >= BEAM_PIECE_MIN_LENGTH * space && BitmapPage.beamShapes(b, space).any { s ->
+            val (left, right) = s.points[0] to s.points[1]
+            val joined = stems.count { stem ->
+                val x = (stem.x0 + stem.x1) / 2.0
+                val y = left.y + (right.y - left.y) * (x - left.x) / (right.x - left.x)
+                x >= left.x && x <= right.x && stem.y0 <= y + 0.5 * space && stem.y1 >= y - 0.5 * space
+            }
+            right.x - left.x >= BEAM_PIECE_SPAN * width && joined >= 2
+        }
+    }
+
+    /**
      * Whether [b] is a tie's arc: wide and flat ([ARC_MIN_WIDTH], [ARC_MAX_HEIGHT]), one thin
      * stroke in each column ([ARC_STROKE], a line's thickness more over a staff line: a tie
      * crossing one is given back with the line's stretch under it), its middle over or under both its ends by
@@ -182,7 +211,7 @@ class SymbolRules(
         // an octave sign over notes on ledger lines stands further out, its dashed line after it
         val near = symbols.filter {
             val distance = staffDistance(it)
-            distance <= (REACH[it.name] ?: 4.5) || distance <= OCTAVE_REACH && octaveDashes(it) != null
+            distance <= (REACH[it.name] ?: 4.5) || distance <= OCTAVE_REACH && octaveDashes(it) != null || stemmedNear(it, distance)
         }
         val heads = near.filter { it.name in HEADS_AND_RESTS }
         return near.filter { s ->
@@ -223,6 +252,20 @@ class SymbolRules(
     }
 
     private fun isOctaveSign(name: String) = name.startsWith("ottava") || name.startsWith("quindicesima")
+
+    /**
+     * Whether head [s], [distance] spaces out of the nearest staff, is a note of it on its ledger
+     * lines: within [STEMMED_HEAD_REACH] spaces, a piece of a composite with stems that reaches
+     * into the staff (its stem down to it; Halleluya's scan, 75: a run's last notes, on four ledger
+     * lines, and the next measure's first, were dropped as too far out).
+     */
+    private fun stemmedNear(s: BitmapSymbol, distance: Double): Boolean {
+        if (s.name !in HEADS_AND_RESTS || !s.name.startsWith("notehead") || distance > STEMMED_HEAD_REACH) return false
+        val parent = blobs.getOrNull(blobs[s.blob].parent) ?: return false
+        return parent.stems.isNotEmpty() && staves.any { staff ->
+            s.centerX >= staff.left - 3 * space && s.centerX <= staff.right + space && parent.y0 <= staff.bottom && parent.y1 >= staff.top
+        }
+    }
 
     /** How far out of the nearest staff (by its first and last lines) a symbol's centre is, in spaces. */
     private fun staffDistance(s: BitmapSymbol): Double {
@@ -602,6 +645,9 @@ class SymbolRules(
         // how far out of its staff an octave sign followed by its dashes stands: as far as notes on ledger lines
         private const val OCTAVE_REACH = 8.0
 
+        /** A head on its stem down into a staff is its note this far out of it at most (spaces). */
+        private const val STEMMED_HEAD_REACH = 7.0
+
         /** A fermata's dot is at most this wide and tall, in spaces. */
         private const val DOT_SIZE = 0.7
 
@@ -616,6 +662,11 @@ class SymbolRules(
 
         val NON_SYMBOLS = setOf("other", "text", "slur", "beam", "composite")
         /** A tie's arc is at least this wide, in spaces. */
+        // a piece named a composite is a beam when one of its beams spans this share of it, the
+        // piece this long at least (spaces)
+        private const val BEAM_PIECE_SPAN = 0.8
+        private const val BEAM_PIECE_MIN_LENGTH = 2.0
+
         private const val ARC_MIN_WIDTH = 1.5
 
         /** A tie's arc is at most this tall, in spaces. */

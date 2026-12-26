@@ -494,9 +494,12 @@ private fun containsImage(svg: ByteArray): Boolean {
  * whatever it was named); 30: reader 27 of the OCR branch (on scans, a tie touching a staff line,
  * or over heads at a ledger line's height, no longer erased with the line); 31: reader 28 of the
  * OCR branch (on scans, a symbol cut along a staff line joined); 32: reader 29 of the OCR branch (a
- * tie begun a space and a half past its head, and on scans a tie's arc no time signature digit).
+ * tie begun a space and a half past its head, and on scans a tie's arc no time signature digit); 33:
+ * reader 30 of the OCR branch (a rest on the middle line with the note before it, and on scans a
+ * beam piece named a composite a beam, a head on its stem into the staff its note, a component
+ * named only what it cannot be a composite).
  */
-internal const val READER_VERSION = 32
+internal const val READER_VERSION = 33
 
 /**
  * What this reader stamps on what it reads, and reads again what another stamp is on: its version

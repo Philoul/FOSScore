@@ -39,6 +39,9 @@ class SymbolRules(
             val p = scores[i].copyOf()
             if (blob.pass >= 2 && composite >= 0) p[composite] = 0.0
             if (blob.pass != 2) classes.forEachIndexed { c, name -> if (name in FLAGS) p[c] = 0.0 }
+            // a tie's arc is no time signature's digit (Halleluya's scan, 72: a tie over the staff's
+            // top line named an "8")
+            if (isArc(blob)) classes.forEachIndexed { c, name -> if (name.startsWith("timeSig")) p[c] = 0.0 }
             val sum = p.sum()
             if (sum > 0) for (c in p.indices) p[c] /= sum
             var best = 0
@@ -121,6 +124,34 @@ class SymbolRules(
             BitmapSymbol(WAVY_LINE, b.x0, b.y0, b.x1, b.y1, 1.0, i)
         }
         return arpeggios(timeSignatures(flags(rests(context(named)), prediction)).filter(::clefFits)).map(::tupletNumber)
+    }
+
+    /**
+     * Whether [b] is a tie's arc: wide and flat ([ARC_MIN_WIDTH], [ARC_MAX_HEIGHT]), one thin
+     * stroke in each column ([ARC_STROKE], a line's thickness more over a staff line: a tie
+     * crossing one is given back with the line's stretch under it), its middle over or under both its ends by
+     * [ARC_BULGE] of a space at least. A time signature's digit cut by the staff lines leaves
+     * pieces of two strokes a column (a "6", an "8") or straight ones (a "7"'s bar).
+     */
+    internal fun isArc(b: Blob): Boolean {
+        val w = b.x1 - b.x0 + 1
+        val h = b.y1 - b.y0 + 1
+        if (w < ARC_MIN_WIDTH * space || h > ARC_MAX_HEIGHT * space) return false
+        val centres = DoubleArray(w)
+        for (x in 0 until w) {
+            val ys = (0 until h).filter { b.mask[x, it] }
+            if (ys.isEmpty() || ys.last() - ys.first() + 1 != ys.size) return false
+            // a stroke over a staff line: the line given back with it ([LineRemoval]) thickens it
+            val onLine = staves.any { st -> (0 until 5).any { k -> st.lineRow(k, b.x0 + x) - b.y0 in ys.first()..ys.last() } }
+            if (ys.size > ARC_STROKE * space + (if (onLine) thickness + 1 else 0.0)) return false
+            centres[x] = (ys.first() + ys.last()) / 2.0
+        }
+        val end = maxOf(1, w / 6)
+        val left = centres.take(end).average()
+        val right = centres.takeLast(end).average()
+        val middle = centres.drop(w / 2 - end / 2).take(end).average()
+        val bulge = ARC_BULGE * space
+        return (middle <= left - bulge && middle <= right - bulge) || (middle >= left + bulge && middle >= right + bulge)
     }
 
     /**
@@ -584,6 +615,18 @@ class SymbolRules(
         private const val MAX_DIGIT_WIDTH = 2.2
 
         val NON_SYMBOLS = setOf("other", "text", "slur", "beam", "composite")
+        /** A tie's arc is at least this wide, in spaces. */
+        private const val ARC_MIN_WIDTH = 1.5
+
+        /** A tie's arc is at most this tall, in spaces. */
+        private const val ARC_MAX_HEIGHT = 0.8
+
+        /** A tie's stroke is at most this thick in a column, in spaces. */
+        private const val ARC_STROKE = 0.35
+
+        /** A tie's middle lies at least this far over or under its ends, in spaces. */
+        private const val ARC_BULGE = 0.15
+
         val FLAGS = setOf("flag8thUp", "flag8thDown", "flag16thUp", "flag16thDown", "flag32ndUp", "flag32ndDown")
         private val FLAG_NAMES = listOf("flag8th", "flag16th", "flag32nd")
         private val HEADS_AND_RESTS = setOf("noteheadBlack", "noteheadHalf", "noteheadWhole", "restWhole", "restQuarter", "rest8th", "rest16th", "rest32nd")

@@ -150,7 +150,9 @@ object Rhythms {
             // or right of its chord, past the head set off by a second
             val chordRight = chordOf(note).maxOfOrNull { it.head.box.right } ?: head.right
             val reach = dots.filter { it.left >= head.right - 0.2 * space && it.left <= head.right + 3.0 * space && abs(it.centerY - head.centerY) <= space }.maxOfOrNull { it.right } ?: chordRight
-            return left.x >= head.left + 0.2 * head.width && left.x <= reach + 1.0 * space && besideHead(left, head)
+            // within a space and a half of it: a scan's tie touching the stem beside the head left its
+            // first stretch with the note, the curve begun past the stem (Hallelujah's scan, 72)
+            return left.x >= head.left + 0.2 * head.width && left.x <= reach + 1.5 * space && besideHead(left, head)
         }
         // the head at its height first: in a chord with a second, the head set off right is not it;
         // its height on the side the tie bulges to (ties under a chord of thirds begin halfway

@@ -687,6 +687,13 @@ object Rhythms {
             !byStem -> if (draft.box.centerY > split) 2 else 1
             draft.stem == Stem.UP -> 1
             draft.stem == Stem.DOWN -> 2
+            // a rest on the middle line goes on the voice of the note before it, when that note is
+            // struck alone: a voice's rest is centred where the other voice is silent (Halleluya's
+            // scan, measure 76: the quarter rest after the lower voice's note, before the upper one shows)
+            draft.rest && abs(draft.box.centerY - middle) <= 0.5 * space ->
+                chords.filter { it.x < draft.x && it.stem != Stem.NONE }.maxByOrNull { it.x }
+                    ?.takeIf { before -> together.none { (a, b) -> a === before || b === before } }
+                    ?.let { before -> if (before.stem == Stem.UP) 1 else 2 } ?: 1
             else -> if (draft.box.centerY > middle + 0.5 * space) 2 else 1
         }
         val result = mutableListOf<PlacedEvent>()

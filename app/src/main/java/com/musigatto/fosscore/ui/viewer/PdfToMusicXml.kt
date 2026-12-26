@@ -490,9 +490,11 @@ private fun containsImage(svg: ByteArray): Boolean {
  * scans, a beam's stub a beam, whatever it was named; 27: on scans, a tie touching a staff
  * line, or over heads at a ledger line's height, no longer erased with the line; 28: on scans, a
  * symbol cut along a staff line joined; 29: a tie begun a space and a half past its head, and on
- * scans a tie's arc no time signature digit).
+ * scans a tie's arc no time signature digit; 30: a rest on the middle line with the note before it,
+ * and on scans a beam piece named a composite a beam, a head on its stem into the staff its note,
+ * a component named only what it cannot be a composite).
  */
-internal const val READER_VERSION = 29
+internal const val READER_VERSION = 30
 
 /**
  * What this reader stamps on what it reads, and reads again what another stamp is on: its version

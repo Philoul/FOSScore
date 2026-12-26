@@ -334,6 +334,41 @@ class RhythmsTest {
         assertEquals(listOf(true, false), measure.events.map { (it.event as Chord).arpeggiate })
     }
 
+    /**
+     * A rest drawn on the middle line, after a note of the lower voice (stem down) and before the
+     * upper voice shows, is the lower voice's: a voice's rest is centred where the other voice is
+     * silent (Halleluya's scan, measure 76: the quarter rest after the run's last note went to the
+     * upper voice, which started a quarter early, and the lower one a quarter early too).
+     */
+    @Test
+    fun aCentredRestAfterALowerVoiceNoteIsTheLowerVoices() {
+        val e4 = top + 4 * space
+        val high = head(100.0, top + 0.5 * space)
+        val highStem = stemDown(high)
+        val flag = DrawnGlyph("flag8thDown", Box(highStem.x1, highStem.y2 - 3 * space, highStem.x1 + 0.9 * space, highStem.y2))
+        val rest = DrawnGlyph("restQuarter", Box(130.0, top + 0.5 * space, 135.5, top + 3.5 * space))
+        val upper = head(160.0, top + 2 * space)
+        val lows = listOf(160.0, 180.0, 200.0).map { head(it, e4) }
+        val beam = DrawnLine(lows.first().box.left, e4 + stemLength - 0.25 * space, lows.last().box.left, e4 + stemLength - 0.25 * space, 0.5 * space)
+        val last = head(200.0, top + space)
+        val lastStem = stemUp(last)
+        val lastFlag = DrawnGlyph("flag8thUp", Box(lastStem.x1, lastStem.y2, lastStem.x1 + 0.9 * space, lastStem.y2 + 3 * space))
+        val measure = read(
+            listOf(high, flag, rest, upper, last, lastFlag) + lows,
+            listOf(highStem, stemUp(upper), lastStem, beam) + lows.map { stemDown(it) },
+        ).single()
+        val placed = measure.events.map { it.box.left to (it.event.voice to it.event.onset) }.sortedBy { it.first }.map { it.second }
+        assertEquals(
+            listOf(
+                2 to Fraction.ZERO, 2 to Fraction.of(1, 8),
+                1 to Fraction.of(3, 8), 2 to Fraction.of(3, 8),
+                2 to Fraction.of(1, 2),
+                1 to Fraction.of(5, 8), 2 to Fraction.of(5, 8),
+            ),
+            placed.sortedWith(compareBy({ it.second }, { it.first })),
+        )
+    }
+
     /** A fermata over a note or a rest holds it: each gets it. */
     @Test
     fun aFermataIsOnTheNoteOrRestUnderIt() {

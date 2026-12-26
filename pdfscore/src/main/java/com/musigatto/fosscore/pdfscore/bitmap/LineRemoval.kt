@@ -112,7 +112,11 @@ object LineRemoval {
      * line in each column: a thicker stretch of the line itself joined a barline to a stem; a whole
      * note's rim, cut over less than a space, read worse whole), and the ink either side of it is
      * no longer joined within two spaces: inside one symbol (a sharp's bars, a half note's rims
-     * across the line) nothing is cut, and the line stays out of it.
+     * across the line) nothing is cut, and the line stays out of it. A tie touching the line from
+     * one side, never crossing it, is kept over or under it only (Hallelujah's scan, measures 9,
+     * 15, 34): such a gap, at most [GAP_SPACES] wide, between two thin strokes kept against its
+     * erased ink ([stroke]: no head, stem or barline), each a small piece ([halfTie]: no clef's or
+     * bowl's side) and not joined, is given its ink back too.
      */
     private fun bridgeSlants(db: InkMask, img: InkMask, staff: BitmapStaff, k: Int, thickness: Double, maxLength: Int) {
         val reach = maxLength + 1
@@ -132,7 +136,15 @@ object LineRemoval {
             }
             var end = x
             while (end + 1 < staff.right && !kept(end + 1) && lost(end + 1) > line) end++
-            if (kept(x - 1) && kept(end + 1) && (end - x + 1 <= slant || end - x + 1 in rnd(staff.space)..widest && (x..end).all { span(it) >= line + rnd(thickness) }) && !joined(img, x - 1, end + 1, staff.lineRow(k, x), rnd(2 * staff.space))) {
+            val width = end - x + 1
+            val across = kept(x - 1) && kept(end + 1) && (width <= slant || width in rnd(staff.space)..widest && (x..end).all { span(it) >= line + rnd(thickness) }) && !joined(img, x - 1, end + 1, staff.lineRow(k, x), rnd(2 * staff.space))
+            // a stroke touching the line, kept over or under it at both ends of the gap
+            val touching = !across && width <= widest && stroke(db, img, x - 1, x, rows(x - 1), staff.space)?.let { a ->
+                stroke(db, img, end + 1, end, rows(end + 1), staff.space)?.let { b ->
+                    halfTie(img, a, staff.space) && halfTie(img, b, staff.space) && !connected(img, a, b, rnd(2 * staff.space))
+                }
+            } == true
+            if (across || touching) {
                 for (c in x..end) for (y in rows(c)) if (db[c, y]) img[c, y] = true
             }
             x = end + 1
@@ -144,19 +156,80 @@ object LineRemoval {
      * within [reach] of them (8-connected).
      */
     private fun joined(img: InkMask, a: Int, b: Int, row: Int, reach: Int): Boolean {
-        val x0 = maxOf(0, a - reach)
-        val x1 = minOf(img.width - 1, b + reach)
-        val y0 = maxOf(0, row - reach)
-        val y1 = minOf(img.height - 1, row + reach)
-        fun seed(x: Int) = intArrayOf(0, -1, 1).map { row + it }.firstOrNull { it in y0..y1 && img[x, it] }
+        fun seed(x: Int) = intArrayOf(0, -1, 1).map { row + it }.firstOrNull { it >= 0 && it < img.height && img[x, it] }
         val from = seed(a) ?: return false
         val to = seed(b) ?: return false
+        return connected(img, a to from, b to to, reach)
+    }
+
+    /**
+     * In column [c], next to column [gap] of a gap in a line: a pixel of a thin stroke kept there
+     * (its ink in [c] no taller than [STROKE] of a space, all of it within [rows]), against ink of
+     * [gap] the line's removal erased; null when there is none (a head, a stem, a barline, nothing).
+     */
+    private fun stroke(db: InkMask, img: InkMask, c: Int, gap: Int, rows: List<Int>, space: Double): Pair<Int, Int>? {
+        if (c < 0 || c >= img.width) return null
+        val ink = rows.filter { img[c, it] }
+        if (ink.isEmpty()) return null
+        // the ink kept in the column, out of the window too: a head or a stem reaches past it
+        val top = generateSequence(ink.min()) { it - 1 }.takeWhile { it >= 0 && img[c, it] }.last()
+        val bottom = generateSequence(ink.max()) { it + 1 }.takeWhile { it < img.height && img[c, it] }.last()
+        if (bottom - top + 1 > STROKE * space || ink.size != bottom - top + 1) return null
+        val y = ink.firstOrNull { y -> (-1..1).any { d -> val r = y + d; r >= 0 && r < img.height && db[gap, r] && !img[gap, r] } } ?: return null
+        return c to y
+    }
+
+    /**
+     * Whether the ink at [seed] (column to row) is a small piece, as a tie's half cut at a line is:
+     * no taller than [HALF_TIE] of a space, ending within two spaces of it (8-connected). A clef's
+     * or a bowl's side, thin where it meets the line, goes on far from it.
+     */
+    private fun halfTie(img: InkMask, seed: Pair<Int, Int>, space: Double): Boolean {
+        val reach = rnd(2 * space)
+        val x0 = maxOf(0, seed.first - reach)
+        val x1 = minOf(img.width - 1, seed.first + reach)
+        val y0 = maxOf(0, seed.second - reach)
+        val y1 = minOf(img.height - 1, seed.second + reach)
         val w = x1 - x0 + 1
         val seen = BooleanArray(w * (y1 - y0 + 1))
         val stack = ArrayDeque<Int>()
-        stack.addLast((from - y0) * w + a - x0)
-        seen[(from - y0) * w + a - x0] = true
-        val target = (to - y0) * w + b - x0
+        val start = (seed.second - y0) * w + seed.first - x0
+        stack.addLast(start)
+        seen[start] = true
+        var top = seed.second
+        var bottom = seed.second
+        while (stack.isNotEmpty()) {
+            val p = stack.removeLast()
+            val px = p % w
+            val py = p / w
+            if (px == 0 || px == w - 1 || py == 0 || py == y1 - y0) return false
+            top = minOf(top, y0 + py)
+            bottom = maxOf(bottom, y0 + py)
+            if (bottom - top + 1 > HALF_TIE * space) return false
+            for (dy in -1..1) for (dx in -1..1) {
+                val q = (py + dy) * w + px + dx
+                if (!seen[q] && img[x0 + px + dx, y0 + py + dy]) {
+                    seen[q] = true
+                    stack.addLast(q)
+                }
+            }
+        }
+        return true
+    }
+
+    /** Whether the ink at [a] and that at [b] (column to row) are joined within [reach] of them (8-connected). */
+    private fun connected(img: InkMask, a: Pair<Int, Int>, b: Pair<Int, Int>, reach: Int): Boolean {
+        val x0 = maxOf(0, minOf(a.first, b.first) - reach)
+        val x1 = minOf(img.width - 1, maxOf(a.first, b.first) + reach)
+        val y0 = maxOf(0, minOf(a.second, b.second) - reach)
+        val y1 = minOf(img.height - 1, maxOf(a.second, b.second) + reach)
+        val w = x1 - x0 + 1
+        val seen = BooleanArray(w * (y1 - y0 + 1))
+        val stack = ArrayDeque<Int>()
+        val start = (a.second - y0) * w + a.first - x0
+        stack.addLast(start)
+        seen[start] = true
+        val target = (b.second - y0) * w + b.first - x0
         while (stack.isNotEmpty()) {
             val p = stack.removeLast()
             if (p == target) return true
@@ -222,6 +295,12 @@ object LineRemoval {
 
     /** The widest gap, in spaces, a stroke along or across a staff line is bridged over. */
     private const val GAP_SPACES = 4.0
+
+    /** Half a tie cut at a line is at most this tall, in spaces. */
+    private const val HALF_TIE = 0.75
+
+    /** A thin stroke's ink in one column is at most this tall, in spaces (a head's or a stem's is taller). */
+    private const val STROKE = 0.5
 
     /** A ledger line leading on to the next one out is erased over this much of a space at least, in one stretch. */
     private const val STUB = 0.25

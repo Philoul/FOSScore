@@ -704,7 +704,12 @@ object Rhythms {
             val sorted = inVoice.sortedBy { it.x }
             val ratios = java.util.IdentityHashMap<Draft, Fraction>()
             for (tuplet in tuplets) {
-                val under = sorted.filter { !it.grace && tuplet.holds(it, space) }
+                var under = sorted.filter { !it.grace && tuplet.holds(it, space) }
+                // notes making no tuplet together: the end further from the number is another
+                // tuplet's (Halleluya's scan, 113: a sixteenth and an eighth under the run's last "3")
+                while (under.size > 1 && !tuplet.fits(under)) {
+                    under = if (abs(under.first().box.centerX - tuplet.centre) > abs(under.last().box.centerX - tuplet.centre)) under.drop(1) else under.dropLast(1)
+                }
                 if (tuplet.fits(under)) under.forEach { ratios[it] = tuplet.ratio }
             }
             for (draft in sorted) {
@@ -749,9 +754,9 @@ object Rhythms {
 
     /**
      * A tuplet's number and the stretch of the staff it covers, from [left] to [right]: its notes
-     * last [ratio] of what they show (2/3 for a triplet).
+     * last [ratio] of what they show (2/3 for a triplet); its number stands at [centre].
      */
-    private class Tuplet(val count: Int, val left: Double, val right: Double) {
+    private class Tuplet(val count: Int, val left: Double, val right: Double, val centre: Double = (left + right) / 2) {
         val ratio: Fraction = Fraction.of(normal(count).toLong(), count.toLong())
 
         /**
@@ -830,10 +835,10 @@ object Rhythms {
         for (head in reading.notes.map { it.head.box }.filter { it.centerX in beam.left - space..beam.right + space }.sortedBy { it.centerX }) {
             columns.lastOrNull()?.takeIf { abs(it.first().centerX - head.centerX) < 0.5 * space }?.add(head) ?: columns.add(mutableListOf(head))
         }
-        if (columns.size <= count) return Tuplet(count, beam.left, beam.right)
+        if (columns.size <= count) return Tuplet(count, beam.left, beam.right, number.centerX)
         val runs = (0..columns.size - count).map { columns.subList(it, it + count) }
         val run = runs.minBy { run -> abs((run.first().minOf { it.left } + run.last().maxOf { it.right }) / 2 - number.centerX) }
-        return Tuplet(count, run.first().minOf { it.left } - 0.2 * space, run.last().maxOf { it.right } + 0.2 * space)
+        return Tuplet(count, run.first().minOf { it.left } - 0.2 * space, run.last().maxOf { it.right } + 0.2 * space, number.centerX)
     }
 
     private val TUPLET = Regex("^tuplet([0-9])$")

@@ -348,9 +348,11 @@ private fun containsImage(svg: ByteArray): Boolean {
  * symbol cut along a staff line joined; 20: a tie begun a space and a half past its head, and on
  * scans a tie's arc no time signature digit; 21: a rest on the middle line with the note before it,
  * and on scans a beam piece named a composite a beam, a head on its stem into the staff its note,
- * a component named only what it cannot be a composite).
+ * a component named only what it cannot be a composite; 22: tuplet numbers in a row along a sloping
+ * beam, or past its end, each take it, notes making no tuplet under a number lose the far end, and
+ * on scans a tuplet's number kept by its beamed group).
  */
-internal const val READER_VERSION = 21
+internal const val READER_VERSION = 22
 
 /**
  * What this reader stamps on what it reads, and reads again what another stamp is on: its version

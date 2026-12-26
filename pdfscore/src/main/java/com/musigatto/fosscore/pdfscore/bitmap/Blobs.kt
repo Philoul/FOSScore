@@ -294,7 +294,8 @@ object Blobs {
     /**
      * Pass 3: two pass-1 blobs at most 0.35 D apart side by side, one whose top or bottom edge lies
      * against a staff line the other reaches, their union at most 3 D wide and 4.5 D tall: the
-     * union is one more blob (a symbol a staff line had cut in two).
+     * union is one more blob (a symbol a staff line had cut in two); or two such blobs whose edges
+     * both lie on one staff line.
      */
     private fun lineJoins(blobs: List<Blob>, comps: Components, width: Int, staves: List<BitmapStaff>, space: Double, thickness: Double): List<Blob> {
         val lines = staves.flatMap { staff -> (0 until 5).map { StaffLine(staff.ys[it] + staff.medianOffset, staff.left, staff.right) } }
@@ -307,6 +308,14 @@ object Blobs {
                 !(b.x1 < line.left || b.x0 > line.right) &&
                     (kotlin.math.abs(b.y1 + 1 - (line.y - thickness / 2)) <= tol || kotlin.math.abs(b.y0 - 1 - (line.y + thickness / 2)) <= tol)
             }
+        }
+        // the lines an edge lies on: a stroke crossing the line where the symbol was cut kept a few
+        // of its rows there, either side of the cut (Hallelujah's scan, a bass clef's top arc along
+        // its line, the clef's two halves topped by the line)
+        val on = first.associateWith { i ->
+            val b = blobs[i]
+            fun at(y: Int, line: StaffLine) = y >= line.y - thickness / 2 - 1 && y <= line.y + thickness / 2 + 1
+            lines.indices.filter { li -> !(b.x1 < lines[li].left || b.x0 > lines[li].right) && (at(b.y0, lines[li]) || at(b.y1, lines[li])) }
         }
         fun reaches(b: Blob, li: Int): Boolean = b.y0 - tol <= lines[li].y && lines[li].y <= b.y1 + tol
         val order = first.sortedWith(compareBy({ blobs[it].x0 }, { it }))
@@ -323,7 +332,8 @@ object Blobs {
                 val mx1 = maxOf(ba.x1, bb.x1)
                 val my1 = maxOf(ba.y1, bb.y1)
                 if (mx1 - mx0 > 3 * space || my1 - my0 > 4.5 * space) continue
-                val joined = cut[a].orEmpty().any { reaches(bb, it) } || cut[b].orEmpty().any { reaches(ba, it) }
+                val joined = cut[a].orEmpty().any { reaches(bb, it) } || cut[b].orEmpty().any { reaches(ba, it) } ||
+                    on[a].orEmpty().any { it in on[b].orEmpty() }
                 if (!joined) continue
                 val m = InkMask(mx1 - mx0 + 1, my1 - my0 + 1)
                 for (y in my0..my1) for (x in mx0..mx1) {

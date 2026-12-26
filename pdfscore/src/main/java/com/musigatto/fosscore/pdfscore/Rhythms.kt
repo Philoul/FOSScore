@@ -704,7 +704,12 @@ object Rhythms {
             val sorted = inVoice.sortedBy { it.x }
             val ratios = java.util.IdentityHashMap<Draft, Fraction>()
             for (tuplet in tuplets) {
-                val under = sorted.filter { !it.grace && tuplet.holds(it, space) }
+                var under = sorted.filter { !it.grace && tuplet.holds(it, space) }
+                // notes making no tuplet together: the end further from the number is another
+                // tuplet's (Halleluya's scan, 113: a sixteenth and an eighth under the run's last "3")
+                while (under.size > 1 && !tuplet.fits(under)) {
+                    under = if (abs(under.first().box.centerX - tuplet.centre) > abs(under.last().box.centerX - tuplet.centre)) under.drop(1) else under.dropLast(1)
+                }
                 if (tuplet.fits(under)) under.forEach { ratios[it] = tuplet.ratio }
             }
             for (draft in sorted) {
@@ -749,9 +754,9 @@ object Rhythms {
 
     /**
      * A tuplet's number and the stretch of the staff it covers, from [left] to [right]: its notes
-     * last [ratio] of what they show (2/3 for a triplet).
+     * last [ratio] of what they show (2/3 for a triplet); its number stands at [centre].
      */
-    private class Tuplet(val count: Int, val left: Double, val right: Double) {
+    private class Tuplet(val count: Int, val left: Double, val right: Double, val centre: Double = (left + right) / 2) {
         val ratio: Fraction = Fraction.of(normal(count).toLong(), count.toLong())
 
         /**
@@ -792,18 +797,43 @@ object Rhythms {
      * the number is centred on when the beam holds more (six sixteenths under one beam, a "3"
      * under each three: Halleluya, measures 102 to 116).
      */
-    private fun tuplets(reading: StaffReading, lines: List<DrawnLine>, beams: List<Beam>, space: Double): List<Tuplet> =
-        reading.symbols.mapNotNull { glyph ->
-            val count = TUPLET.find(glyph.name.orEmpty())?.groupValues?.get(1)?.toInt() ?: return@mapNotNull null
-            val number = glyph.box
+    private fun tuplets(reading: StaffReading, lines: List<DrawnLine>, beams: List<Beam>, space: Double): List<Tuplet> {
+        val numbers = reading.symbols.mapNotNull { glyph ->
+            TUPLET.find(glyph.name.orEmpty())?.groupValues?.get(1)?.toInt()?.let { it to glyph.box }
+        }
+        // a number over the beam; or, over none, centred on the head at a beam's end, past the stem
+        // the beam stops at (Halleluya's scan, 113: the last "3" of a run, under its last head). A
+        // number between two groups, over no head, is neither's (Lettre à France, 43: a "3" for the
+        // whole run, after its first group)
+        fun spans(beam: Beam, x: Double) = x in beam.left..beam.right
+        fun onEndHead(beam: Beam, number: Box): Boolean {
+            val x = number.centerX
+            val end = if (x > beam.right) beam.right else beam.left
+            if (abs(x - end) > TUPLET_PAST_BEAM * space) return false
+            val head = reading.notes.minByOrNull { abs(it.head.box.centerX - x) }?.head?.box ?: return false
+            return x in head.left..head.right && head.left <= end + 0.2 * space && head.right >= end - 0.2 * space
+        }
+        fun nearest(number: Box, over: (Beam) -> Boolean) = beams.filter { over(it) && abs(it.yAt(number.centerX) - number.centerY) <= 2.5 * space }
+            .minByOrNull { abs(it.yAt(number.centerX) - number.centerY) }
+        fun beamOf(number: Box) = nearest(number) { spans(it, number.centerX) } ?: nearest(number) { onEndHead(it, number) }
+        val near = numbers.associate { (_, number) -> number to beamOf(number) }
+        return numbers.mapNotNull { (count, number) ->
             val hooks = lines.filter { it.isVertical && it.length <= 1.2 * space && abs((it.y1 + it.y2) / 2 - number.centerY) <= 1.5 * space }
             val left = hooks.filter { it.x1 < number.left && number.left - it.x1 <= 8 * space }.maxOfOrNull { it.x1 }
             val right = hooks.filter { it.x1 > number.right && it.x1 - number.right <= 8 * space }.minOfOrNull { it.x1 }
+            // numbers in a row at one height along a sloping beam: one far from it where it is takes
+            // a beam under it that is near a number of the row where that one stands (Halleluya's
+            // scan, 103: a run's last "3"s, four spaces from its rising beam)
+            val beam = near[number] ?: numbers.filter { (_, other) -> near[other] != null && abs(other.centerY - number.centerY) <= 0.5 * space }
+                .flatMap { (_, other) ->
+                    beams.filter { b ->
+                        spans(b, number.centerX) && spans(b, other.centerX) && abs(b.yAt(other.centerX) - other.centerY) <= 2.5 * space
+                    }
+                }.minByOrNull { abs(it.yAt(number.centerX) - number.centerY) }
             left?.let { l -> right?.let { r -> Tuplet(count, l, r) } }
-                ?: beams.filter { number.centerX in it.left..it.right && abs(it.yAt(number.centerX) - number.centerY) <= 2.5 * space }
-                    .minByOrNull { abs(it.yAt(number.centerX) - number.centerY) }
-                    ?.let { beam -> centred(count, number, beam, reading, space) }
+                ?: beam?.let { centred(count, number, it, reading, space) }
         }
+    }
 
     /**
      * The stretch of [beam] its tuplet [number] covers: all of it, or, when more than [count]
@@ -815,13 +845,16 @@ object Rhythms {
         for (head in reading.notes.map { it.head.box }.filter { it.centerX in beam.left - space..beam.right + space }.sortedBy { it.centerX }) {
             columns.lastOrNull()?.takeIf { abs(it.first().centerX - head.centerX) < 0.5 * space }?.add(head) ?: columns.add(mutableListOf(head))
         }
-        if (columns.size <= count) return Tuplet(count, beam.left, beam.right)
+        if (columns.size <= count) return Tuplet(count, beam.left, beam.right, number.centerX)
         val runs = (0..columns.size - count).map { columns.subList(it, it + count) }
         val run = runs.minBy { run -> abs((run.first().minOf { it.left } + run.last().maxOf { it.right }) / 2 - number.centerX) }
-        return Tuplet(count, run.first().minOf { it.left } - 0.2 * space, run.last().maxOf { it.right } + 0.2 * space)
+        return Tuplet(count, run.first().minOf { it.left } - 0.2 * space, run.last().maxOf { it.right } + 0.2 * space, number.centerX)
     }
 
     private val TUPLET = Regex("^tuplet([0-9])$")
+
+    /** A tuplet's number may stand this far past its beam's ends (spaces): on the head beside the end stem. */
+    private const val TUPLET_PAST_BEAM = 0.75
 
     /**
      * The thin upright lines that may be stems, a stem drawn in pieces (one from the heads, one on

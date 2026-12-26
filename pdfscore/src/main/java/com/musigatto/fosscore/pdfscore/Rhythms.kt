@@ -792,18 +792,30 @@ object Rhythms {
      * the number is centred on when the beam holds more (six sixteenths under one beam, a "3"
      * under each three: Halleluya, measures 102 to 116).
      */
-    private fun tuplets(reading: StaffReading, lines: List<DrawnLine>, beams: List<Beam>, space: Double): List<Tuplet> =
-        reading.symbols.mapNotNull { glyph ->
-            val count = TUPLET.find(glyph.name.orEmpty())?.groupValues?.get(1)?.toInt() ?: return@mapNotNull null
-            val number = glyph.box
+    private fun tuplets(reading: StaffReading, lines: List<DrawnLine>, beams: List<Beam>, space: Double): List<Tuplet> {
+        val numbers = reading.symbols.mapNotNull { glyph ->
+            TUPLET.find(glyph.name.orEmpty())?.groupValues?.get(1)?.toInt()?.let { it to glyph.box }
+        }
+        fun beamOf(number: Box) = beams.filter { number.centerX in it.left..it.right && abs(it.yAt(number.centerX) - number.centerY) <= 2.5 * space }
+            .minByOrNull { abs(it.yAt(number.centerX) - number.centerY) }
+        val near = numbers.associate { (_, number) -> number to beamOf(number) }
+        return numbers.mapNotNull { (count, number) ->
             val hooks = lines.filter { it.isVertical && it.length <= 1.2 * space && abs((it.y1 + it.y2) / 2 - number.centerY) <= 1.5 * space }
             val left = hooks.filter { it.x1 < number.left && number.left - it.x1 <= 8 * space }.maxOfOrNull { it.x1 }
             val right = hooks.filter { it.x1 > number.right && it.x1 - number.right <= 8 * space }.minOfOrNull { it.x1 }
+            // numbers in a row at one height along a sloping beam: one far from it where it is takes
+            // a beam under it that is near a number of the row where that one stands (Halleluya's
+            // scan, 103: a run's last "3"s, four spaces from its rising beam)
+            val beam = near[number] ?: numbers.filter { (_, other) -> near[other] != null && abs(other.centerY - number.centerY) <= 0.5 * space }
+                .flatMap { (_, other) ->
+                    beams.filter { b ->
+                        number.centerX in b.left..b.right && other.centerX in b.left..b.right && abs(b.yAt(other.centerX) - other.centerY) <= 2.5 * space
+                    }
+                }.minByOrNull { abs(it.yAt(number.centerX) - number.centerY) }
             left?.let { l -> right?.let { r -> Tuplet(count, l, r) } }
-                ?: beams.filter { number.centerX in it.left..it.right && abs(it.yAt(number.centerX) - number.centerY) <= 2.5 * space }
-                    .minByOrNull { abs(it.yAt(number.centerX) - number.centerY) }
-                    ?.let { beam -> centred(count, number, beam, reading, space) }
+                ?: beam?.let { centred(count, number, it, reading, space) }
         }
+    }
 
     /**
      * The stretch of [beam] its tuplet [number] covers: all of it, or, when more than [count]

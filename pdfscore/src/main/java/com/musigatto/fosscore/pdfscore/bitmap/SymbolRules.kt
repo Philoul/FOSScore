@@ -209,7 +209,7 @@ class SymbolRules(
         // an octave sign over notes on ledger lines stands further out, its dashed line after it
         val near = symbols.filter {
             val distance = staffDistance(it)
-            distance <= (REACH[it.name] ?: 4.5) || distance <= OCTAVE_REACH && octaveDashes(it) != null
+            distance <= (REACH[it.name] ?: 4.5) || distance <= OCTAVE_REACH && octaveDashes(it) != null || stemmedNear(it, distance)
         }
         val heads = near.filter { it.name in HEADS_AND_RESTS }
         return near.filter { s ->
@@ -250,6 +250,20 @@ class SymbolRules(
     }
 
     private fun isOctaveSign(name: String) = name.startsWith("ottava") || name.startsWith("quindicesima")
+
+    /**
+     * Whether head [s], [distance] spaces out of the nearest staff, is a note of it on its ledger
+     * lines: within [STEMMED_HEAD_REACH] spaces, a piece of a composite with stems that reaches
+     * into the staff (its stem down to it; Halleluya's scan, 75: a run's last notes, on four ledger
+     * lines, and the next measure's first, were dropped as too far out).
+     */
+    private fun stemmedNear(s: BitmapSymbol, distance: Double): Boolean {
+        if (s.name !in HEADS_AND_RESTS || !s.name.startsWith("notehead") || distance > STEMMED_HEAD_REACH) return false
+        val parent = blobs.getOrNull(blobs[s.blob].parent) ?: return false
+        return parent.stems.isNotEmpty() && staves.any { staff ->
+            s.centerX >= staff.left - 3 * space && s.centerX <= staff.right + space && parent.y0 <= staff.bottom && parent.y1 >= staff.top
+        }
+    }
 
     /** How far out of the nearest staff (by its first and last lines) a symbol's centre is, in spaces. */
     private fun staffDistance(s: BitmapSymbol): Double {
@@ -628,6 +642,9 @@ class SymbolRules(
 
         // how far out of its staff an octave sign followed by its dashes stands: as far as notes on ledger lines
         private const val OCTAVE_REACH = 8.0
+
+        /** A head on its stem down into a staff is its note this far out of it at most (spaces). */
+        private const val STEMMED_HEAD_REACH = 7.0
 
         /** A fermata's dot is at most this wide and tall, in spaces. */
         private const val DOT_SIZE = 0.7

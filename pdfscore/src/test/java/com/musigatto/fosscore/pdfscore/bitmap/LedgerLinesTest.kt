@@ -191,67 +191,59 @@ class LedgerLinesTest {
     }
 
     /**
+     * A filled head, an ellipse centred at ([cx], [cy]) with half axes [rx] and [ry]; or its rim only,
+     * [rim] pixels thick, when [rim] is positive.
+     */
+    private fun head(m: InkMask, cx: Double, cy: Double, rx: Double, ry: Double, rim: Double = 0.0) {
+        for (y in (cy - ry).toInt()..(cy + ry).toInt() + 1) for (x in (cx - rx).toInt()..(cx + rx).toInt() + 1) {
+            val outer = ((x - cx) / rx).let { it * it } + ((y - cy) / ry).let { it * it }
+            val inner = ((x - cx) / (rx - rim)).let { it * it } + ((y - cy) / (ry - rim)).let { it * it }
+            if (outer <= 1.0 && (rim <= 0.0 || inner >= 1.0)) m[x, y] = true
+        }
+    }
+
+    /**
+     * A tie [thick] pixels thick over columns [x0]..[x1], curving away from row [edge] by
+     * [curve] times the square of the distance to its middle: up from it when [up] (its bottom
+     * row at [edge] in the middle), else down (its top row at [edge] in the middle).
+     */
+    private fun tie(m: InkMask, x0: Int, x1: Int, edge: Int, up: Boolean, curve: Double, thick: Int = 3) {
+        val middle = (x0 + x1) / 2.0
+        for (x in x0..x1) {
+            val lift = (curve * (x - middle) * (x - middle)).toInt()
+            for (t in 0 until thick) if (up) m[x, edge - lift - t] = true else m[x, edge + lift + t] = true
+        }
+    }
+
+    /** A staff of lines four pixels thick, every 20 rows from row 100 (a scan's, 3.64 thick on average). */
+    private val thickStaff = BitmapStaff(DoubleArray(5) { 101.5 + 20 * it }, 0, 299, 300, intArrayOf(0))
+
+    private fun thickPage(): InkMask {
+        val m = InkMask(300, 300)
+        for (k in 0 until 5) for (x in 0..299) for (y in 100 + 20 * k..103 + 20 * k) m[x, y] = true
+        return m
+    }
+
+    /**
      * A tie over two heads on the first ledger line over a staff, between the staves of a system
      * (Hallelujah's scan, left hand of measure 28): the ledger lines are sought from the farthest
-     * in; the heads' tops, a run of ink at the staff over's fourth ledger line, nothing erased
-     * there, still led on to its third, where the tie's flat top lay, and the tie was erased as a
-     * ledger line, cut in two pieces read as no tie. Only a ledger line erased leads on.
+     * in; the heads, a run of ink at the staff over's fourth ledger line, a column or two erased at
+     * their thin edges, led on to its third, where the tie's flat top lay, and the tie was erased
+     * as a ledger line, cut in two pieces read as no tie. Only a ledger line leads on.
      */
     @Test
     fun headsLeadToNoLedgerLineOverThem() {
-        val m = InkMask(140, 360)
-        val over = BitmapStaff(doubleArrayOf(65.0, 85.0, 106.0, 126.0, 146.0), 0, 139, 140, intArrayOf(0))
-        val under = BitmapStaff(doubleArrayOf(262.0, 282.0, 302.0, 322.0, 342.5), 0, 139, 140, intArrayOf(0))
-        for (s in listOf(over, under)) for (y in s.rows) for (x in 0..139) for (t in -1..2) m[x, y + t] = true
-        // the scan's ink (columns 860.., rows 600..), its rows 400 up
-        val ink = listOf(
-            605 to ".......................................##################.......................................",
-            606 to "...................................#########################....................................",
-            607 to ".................................##############################.................................",
-            608 to "..............................####################################..............................",
-            609 to "............................########################################............................",
-            610 to ".........................########.............................#########.........................",
-            611 to "........................########................................########........................",
-            612 to ".......................######......................................######.......................",
-            613 to ".....................#####............................................####......................",
-            614 to "....................####................................................####....................",
-            615 to "...................####..................................................###....................",
-            616 to "...................###....................................................###...................",
-            617 to "...................#............................................................................",
-            622 to "..................######........................................................######..........",
-            623 to "...............############..................................................############.......",
-            624 to "............################..............................................#################.....",
-            625 to "..........###################............................................##################.....",
-            626 to ".........#####################.........................................#####################....",
-            627 to ".......#######################........................................#######################...",
-            628 to "......#########################......................................########################...",
-            629 to "......#########################.....................................#########################...",
-            630 to ".....##########################....................................##########################...",
-            631 to "....##########################....................................###########################...",
-            632 to "...###########################...................................###########################....",
-            633 to "...##########################....................................###########################....",
-            634 to "...##########################....................................##########################.....",
-            635 to "..##########################....................................##########################......",
-            636 to "..#########################.....................................##########################......",
-            637 to "..########################......................................#########################.......",
-            638 to "..#######################.......................................#######################.........",
-            639 to "..######################........................................######################..........",
-            640 to "######################################...................#######################################",
-            641 to "#######################################..................#######################################",
-            642 to "#######################################..................#######################################",
-            643 to "#######################################..................#######################################",
-            644 to "#######################################..................#######################################",
-            645 to "#######################################..................#######################################",
-            646 to ".####...........................................................####..............####..........",
-            647 to "..###...........................................................###...............###...........",
-            648 to "..###...........................................................###................###..........",
-            649 to "..###...........................................................###.................###.........",
-            650 to "..###...........................................................###.................###.........",
-        )
-        for ((y, row) in ink) row.forEachIndexed { i, c -> if (c == '#') m[20 + i, y - 400] = true }
-        val free = LineRemoval.remove(m, listOf(over, under), 3.64)
-        // the tie's middle, columns 890..925, rows 605..611
-        assertTrue((50..85).all { x -> (203..213).any { free[x, it] } })
+        val m = InkMask(200, 400)
+        for (top in intArrayOf(100, 290)) for (k in 0 until 5) for (x in 0..199) for (y in top + 20 * k..top + 1 + 20 * k) m[x, y] = true
+        // the staff under's first ledger line over it, and a head on it under each end of the tie
+        for (x0 in intArrayOf(50, 100)) for (x in x0..x0 + 40) for (y in 270..271) m[x, y] = true
+        for (cx in doubleArrayOf(69.5, 119.5)) head(m, cx, 264.0, 14.0, 9.5)
+        // the tie, its flat top at the staff over's third ledger line (row 240), over both heads' edges
+        tie(m, 78, 111, 240, up = false, curve = 0.008)
+        val over = BitmapStaff(DoubleArray(5) { 100.0 + 20 * it }, 0, 199, 200, intArrayOf(0))
+        val under = BitmapStaff(DoubleArray(5) { 290.0 + 20 * it }, 0, 199, 200, intArrayOf(0))
+        val free = LineRemoval.remove(m, listOf(over, under), 2.0)
+        assertTrue((85..104).all { x -> (238..246).any { free[x, it] } })
     }
 
     /**
@@ -259,68 +251,43 @@ class LedgerLinesTest {
      * (Hallelujah's scan, measure 9): its middle and the line made a run short enough to erase,
      * and the tie, never kept on the line, was cut in two halves, the rule for strokes across or
      * along a line looking for ink kept on the line either side. Thin strokes kept against the
-     * erased ink either side of it, not joined, are one stroke along the line.
+     * erased ink either side of it, each a small piece, not joined, are one stroke along the line.
      */
     @Test
     fun aTieTouchingALineFromOverItStaysWhole() {
-        val m = InkMask(136, 140)
-        val staff = BitmapStaff(doubleArrayOf(19.5, 39.5, 60.0, 80.44, 99.5), 0, 135, 136, intArrayOf(0))
-        for (y in staff.rows.take(4)) for (x in 0..135) for (t in -1..2) m[x, y + t] = true
-        // the scan's ink (columns 1605.., rows 1323..), its rows 1240 up; the line at 1338..1341
-        val ink = listOf(
-            1325 to "..........#.................................................................................................................#...........",
-            1326 to "..........###..............................................................................................................###..........",
-            1327 to "..........####............................................................................................................####..........",
-            1328 to "...........#####........................................................................................................####............",
-            1329 to "............######....................................................................................................#####.............",
-            1330 to ".................######..........................................................................................######.................",
-            1331 to "..................########....................................................................................########..................",
-            1332 to "...................##########..............................................................................#########....................",
-            1333 to "......................###########.....................................................................############......................",
-            1334 to "........................################........................................................###############.........................",
-            1335 to "..........................######################........................................#####################...........................",
-            1336 to ".............................##############################..................#############################..............................",
-            1337 to ".................................#####################################################################..................................",
-            1338 to "########################################################################################################################################",
-            1339 to "########################################################################################################################################",
-            1340 to "########################################################################################################################################",
-            1341 to "########################################################################################################################################",
-            1342 to ".........................................................#####################..........................................................",
-        )
-        for ((y, row) in ink) row.forEachIndexed { i, c -> if (c == '#') m[i, y - 1240] = true }
-        val free = LineRemoval.remove(m, listOf(staff), 3.64)
-        val window = InkMask(136, 21)
-        for (y in 0 until 21) for (x in 0 until 136) window[x, y] = free[x, 83 + y]
+        val m = thickPage()
+        tie(m, 40, 120, 179, up = true, curve = 0.006) // the last line at rows 180..183
+        val free = LineRemoval.remove(m, listOf(thickStaff), 3.64)
+        val window = InkMask(101, 20)
+        for (y in 0 until 20) for (x in 0 until 101) window[x, y] = free[30 + x, 165 + y]
         assertEquals(1, Components.of(window).count)
     }
 
     /**
      * A short tie over two heads, its top under a staff line without crossing it (Hallelujah's
-     * scan, measure 15): as above, under the line, and narrower than a space.
+     * scan, measure 15): as above, under the line, and narrower than a space where it touches.
      */
     @Test
     fun aShortTieTouchingALineFromUnderItStaysWhole() {
-        val m = InkMask(60, 160)
-        val staff = BitmapStaff(doubleArrayOf(63.0, 83.0, 103.0, 123.0, 143.49), 0, 59, 60, intArrayOf(0))
-        for (y in staff.rows) for (x in 0..59) for (t in -1..1) m[x, y + t] = true
-        // the scan's ink (columns 2079.., rows 1782..), its rows 1700 up; the line at 1782..1784
-        val ink = listOf(
-            1782 to "###################################",
-            1783 to "###################################",
-            1784 to "###################################",
-            1785 to ".........###############...........",
-            1786 to "........#################..........",
-            1787 to ".......###################.........",
-            1788 to "....########################.......",
-            1789 to "...#########........##########.....",
-            1790 to "..######.................######....",
-            1791 to ".####.......................###....",
-            1792 to ".###.........................###...",
-        )
-        for ((y, row) in ink) row.forEachIndexed { i, c -> if (c == '#') m[10 + i, y - 1700] = true }
-        val free = LineRemoval.remove(m, listOf(staff), 3.64)
-        val window = InkMask(35, 12)
-        for (y in 0 until 12) for (x in 0 until 35) window[x, y] = free[10 + x, 82 + y]
+        val m = thickPage()
+        tie(m, 40, 76, 124, up = false, curve = 0.02) // the second line at rows 120..123
+        val free = LineRemoval.remove(m, listOf(thickStaff), 3.64)
+        val window = InkMask(61, 18)
+        for (y in 0 until 18) for (x in 0 until 61) window[x, y] = free[30 + x, 118 + y]
         assertEquals(1, Components.of(window).count)
+    }
+
+    /**
+     * A bowl in the spaces under a line, its round top touching the line (a clef's side, a
+     * hollow "0"): thin where it meets the line, but no small piece, it goes on far from it; the
+     * line over it is not given back (the golden page's bass clef, cut along its top line,
+     * read no better with the line in it).
+     */
+    @Test
+    fun aBowlTouchingALineGetsNoLine() {
+        val m = thickPage()
+        head(m, 150.0, 136.0, 13.0, 12.0, rim = 3.0) // its top at row 124, under the line at 120..123
+        val free = LineRemoval.remove(m, listOf(thickStaff), 3.64)
+        assertFalse((140..160).any { x -> (120..123).any { free[x, it] } })
     }
 }

@@ -48,6 +48,9 @@ object Rhythms {
     /** A tie starts this far (in spaces) from its head's middle, towards the side it bulges to. */
     private const val TIE_SIDE = 0.25
 
+    /** How far past its head (its chord, its dot) a tie may begin when none begins within a space of it, in spaces. */
+    private const val TIE_PAST_STEM = 1.5
+
     /** How far (in spaces) an accent is from the heads or the stem's end of its note, at most. */
     private const val ACCENT_REACH = 2.5
 
@@ -143,16 +146,14 @@ object Rhythms {
         val dots = page.glyphs.filter { it.name == "augmentationDot" }.map { it.box }
         fun chordOf(note: StaffNote) = chords.firstOrNull { chord -> chord.notes.any { it === note } }?.notes.orEmpty()
         // whether a curve from [left] may start from [note], and how far from it it begins
-        fun begins(left: Point, note: StaffNote): Boolean {
+        fun begins(left: Point, note: StaffNote, past: Double = 1.0): Boolean {
             val head = note.head.box
             // after its dot, when it has one (a dotted note's tie starts past the dot; a chord's dots
             // line up after its head set off right, by a second)
             // or right of its chord, past the head set off by a second
             val chordRight = chordOf(note).maxOfOrNull { it.head.box.right } ?: head.right
             val reach = dots.filter { it.left >= head.right - 0.2 * space && it.left <= head.right + 3.0 * space && abs(it.centerY - head.centerY) <= space }.maxOfOrNull { it.right } ?: chordRight
-            // within a space and a half of it: a scan's tie touching the stem beside the head left its
-            // first stretch with the note, the curve begun past the stem (Hallelujah's scan, 72)
-            return left.x >= head.left + 0.2 * head.width && left.x <= reach + 1.5 * space && besideHead(left, head)
+            return left.x >= head.left + 0.2 * head.width && left.x <= reach + past * space && besideHead(left, head)
         }
         // the head at its height first: in a chord with a second, the head set off right is not it;
         // its height on the side the tie bulges to (ties under a chord of thirds begin halfway
@@ -188,7 +189,12 @@ object Rhythms {
             // 1 bulging down, -1 up: a tie bulging down starts from its head's lower half, one up from its upper half
             val middle = curve.points.minBy { abs(it.x - (left.x + right.x) / 2) }
             val bulge = Math.signum(middle.y - (left.y + right.y) / 2)
-            val start = notes.filter { begins(left, it) }.minByOrNull { cost(left, bulge, it) } ?: continue
+            // within a space of its head; or, when none is, within a space and a half: a scan's tie
+            // touching the stem beside the head left its first stretch with the note, the curve
+            // begun past the stem (Hallelujah's scan, 72). Always a space and a half took ties from
+            // the heads they began beside for heads before them (Bravura, Leipzig: five ties)
+            val start = (notes.filter { begins(left, it) }.ifEmpty { notes.filter { begins(left, it, TIE_PAST_STEM) } })
+                .minByOrNull { cost(left, bulge, it) } ?: continue
             ties += Tie(left, right, bulge, start)
         }
         // each tie's first note, and the note it ends on (null: over the line break)

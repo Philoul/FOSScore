@@ -498,6 +498,22 @@ class RhythmsTest {
     }
 
     /**
+     * A tie begun beside its head, a head just before it at another height: the tie is the head's
+     * it begins within a space of, not the one before it, however near its height (searched a space
+     * and a half past every head, five ties of Bravura and Leipzig went to the heads before
+     * theirs, and with no note to end on there, were lost).
+     */
+    @Test
+    fun aTieIsTheHeadsItBeginsBesideNotTheOneBefore() {
+        val b = head(130.0, g4)
+        val a = head(130.0 - 1.1 * space, g4 - space)
+        val c = head(170.0, g4)
+        val tie = arc(b.box.right + 0.3 * space, g4 - 1.25 * space, c.box.left - 0.2 * space, g4 - 1.25 * space, -0.5 * space)
+        val measure = read(listOf(a, b, c), listOf(stemUp(a), stemUp(b), stemUp(c)), listOf(tie)).single()
+        assertEquals(listOf(emptySet<Int>(), setOf(0), emptySet<Int>()), tied(measure))
+    }
+
+    /**
      * Each note of a dotted chord with a second (its head set off right, the dots lined up after
      * it) has its tie: its own, at its height, not its neighbour's beside it (Né en 17 à
      * Leidenstadt, measure 16: only the set-off note was tied, the others played again).

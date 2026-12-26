@@ -24,6 +24,8 @@ class SymbolRules(
     private val thickness: Double,
     private val db: InkMask,
     private val model: OmrModel,
+    // how a blob's digit is read (a tuplet's number, a time signature's)
+    private val readDigit: (Blob) -> Classified = { model.digits.classify(Features.of(it.mask, space, model.thresholds)) },
 ) {
     /**
      * The blobs' classes from their kNN [scores] (in [classes] order): no 'composite' for a piece,
@@ -193,7 +195,7 @@ class SymbolRules(
      */
     internal fun tupletNumber(
         s: BitmapSymbol,
-        readDigit: (Blob) -> Classified = { model.digits.classify(Features.of(it.mask, space, model.thresholds)) },
+        readDigit: (Blob) -> Classified = this.readDigit,
     ): BitmapSymbol {
         if (s.name != "ottava" || s.blob !in blobs.indices) return s
         val read = readDigit(blobs[s.blob])
@@ -209,9 +211,11 @@ class SymbolRules(
      */
     private fun context(symbols: List<BitmapSymbol>): List<BitmapSymbol> {
         // an octave sign over notes on ledger lines stands further out, its dashed line after it
+        val groups = symbols.associateWith { beamedGroup(it) }
         val near = symbols.filter {
             val distance = staffDistance(it)
-            distance <= (REACH[it.name] ?: 4.5) || distance <= OCTAVE_REACH && octaveDashes(it) != null || stemmedNear(it, distance)
+            distance <= (REACH[it.name] ?: 4.5) || distance <= OCTAVE_REACH && octaveDashes(it) != null || stemmedNear(it, distance) ||
+                groups[it] != null || inTupletRow(it, groups)
         }
         val heads = near.filter { it.name in HEADS_AND_RESTS }
         return near.filter { s ->
@@ -266,6 +270,33 @@ class SymbolRules(
             s.centerX >= staff.left - 3 * space && s.centerX <= staff.right + space && parent.y0 <= staff.bottom && parent.y1 >= staff.top
         }
     }
+
+    /**
+     * The beamed group [s] is a tuplet's number of, however far out of the staff the group goes:
+     * within [TUPLET_GAP] spaces over or under a component with stems (two at least) that spans it
+     * (Halleluya's scan, 102 and 103: the "3"s by runs on ledger lines, between the staves or under
+     * the lower one, were left out as too far from a staff).
+     */
+    private fun beamedGroup(s: BitmapSymbol): Blob? {
+        if (!isTupletNumber(s)) return null
+        val gap = -rnd(thickness)..rnd(TUPLET_GAP * space)
+        return blobs.firstOrNull { g ->
+            if (g.pass != 1 || g.stems.size < 2 || s.centerX < g.x0 || s.centerX > g.x1) return@firstOrNull false
+            // the group's ink over the number's columns: a sloping beam is near it there, not at its box's edge
+            val rows = (maxOf(s.x0, g.x0)..minOf(s.x1, g.x1)).flatMap { x -> (0 until g.mask.height).filter { g.mask[x - g.x0, it] } }
+            rows.isNotEmpty() && (s.y0 - (g.y0 + rows.max()) in gap || g.y0 + rows.min() - s.y1 in gap)
+        }
+    }
+
+    private fun isTupletNumber(s: BitmapSymbol) = s.name == "ottava" && tupletNumber(s).name.startsWith("tuplet")
+
+    /**
+     * Whether tuplet number [s] stands in a row with one by its beamed group ([groups]), at its
+     * height within half a space, over the same group: numbers set level along a sloping beam
+     * stand further from it towards its far end.
+     */
+    private fun inTupletRow(s: BitmapSymbol, groups: Map<BitmapSymbol, Blob?>): Boolean = isTupletNumber(s) &&
+        groups.any { (other, g) -> g != null && s.centerX >= g.x0 && s.centerX <= g.x1 && kotlin.math.abs(other.centerY - s.centerY) <= 0.5 * space }
 
     /** How far out of the nearest staff (by its first and last lines) a symbol's centre is, in spaces. */
     private fun staffDistance(s: BitmapSymbol): Double {
@@ -644,6 +675,9 @@ class SymbolRules(
 
         // how far out of its staff an octave sign followed by its dashes stands: as far as notes on ledger lines
         private const val OCTAVE_REACH = 8.0
+
+        /** A tuplet's number stands this close over or under its beamed group (spaces). */
+        private const val TUPLET_GAP = 1.5
 
         /** A head on its stem down into a staff is its note this far out of it at most (spaces). */
         private const val STEMMED_HEAD_REACH = 7.0

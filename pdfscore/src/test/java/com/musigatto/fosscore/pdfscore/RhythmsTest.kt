@@ -1292,6 +1292,71 @@ class RhythmsTest {
         assertEquals((0..8).map { Fraction.of(it.toLong(), 24) } + Fraction.of(3, 8), onsets(measure))
     }
 
+    /**
+     * Nine sixteenths running down under a sloping beam, a "3" over each three, the numbers in a row
+     * at one height: the last stands four spaces over the beam where it is, and is still the
+     * triplet of the notes under it (Halleluya's scan, measure 103: only the first three of a run
+     * of nine were a triplet).
+     */
+    @Test
+    fun threesInARowOverASlopingBeamAreEachATriplet() {
+        val heads = (0 until 9).map { head(100.0 + it * 3 * space, top + it * 0.5 * space) }
+        val after = head(100.0 + 9 * 3 * space + 2 * space, g4)
+        val stems = heads.map { stemUp(it) }
+        val (a, b) = stems.first() to stems.last()
+        val beams = (0..1).map { k ->
+            val dy = k * 0.75 * space
+            DrawnShape(
+                listOf(Point(a.x1, a.y2 + dy), Point(b.x1, b.y2 + dy), Point(b.x1, b.y2 + dy + 0.5 * space), Point(a.x1, a.y2 + dy + 0.5 * space), Point(a.x1, a.y2 + dy)),
+                curved = false,
+            )
+        }
+        val y = a.y2 - 0.5 * space
+        val measure = read(
+            heads + after, stems + stemUp(after), beams,
+            texts = listOf(1, 4, 7).map { number("3", stems[it].x1, y) },
+        ).single()
+        assertEquals((0..8).map { Fraction.of(it.toLong(), 24) } + Fraction.of(3, 8), onsets(measure))
+    }
+
+    /**
+     * An eighth and a sixteenth beamed under a "3" centred on the eighth's head, left of the beam's
+     * start at its stem: a triplet still (Halleluya's scan, measures 113 and 115: the last "3" of a
+     * run, under its last head, past the beam's end, made no triplet).
+     */
+    @Test
+    fun aThreeOverAHeadPastTheBeamsEndMakesATriplet() {
+        val heads = listOf(head(100.0, g4), head(112.0, g4))
+        val after = head(140.0, g4)
+        val stems = heads.map { stemUp(it) }
+        val beams = listOf(flatBeamUp(stems[0].x1, stems[1].x1, stems[0].y2, 0), flatBeamUp(stems[1].x1 - space, stems[1].x1, stems[0].y2, 1))
+        val measure = read(
+            heads + after, stems + beams + stemUp(after),
+            texts = listOf(number("3", heads[0].box.centerX, stems[0].y2 - 0.5 * space)),
+        ).single()
+        assertEquals(listOf(Fraction.ZERO, Fraction.of(1, 12), Fraction.of(1, 8)), onsets(measure))
+    }
+
+    /**
+     * Three sixteenths under a "3", then a sixteenth and an eighth under another, one beam over all:
+     * the second "3" is a triplet of its two notes, not of the three heads nearest it (Halleluya's
+     * scan, measures 113 and 115: a run's last triplet, a sixteenth and an eighth, took the note
+     * before them and made no triplet).
+     */
+    @Test
+    fun aThreeOverASixteenthAndAnEighthAfterATripletIsTheirs() {
+        val heads = (0 until 5).map { head(100.0 + it * 3 * space, g4) }
+        val after = head(100.0 + 5 * 3 * space + 2 * space, g4)
+        val stems = heads.map { stemUp(it) }
+        val beams = listOf(flatBeamUp(stems[0].x1, stems[4].x1, stems[0].y2, 0), flatBeamUp(stems[0].x1, stems[3].x1, stems[0].y2, 1))
+        val y = stems[0].y2 - 0.5 * space
+        val measure = read(
+            heads + after, stems + beams + stemUp(after),
+            texts = listOf(number("3", stems[1].x1, y), number("3", (heads[3].box.centerX + heads[4].box.centerX) / 2, y)),
+        ).single()
+        assertEquals(listOf(0L, 1, 2, 3, 4, 6).map { Fraction.of(it, 24) }, onsets(measure))
+    }
+
     /** A fingering "3" over a quarter is no triplet: a third of a quarter is no note's value. */
     @Test
     fun aFingeringIsNoTuplet() {

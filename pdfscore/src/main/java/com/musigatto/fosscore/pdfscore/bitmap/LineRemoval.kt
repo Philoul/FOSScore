@@ -43,15 +43,19 @@ object LineRemoval {
                     fun leads(run: IntRange) = outer.any { it.first <= run.last && run.first <= it.last }
                     val left = runs(ledgerColumns(img, floorInt(y), x0, x1, length))
                     val runs = left.filter { run -> leads(run) || holdsHead(img, run, rnd(y) + staff.off((run.first + run.last) / 2), d, side) }
-                    for (run in runs) {
+                    // only a ledger line leads on, erased over [STUB] of a space at least (its ends
+                    // past its head): heads at a ledger line's height, a column or two erased at their
+                    // thin edges, led on to a tie's flat top over them (Hallelujah's scan, 28)
+                    val erasedRuns = runs.filter { run ->
                         val erased = run.filter { x -> erase(img, x, rnd(y) + staff.off(x), maxLength) }
                         if (erased.isNotEmpty()) found?.add(Ledger(run.first, run.last, rnd(y) + staff.off((run.first + run.last) / 2)))
+                        runs(erased).any { it.last - it.first + 1 >= STUB * d }
                     }
                     // a ledger line the staff over or under erased already, from its side, still leads to the head
                     val gone = runs(ledgerColumns(db, floorInt(y), x0, x1, length)).filter { run ->
                         leads(run) && left.none { it.first <= run.last && run.first <= it.last }
                     }
-                    outer = runs + gone
+                    outer = erasedRuns + gone
                 }
             }
         }
@@ -218,6 +222,9 @@ object LineRemoval {
 
     /** The widest gap, in spaces, a stroke along or across a staff line is bridged over. */
     private const val GAP_SPACES = 4.0
+
+    /** A ledger line leading on to the next one out is erased over this much of a space at least, in one stretch. */
+    private const val STUB = 0.25
 
     /** A hollow head's hole, over or under the line through it, is at most this tall, in spaces. */
     private const val HOLLOW = 0.5

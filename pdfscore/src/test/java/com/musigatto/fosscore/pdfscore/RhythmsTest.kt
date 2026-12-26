@@ -484,6 +484,20 @@ class RhythmsTest {
     }
 
     /**
+     * A tie whose first stretch touched the stem beside its head (Hallelujah's scan, measure 72):
+     * that stretch stayed with the note's blob, and the curve read begins past the stem, over a
+     * space after the head; it is the head's tie still.
+     */
+    @Test
+    fun aTieBegunPastTheStemIsTheHeadsTie() {
+        val a = head(100.0, g4)
+        val b = head(150.0, g4)
+        val tie = arc(a.box.right + 1.3 * space, g4 - 0.6 * space, b.box.left - 0.2 * space, g4 - 0.6 * space, -0.6 * space)
+        val measure = read(listOf(a, b), listOf(stemUp(a), stemUp(b)), listOf(tie)).single()
+        assertEquals(listOf(setOf(0), emptySet<Int>()), tied(measure))
+    }
+
+    /**
      * Each note of a dotted chord with a second (its head set off right, the dots lined up after
      * it) has its tie: its own, at its height, not its neighbour's beside it (Né en 17 à
      * Leidenstadt, measure 16: only the set-off note was tied, the others played again).

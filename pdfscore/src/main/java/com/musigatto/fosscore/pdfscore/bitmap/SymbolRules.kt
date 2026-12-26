@@ -28,13 +28,14 @@ class SymbolRules(
     /**
      * The blobs' classes from their kNN [scores] (in [classes] order): no 'composite' for a piece,
      * no flag but for a piece (a flag only exists cut from its stem); a component cut into pieces
-     * and read as a slur, a beam or nothing is a composite, and its pieces are heads, flags, dots,
-     * accidentals or nothing.
+     * and read as a slur, a beam or nothing (or only as what it cannot be) is a composite, and its
+     * pieces are heads, flags, dots, accidentals or nothing.
      */
     fun predict(scores: List<DoubleArray>, classes: List<String>): Prediction {
         val composite = classes.indexOf("composite")
         val names = mutableListOf<String>()
         val confidences = DoubleArray(blobs.size)
+        val ruledOut = mutableSetOf<Int>()
         blobs.forEachIndexed { i, blob ->
             val p = scores[i].copyOf()
             // a piece named a composite that is a beam over most of its width is a beam (Halleluya's
@@ -46,7 +47,7 @@ class SymbolRules(
             // top line named an "8")
             if (isArc(blob)) classes.forEachIndexed { c, name -> if (name.startsWith("timeSig")) p[c] = 0.0 }
             val sum = p.sum()
-            if (sum > 0) for (c in p.indices) p[c] /= sum
+            if (sum > 0) for (c in p.indices) p[c] /= sum else ruledOut += i
             var best = 0
             for (c in 1 until p.size) if (p[c] > p[best]) best = c
             if (beamPiece) {
@@ -57,8 +58,9 @@ class SymbolRules(
                 confidences[i] = p[best]
             }
         }
+        // or named only what it cannot be (Halleluya's scan, 76: a chord on its stem named a flag)
         val forced = blobs.filter { it.pass == 2 }.map { it.parent }.toSet()
-            .filter { names[it] == "slur" || names[it] == "other" || names[it] == "beam" }.toSet()
+            .filter { names[it] == "slur" || names[it] == "other" || names[it] == "beam" || it in ruledOut }.toSet()
         forced.forEach { names[it] = "composite" }
         blobs.forEachIndexed { j, blob ->
             val name = names[j]

@@ -650,10 +650,16 @@ object StaffNotes {
 
     /**
      * How far down its box a symbol's reference line is, as a share of the box's height: the same for
-     * most SMuFL fonts within a few hundredths (Finale Broadway draws its sharp higher).
+     * most SMuFL fonts within a few hundredths (Finale Broadway draws its sharp higher). A clef with
+     * an octave under it is taller under its line, one with an octave over it taller over it
+     * (Bravura, Leipzig, Leland, Petaluma).
      */
     private fun originFraction(name: String): Double = when {
+        name.startsWith("gClef8vb") || name.startsWith("gClef15mb") -> 0.55
+        name.startsWith("gClef8va") || name.startsWith("gClef15ma") -> 0.67
         name.startsWith("gClef") -> 0.64
+        name.startsWith("fClef8vb") || name.startsWith("fClef15mb") -> 0.25
+        name.startsWith("fClef8va") || name.startsWith("fClef15ma") -> 0.45
         name.startsWith("fClef") -> 0.31
         name == "accidentalFlat" || name == "accidentalDoubleFlat" -> 0.72
         else -> 0.5

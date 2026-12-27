@@ -357,9 +357,10 @@ private fun containsImage(svg: ByteArray): Boolean {
  * and an undotted note written once, the dotted note's head hidden; 28: a clef on the line nearest
  * where it is read (an octave clef's line read by its own shape), and on scans metronome marks read;
  * 29: on scans, a head at a flag's tip a head of its own, a second's two heads on one stem no beam,
- * a clef on a stem as tall as itself a chord).
+ * a clef on a stem as tall as itself a chord; 30: on scans, a piece named nothing at a stem's end
+ * its flag, and a voice starting late timed after the voices that start).
  */
-internal const val READER_VERSION = 29
+internal const val READER_VERSION = 30
 
 /**
  * What this reader stamps on what it reads, and reads again what another stamp is on: its version

@@ -546,13 +546,55 @@ class SymbolRules(
             val stem = stems.minWithOrNull(
                 compareBy<Segment>({ kotlin.math.abs((it.x0 + it.x1) / 2.0 - flag.x0) }, { it.x0 }, { it.x1 }, { it.y0 }, { it.y1 }),
             )
+            val down = !s.name.endsWith("Up")
+            var whole = union(parts.map { blobs[it] })
+            tipHead(whole, down)?.let { rows ->
+                // a head the flag's tip touches: a head of its own, and the flag without it
+                val headY0 = if (down) flag.y0 else flag.y1 - rows + 1
+                val inked = (0 until whole.width).filter { x -> (0 until rows).any { r -> whole[x, if (down) r else whole.height - 1 - r] } }
+                out += BitmapSymbol("noteheadBlack", flag.x0 + inked.first(), headY0, flag.x0 + inked.last(), headY0 + rows - 1, flag.confidence, s.blob)
+                whole = rowsOf(whole, if (down) rows until whole.height else 0 until whole.height - rows)
+                flag = if (down) flag.copy(y0 = flag.y0 + rows) else flag.copy(y1 = flag.y1 - rows)
+            }
             stem?.let {
                 // counted on the whole flag: a curve's piece alone is crossed twice by a column
-                val hooks = minOf(hooks(union(parts.map { blobs[it] })), 3)
-                flag = flag.copy(name = FLAG_NAMES[hooks - 1] + if (s.name.endsWith("Up")) "Up" else "Down")
+                val hooks = minOf(hooks(whole), 3)
+                flag = flag.copy(name = FLAG_NAMES[hooks - 1] + if (down) "Down" else "Up")
             }
             out += flag
         }
+        return out
+    }
+
+    /**
+     * The rows of a head at a flag's tip (its top when the flag hangs down, its bottom when up), or
+     * null: a row a space wide within [TIP_HEAD_REACH] spaces of the tip, and the rows from the tip
+     * to the first past it whose longest ink run is under [TIP_HEAD_ROW] spaces, together a head's
+     * height ([TIP_HEAD_HEIGHT]), with a flag's length ([TIP_HEAD_FLAG] spaces) of ink left past them. A flag's tip is a thin tail: so wide a block is
+     * a head its curl touches (Halleluya's scan, 97: a chord's low head joined to its eighth's flag
+     * was read a second hook, and the note a sixteenth without that head).
+     */
+    private fun tipHead(mask: InkMask, down: Boolean): Int? {
+        fun run(y: Int): Int {
+            var best = 0
+            var n = 0
+            for (x in 0 until mask.width) {
+                n = if (mask[x, y]) n + 1 else 0
+                best = maxOf(best, n)
+            }
+            return best
+        }
+        val rows = (0 until mask.height).map { if (down) it else mask.height - 1 - it }
+        val wide = rows.indexOfFirst { run(it) >= space }
+        if (wide < 0 || wide > TIP_HEAD_REACH * space) return null
+        val end = (wide until rows.size).firstOrNull { run(rows[it]) < TIP_HEAD_ROW * space } ?: return null
+        return end.takeIf { end / space in TIP_HEAD_HEIGHT && mask.height - end >= TIP_HEAD_FLAG * space }
+    }
+
+    /** The rows [range] of [mask], as an image of their own. */
+    private fun rowsOf(mask: InkMask, range: IntRange): InkMask {
+        val out = InkMask(mask.width, range.last - range.first + 1)
+        for (y in range) for (x in 0 until mask.width) if (mask[x, y]) out[x, y - range.first] = true
         return out
     }
 
@@ -807,6 +849,12 @@ class SymbolRules(
 
         /** Two pieces of a flag side by side are at most this far apart (spaces): the gap a stem taken out leaves. */
         private const val FLAG_PIECE_GAP = 0.3
+
+        // a head at a flag's tip: rows this wide at least (spaces), a space wide this near the tip, this tall together, and this much flag past them
+        private const val TIP_HEAD_ROW = 0.5
+        private const val TIP_HEAD_REACH = 0.5
+        private val TIP_HEAD_HEIGHT = 0.7..1.4
+        private const val TIP_HEAD_FLAG = 1.5
 
         /** The name of an arpeggio's wavy line. */
         const val WAVY_LINE = "wiggleArpeggiatoUp"

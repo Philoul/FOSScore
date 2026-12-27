@@ -44,6 +44,38 @@ class StaffNotesTest {
         assertEquals(listOf("E4", "F4", "F5", "C4"), staff.notes.map { it.pitch.toString() })
     }
 
+    /**
+     * A clef is on a line: the one nearest where it is read, even read a little past the middle of a
+     * space. A treble clef scanned a little high (its line read 1.3 spaces over the bottom line, its
+     * box cut by a rehearsal mark over it) was put on the third line, its step rounded up to the
+     * space first and the space then to the line over it: every note a third low (Halleluya, scan,
+     * measures 77 to 82, E played as C).
+     */
+    @Test
+    fun aClefReadBetweenTwoLinesIsOnTheNearest() {
+        val top = 100.0
+        val clef = glyph("gClef", 55.0, top + 2.7 * space, 7.0, 0.64, 2.7)
+        val staff = read(staffLines(top), listOf(clef, head(100.0, top + 4 * space))).single().single()
+        assertEquals(Clef(Clef.Sign.G, 2), staff.clef)
+        assertEquals(listOf("E4"), staff.notes.map { it.pitch.toString() })
+    }
+
+    /**
+     * A clef with an octave under it or over it is taller than a plain one: its line is a smaller (or
+     * larger) share of the way down its box. A treble clef with an 8 under it, its line read where
+     * a plain one's is, was put on the first line (Groupie, a PDF printed without its fonts).
+     */
+    @Test
+    fun anOctaveClefIsOnItsLine() {
+        val top = 100.0
+        val g8vb = glyph("gClef8vb", 55.0, top + 3 * space, 8.0, 0.55, 2.7)
+        assertEquals(Clef(Clef.Sign.G, 2, -1), read(staffLines(top), listOf(g8vb, head(100.0, top + 4 * space))).single().single().clef)
+        val g8va = glyph("gClef8va", 55.0, top + 3 * space, 8.0, 0.67, 2.7)
+        assertEquals(Clef(Clef.Sign.G, 2, 1), read(staffLines(top), listOf(g8va, head(100.0, top + 4 * space))).single().single().clef)
+        val f8vb = glyph("fClef8vb", 55.0, top + space, 4.5, 0.25, 2.7)
+        assertEquals(Clef(Clef.Sign.F, 4, -1), read(staffLines(top), listOf(f8vb, head(100.0, top + 4 * space))).single().single().clef)
+    }
+
     @Test
     fun pitchesOnABassStaff() {
         val top = 100.0

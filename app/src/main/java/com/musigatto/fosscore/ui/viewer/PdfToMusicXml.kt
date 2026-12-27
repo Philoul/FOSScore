@@ -505,9 +505,11 @@ private fun containsImage(svg: ByteArray): Boolean {
  * 37: reader 34 of the OCR branch (and one named a half head with no hole); 38: reader 35 of the
  * OCR branch (head-sized pieces stacked on a chord's heads heads, and a chord's flag hanging under
  * its heads no head); 39: reader 36 of the OCR branch (a head shared by a dotted and an undotted
- * note written once, the dotted note's head hidden).
+ * note written once, the dotted note's head hidden); 40: reader 37 of the OCR branch (a clef on the
+ * line nearest where it is read, an octave clef's line read by its own shape, and on scans
+ * metronome marks read).
  */
-internal const val READER_VERSION = 39
+internal const val READER_VERSION = 40
 
 /**
  * What this reader stamps on what it reads, and reads again what another stamp is on: its version

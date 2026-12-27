@@ -309,8 +309,10 @@ object StaffNotes {
         val heads = symbols.filter { isHead(it.name) && onLedgers(it, staff, lines) }
         val clefs = symbols.mapNotNull { glyph ->
             clefOf(glyph.name.orEmpty())?.let { (sign, shift) ->
-                val step = staff.step(referenceY(glyph))
-                glyph to Clef(sign, (Math.round(step / 2.0).toInt() + 1).coerceIn(1, 5), shift)
+                // the line nearest it, rounded once (a step rounded to a space first, then the space to
+                // the line over it, put a treble clef read a little high on the third line)
+                val line = Math.round((staff.bottom - referenceY(glyph)) / space).toInt() + 1
+                glyph to Clef(sign, line.coerceIn(1, 5), shift)
             }
         }
         // A barline with only the clef, key or time before it (a section's start drawn at the start
@@ -661,10 +663,16 @@ object StaffNotes {
 
     /**
      * How far down its box a symbol's reference line is, as a share of the box's height: the same for
-     * most SMuFL fonts within a few hundredths (Finale Broadway draws its sharp higher).
+     * most SMuFL fonts within a few hundredths (Finale Broadway draws its sharp higher). A clef with
+     * an octave under it is taller under its line, one with an octave over it taller over it
+     * (Bravura, Leipzig, Leland, Petaluma).
      */
     private fun originFraction(name: String): Double = when {
+        name.startsWith("gClef8vb") || name.startsWith("gClef15mb") -> 0.55
+        name.startsWith("gClef8va") || name.startsWith("gClef15ma") -> 0.67
         name.startsWith("gClef") -> 0.64
+        name.startsWith("fClef8vb") || name.startsWith("fClef15mb") -> 0.25
+        name.startsWith("fClef8va") || name.startsWith("fClef15ma") -> 0.45
         name.startsWith("fClef") -> 0.31
         name == "accidentalFlat" || name == "accidentalDoubleFlat" -> 0.72
         else -> 0.5

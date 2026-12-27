@@ -72,10 +72,40 @@ class SymbolRules(
                 names[j] = "other"
             }
         }
+        // a second's heads on a component's only stem are no beam: a beam joins two stems
+        blobs.forEachIndexed { j, b ->
+            if (names[j] == "beam" && b.pass == 2 && blobs.getOrNull(b.parent)?.stems?.count { it.thin } == 1 && secondHeads(j).isNotEmpty()) names[j] = "other"
+        }
         stackedHeads(names)
         stemFlags(names)
         undottedFermatas(names)
         return Prediction(names, confidences)
+    }
+
+    /**
+     * The two heads of a second in piece [i] of a stemmed component, or none: a piece two heads
+     * wide ([SECOND_WIDTH] spaces), its stem through its middle, with a head on each side of it
+     * ([SECOND_HEAD] spaces tall, half a head wide at least) a step apart (their centres
+     * [SECOND_STEP] spaces apart). The heads of a second touch across the stem, and the classifier,
+     * which knows heads one by one, named them a beam (Halleluya's scan, 94).
+     */
+    private fun secondHeads(i: Int): List<BitmapSymbol> {
+        val b = blobs[i]
+        val parent = blobs.getOrNull(b.parent) ?: return emptyList()
+        if (b.pass != 2 || (b.x1 - b.x0 + 1) / space !in SECOND_WIDTH) return emptyList()
+        val stem = parent.stems.firstOrNull { st ->
+            val x = (st.x0 + st.x1) / 2.0
+            st.thin && x > b.x0 + 0.3 * (b.x1 - b.x0) && x < b.x1 - 0.3 * (b.x1 - b.x0) && st.y0 <= b.y1 && st.y1 >= b.y0
+        } ?: return emptyList()
+        fun side(from: Int, to: Int): BitmapSymbol? {
+            val cols = (from..to).filter { x -> x - b.x0 in 0 until b.mask.width && (0 until b.mask.height).any { b.mask[x - b.x0, it] } }
+            val rows = (0 until b.mask.height).filter { y -> (from..to).count { x -> x - b.x0 in 0 until b.mask.width && b.mask[x - b.x0, y] } >= 0.3 * space }
+            if (cols.size < 0.5 * space || rows.isEmpty() || (rows.last() - rows.first() + 1) / space !in SECOND_HEAD) return null
+            return BitmapSymbol("noteheadBlack", cols.first(), b.y0 + rows.first(), cols.last(), b.y0 + rows.last(), 0.5, i)
+        }
+        val left = side(b.x0, stem.x0 - 1) ?: return emptyList()
+        val right = side(stem.x1 + 1, b.x1) ?: return emptyList()
+        return if (kotlin.math.abs(left.centerY - right.centerY) / space in SECOND_STEP) listOf(left, right) else emptyList()
     }
 
     /**
@@ -223,7 +253,7 @@ class SymbolRules(
         } + wavy.map { i ->
             val b = blobs[i]
             BitmapSymbol(WAVY_LINE, b.x0, b.y0, b.x1, b.y1, 1.0, i)
-        }
+        } + keep.filter { prediction.names[it] == "other" }.flatMap(::secondHeads)
         return arpeggios(timeSignatures(flags(rests(context(named)), prediction)).filter(::clefFits)).map(::tupletNumber)
     }
 
@@ -849,6 +879,11 @@ class SymbolRules(
 
         /** Two pieces of a flag side by side are at most this far apart (spaces): the gap a stem taken out leaves. */
         private const val FLAG_PIECE_GAP = 0.3
+
+        // a second's two heads in one piece: this wide (spaces), each this tall, their centres this far apart
+        private val SECOND_WIDTH = 1.8..3.2
+        private val SECOND_HEAD = 0.7..1.4
+        private val SECOND_STEP = 0.3..0.8
 
         // a head at a flag's tip: rows this wide at least (spaces), a space wide this near the tip, this tall together, and this much flag past them
         private const val TIP_HEAD_ROW = 0.5

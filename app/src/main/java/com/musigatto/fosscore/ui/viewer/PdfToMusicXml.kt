@@ -354,9 +354,10 @@ private fun containsImage(svg: ByteArray): Boolean {
  * still its stem's; 24: on scans, a piece beside a stem past its head its flag, whatever it was
  * named; 25: and one named a half head with no hole; 26: head-sized pieces stacked on a chord's
  * heads heads, and a chord's flag hanging under its heads no head; 27: a head shared by a dotted
- * and an undotted note written once, the dotted note's head hidden).
+ * and an undotted note written once, the dotted note's head hidden; 28: a clef on the line nearest
+ * where it is read, and on scans metronome marks read).
  */
-internal const val READER_VERSION = 27
+internal const val READER_VERSION = 28
 
 /**
  * What this reader stamps on what it reads, and reads again what another stamp is on: its version

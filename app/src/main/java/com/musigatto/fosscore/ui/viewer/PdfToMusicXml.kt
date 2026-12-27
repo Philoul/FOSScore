@@ -350,9 +350,10 @@ private fun containsImage(svg: ByteArray): Boolean {
  * and on scans a beam piece named a composite a beam, a head on its stem into the staff its note,
  * a component named only what it cannot be a composite; 22: tuplet numbers in a row along a sloping
  * beam, or past its end, each take it, notes making no tuplet under a number lose the far end, and
- * on scans a tuplet's number kept by its beamed group).
+ * on scans a tuplet's number kept by its beamed group; 23: on scans, a flag whose root was cut off
+ * still its stem's).
  */
-internal const val READER_VERSION = 22
+internal const val READER_VERSION = 23
 
 /**
  * What this reader stamps on what it reads, and reads again what another stamp is on: its version

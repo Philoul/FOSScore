@@ -69,12 +69,25 @@ object StaffNotes {
         // A tuplet's number goes with the notes nearest to it, stems included (it stands at their
         // end): high over a melody's stems, it may be closer to the staff above.
         val notes = assigned.entries.filter { isHead(it.key.name) }.map { (head, staff) -> withStem(head, page.lines) to staff }
+        // ... and first with the notes whose stems end by it: between two staves, under a beam of
+        // the upper one, it may touch a head of the lower one on its ledger lines (Halleluya's
+        // scan, 106: a right hand's "3" on a left hand's G read the left hand's)
+        val ends = assigned.entries.filter { isHead(it.key.name) }.mapNotNull { (head, staff) ->
+            stemOf(head.box, page.lines)?.let { stem ->
+                val far = if (abs(stem.y1 - head.box.centerY) > abs(stem.y2 - head.box.centerY)) stem.y1 else stem.y2
+                Triple(stem.x1, far, head.box.height) to staff
+            }
+        }
+        fun atStemEnd(number: Box) = ends.filter { (end, _) ->
+            abs(end.first - number.centerX) <= TUPLET_STEM_END * end.third && abs(end.second - number.centerY) <= TUPLET_STEM_END * end.third
+        }.minByOrNull { (end, _) -> kotlin.math.hypot(end.first - number.centerX, end.second - number.centerY) }?.second
         // an outlined "8va" (its "8" named a tuplet's number) is the octave line of the staff it is
         // closest to, not of the notes closest to it (between two staves: Pas de boogie woogie)
         val octaveDigits = octaveDigits(page)
         for (digit in octaveDigits) staffOf(digit.box, staves.map { it.second })?.let { assigned[digit] = it }
         for (number in tupletNumbers(page.texts) + page.glyphs.filter { isTupletNumber(it.name) && it !in octaveDigits }) {
-            notes.minByOrNull { (box, _) -> distance(box, number.box.centerX, number.box.centerY) }?.let { assigned[number] = it.second }
+            (atStemEnd(number.box) ?: notes.minByOrNull { (box, _) -> distance(box, number.box.centerX, number.box.centerY) }?.second)
+                ?.let { assigned[number] = it }
         }
         val byStaff = assigned.entries.groupBy({ it.value }, { it.key })
         fun readStaff(
@@ -238,13 +251,21 @@ object StaffNotes {
     /** A head's box with its stem's, when a stem runs from its side. */
     private fun withStem(head: DrawnGlyph, lines: List<DrawnLine>): Box {
         val box = head.box
+        return stemOf(box, lines)?.let { Box(minOf(box.left, it.x1), minOf(box.top, it.y1, it.y2), maxOf(box.right, it.x1), maxOf(box.bottom, it.y1, it.y2)) } ?: box
+    }
+
+    /** The stem of the head in [box]: an upright line at its side, through its middle. */
+    private fun stemOf(box: Box, lines: List<DrawnLine>): DrawnLine? {
         val space = box.height
         return lines.firstOrNull { line ->
             line.isVertical && line.length >= 1.5 * space &&
                 minOf(abs(line.x1 - box.left), abs(line.x1 - box.right)) < 0.35 * space &&
                 box.centerY >= minOf(line.y1, line.y2) - 0.6 * space && box.centerY <= maxOf(line.y1, line.y2) + 0.6 * space
-        }?.let { Box(minOf(box.left, it.x1), minOf(box.top, it.y1, it.y2), maxOf(box.right, it.x1), maxOf(box.bottom, it.y1, it.y2)) } ?: box
+        }
     }
+
+    /** A tuplet's number stands this close to its notes' stems' end (spaces, across and up or down). */
+    private const val TUPLET_STEM_END = 2.5
 
     /** How far a point is from a box (0 inside it). */
     private fun distance(box: Box, x: Double, y: Double): Double =

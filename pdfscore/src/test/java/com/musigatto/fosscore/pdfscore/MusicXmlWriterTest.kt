@@ -505,6 +505,35 @@ class MusicXmlWriterTest {
         assert(children.indexOf("stem") < children.indexOf("notehead") && children.indexOf("notehead") < children.indexOf("staff").let { if (it < 0) Int.MAX_VALUE else it })
     }
 
+    /**
+     * One head drawn for two voices (a stem up and a stem down on it), one of its notes dotted: the
+     * dotted note's head is not drawn again, only its stem and dot. Verovio puts two unisons whose
+     * dots differ side by side: the view showed a double note with two stems (Halleluya, scan,
+     * measures 39, 46, 55: a dotted quarter and a sixteenth on one head). Unisons of the same dots
+     * are drawn as one head by Verovio, and two heads drawn side by side stay two.
+     */
+    @Test
+    fun aSharedHeadOfDottedAndUndottedNotesIsDrawnOnce() {
+        val g4 = Pitch(4, 4)
+        val events = listOf(
+            // one head at x 70: a dotted quarter up, a sixteenth down
+            placed(Chord(listOf(g4), Duration(NoteType.QUARTER, dots = 1), Stem.UP, Fraction.ZERO, 1), 70.0),
+            placed(chord(g4, type = NoteType.SIXTEENTH, onset = Fraction.ZERO, voice = 2, stem = Stem.DOWN), 70.0),
+            // one head at x 110, no dot: an eighth up, a sixteenth down
+            placed(chord(g4, type = NoteType.EIGHTH, onset = Fraction.of(3, 8), voice = 1), 110.0),
+            placed(chord(g4, type = NoteType.SIXTEENTH, onset = Fraction.of(3, 8), voice = 2, stem = Stem.DOWN), 110.0),
+            // two heads side by side at x 150 and 156: a dotted eighth up, a sixteenth down
+            placed(Chord(listOf(g4), Duration(NoteType.EIGHTH, dots = 1), Stem.UP, Fraction.of(1, 2), 1), 156.0),
+            placed(chord(g4, type = NoteType.SIXTEENTH, onset = Fraction.of(1, 2), voice = 2, stem = Stem.DOWN), 150.0),
+        )
+        val doc = parse(MusicXmlWriter.write(ScoreReading(listOf(Part(1)), listOf(ScoreMeasure(1, 0, true, true, listOf(staff(1, events)))))))
+        val heads = doc.all("note").filter { it.all("pitch").isNotEmpty() }.map { "${it.text("type")}${if (it.all("dot").isEmpty()) "" else "."} ${it.text("notehead")}" }
+        assertEquals(listOf("quarter. none", "eighth null", "eighth. null", "16th null", "16th null", "16th null"), heads)
+        val hidden = doc.all("note").first { it.text("notehead") == "none" }
+        val children = (0 until hidden.childNodes.length).map { hidden.childNodes.item(it).nodeName }
+        assert(children.indexOf("stem") < children.indexOf("notehead"))
+    }
+
     /** A grace note takes no time; a staccato is written; a clef drawn mid-measure comes before the note after it. */
     @Test
     fun graceNotesStaccatoAndAClefChange() {

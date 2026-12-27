@@ -204,6 +204,7 @@ object MusicXmlWriter {
                     out.append(direction(harmony, s + 1, staffCount))
                 }
             }
+            val bare = sharedHeads(staff)
             val voices = staff.events.withIndex()
                 .mapNotNull { (index, placed) ->
                     (if (fixed) cut(placed.event, length) else placed.event)?.let { IndexedValue(index, placed.copy(event = it)) }
@@ -238,7 +239,7 @@ object MusicXmlWriter {
                     }
                     val ids = { k: Int -> ScoreReading.noteId(measure.rank, firstStaff + s + 1, index, k) }
                     val musicXmlVoice = s * 4 + voice
-                    writeEvent(out, event, length, divisions, musicXmlVoice, if (staffCount > 1) s + 1 else null, staff.clef, ids, running[s].tied, tuplets[position].orEmpty())
+                    writeEvent(out, event, length, divisions, musicXmlVoice, if (staffCount > 1) s + 1 else null, staff.clef, ids, running[s].tied, tuplets[position].orEmpty(), bare[index].orEmpty())
                     if (!(event is Chord && event.grace)) cursor = event.onset + duration(event, length)
                 }
                 changes.forEach { out.append("      <attributes>\n").append(clef(it.value, s + 1, staffCount)).append("      </attributes>\n") }
@@ -323,6 +324,7 @@ object MusicXmlWriter {
         id: (Int) -> String,
         tied: MutableMap<Pitch, MutableList<Boolean>>,
         tuplet: String = "",
+        bare: Set<Int> = emptySet(),
     ) {
         val tail = StringBuilder()
         val duration = event.duration
@@ -392,7 +394,7 @@ object MusicXmlWriter {
                     out.append(tail)
                     event.accidentals[k]?.let { alter -> ACCIDENTALS[alter]?.let { out.append("<accidental>$it</accidental>") } }
                     out.append(after)
-                    if (cross) out.append("<notehead>x</notehead>")
+                    if (cross) out.append("<notehead>x</notehead>") else if (k in bare) out.append("<notehead>none</notehead>")
                     out.append(onStaff)
                     if (k == 0) out.append(beams)
                     // the tuplet, the staccato, the accent and the fermata once, on the chord's first note: Verovio draws one per note
@@ -414,6 +416,34 @@ object MusicXmlWriter {
      * closes when what is written in it makes its actual notes of its smallest value (three eighths
      * for a triplet of eighths, a quarter and an eighth too), or when the run ends.
      */
+    /**
+     * The heads drawn once for two voices that are written with no head on one of their notes, by
+     * the index of the event in [staff] and the place of the note in its chord: a stem up and a stem
+     * down struck together on one head (their heads drawn at one place), both black or both
+     * hollow, one note dotted more than the other. Verovio draws unisons of the same dots as one
+     * head, but those whose dots differ side by side, a double note with two stems where the PDF
+     * draws one head (Halleluya, scan, measures 39, 46, 55). The more dotted note keeps its stem
+     * and dot, the other one its head, drawn where the PDF draws it.
+     */
+    internal fun sharedHeads(staff: MeasureStaff): Map<Int, Set<Int>> {
+        val chords = staff.events.withIndex().mapNotNull { (i, placed) ->
+            (placed.event as? Chord)?.takeIf { !it.grace && it.stem != Stem.NONE }?.let { Triple(i, it, placed.box) }
+        }
+        val bare = HashMap<Int, MutableSet<Int>>()
+        for ((i, up, upBox) in chords.filter { it.second.stem == Stem.UP }) {
+            for ((j, down, downBox) in chords.filter { it.second.stem == Stem.DOWN }) {
+                if (up.voice == down.voice || up.onset != down.onset || up.duration.dots == down.duration.dots) continue
+                if ((up.duration.type == NoteType.HALF) != (down.duration.type == NoteType.HALF)) continue
+                if (kotlin.math.abs(upBox.left - downBox.left) > SHARED_HEAD * staff.box.space) continue
+                val (dotted, other) = if (up.duration.dots > down.duration.dots) (i to up) to down else (j to down) to up
+                dotted.second.pitches.forEachIndexed { k, pitch ->
+                    if (pitch != null && pitch in other.pitches) bare.getOrPut(dotted.first) { mutableSetOf() } += k
+                }
+            }
+        }
+        return bare
+    }
+
     internal fun tupletMarks(events: List<Event>): Map<Int, String> {
         val marks = HashMap<Int, String>()
         var start = -1
@@ -513,6 +543,9 @@ object MusicXmlWriter {
 
     /** How far right of a note (in points) a direction may start and still stand over it. */
     private const val DIRECTION_REACH = 5.0
+
+    /** How far apart (in spaces) the left of two notes may be and they still be drawn on one head. */
+    private const val SHARED_HEAD = 0.5
 
     /**
      * A direction over staff [staff]: words, or a metronome mark with the tempo it sets (MusicXML's

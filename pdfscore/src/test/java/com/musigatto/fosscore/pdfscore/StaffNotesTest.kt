@@ -144,6 +144,30 @@ class StaffNotesTest {
         assertEquals(listOf(200.0, 350.0, 550.0), system[1].barlines)
     }
 
+    /**
+     * A run of sixteenths beamed between a piano's staves, four from the bass staff and its last two
+     * on the treble one, their stems down to the bass notes' beam: all six are the bass staff's,
+     * the two keeping the pitches they have where they are drawn (Halleluya's scan, 105: a left
+     * hand's run of ten, its last two read in the right hand's time).
+     */
+    @Test
+    fun notesHangingFromAnotherStaffsBeamAreThatStaffs() {
+        val upper = 100.0
+        val lower = 150.0
+        val bottom = lower + 4 * space
+        val beamY = upper + 6 * space
+        val low = listOf(100.0, 115.0, 130.0, 145.0).map { head(it, lower + 2 * space) }
+        val high = listOf(160.0, 175.0).map { head(it, upper + 3 * space) }
+        val stems = low.map { DrawnLine(it.box.right, it.box.centerY, it.box.right, beamY, 0.5) } +
+            high.map { DrawnLine(it.box.left, it.box.centerY, it.box.left, beamY, 0.5) }
+        val beam = DrawnLine(low[0].box.right, beamY + 0.25 * space, high[1].box.left, beamY + 0.25 * space, 0.5 * space)
+        val lines = staffLines(upper) + staffLines(lower) + barline(50.0, upper, bottom) + barline(550.0, upper, bottom) + stems + beam
+        val system = read(lines, listOf(gClef(55.0, upper), fClef(55.0, lower)) + low + high).single()
+        assertEquals(emptyList<StaffNote>(), system[0].notes)
+        assertEquals(listOf(100.0, 115.0, 130.0, 145.0, 160.0, 175.0), system[1].notes.map { it.head.box.left })
+        assertEquals(listOf("G4", "G4"), system[1].notes.takeLast(2).map { it.pitch.toString() })
+    }
+
     @Test
     fun aBarlineRightAfterTheKeyClosesNoMeasure() {
         val top = 100.0

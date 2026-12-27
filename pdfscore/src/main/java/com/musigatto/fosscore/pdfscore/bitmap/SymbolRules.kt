@@ -160,17 +160,21 @@ class SymbolRules(
      * A piece named a parenthesis beside its component's stem ([FLAG_BESIDE_STEM] spaces right of
      * it at most), past the head on the stem, is the note's flag: a parenthesis is never joined to
      * a stem (Halleluya's scan, 89: eighths' flags named right parentheses). So is one named a half
-     * head with no hole: a stroke (98: a flag's piece a staff line cut off). Down when the head is
-     * over it.
+     * head with no hole: a stroke (98: a flag's piece a staff line cut off); and one named nothing
+     * at the stem's end (95: a flag's root, its tail cut off by a ledger line). Down when the
+     * head is over it.
      */
     private fun stemFlags(names: MutableList<String>) {
         blobs.forEachIndexed { i, b ->
-            val misnamed = names[i].startsWith("noteheadParenthesis") || names[i] == "noteheadHalf" && !hasHole(b.mask)
+            val other = names[i] == "other"
+            val misnamed = other || names[i].startsWith("noteheadParenthesis") || names[i] == "noteheadHalf" && !hasHole(b.mask)
             if (b.pass != 2 || !misnamed) return@forEachIndexed
             val parent = blobs.getOrNull(b.parent) ?: return@forEachIndexed
             val cy = (b.y0 + b.y1) / 2.0
             val stem = parent.stems.filter { it.thin }.firstOrNull { s ->
-                b.x0 - (s.x0 + s.x1) / 2.0 in -0.5 * space..FLAG_BESIDE_STEM * space && cy >= s.y0 && cy <= s.y1
+                b.x0 - (s.x0 + s.x1) / 2.0 in -0.5 * space..FLAG_BESIDE_STEM * space && cy >= s.y0 && cy <= s.y1 &&
+                    // a piece named nothing: only at the stem's end, as a flag's root is
+                    (!other || minOf(b.y0 - s.y0, s.y1 - b.y1) <= FLAG_ROOT_REACH * space)
             } ?: return@forEachIndexed
             val x = (stem.x0 + stem.x1) / 2.0
             val head = blobs.indices.firstOrNull { j ->
@@ -893,6 +897,9 @@ class SymbolRules(
 
         /** Two pieces of a flag side by side are at most this far apart (spaces): the gap a stem taken out leaves. */
         private const val FLAG_PIECE_GAP = 0.3
+
+        /** A piece named nothing is a flag's root when it starts this near its stem's end (spaces). */
+        private const val FLAG_ROOT_REACH = 0.5
 
         /** A component named a clef is a chord when a stem runs over this share of its height. */
         private const val CLEF_STEM = 0.75

@@ -100,6 +100,22 @@ class RhythmsTest {
         assertEquals(listOf(NoteType.EIGHTH), types(measure))
     }
 
+    /**
+     * A stem down's flag whose root a scan left with the stem: the flag's piece starts right of the
+     * stem and short of its end, and still makes an eighth (Halleluya's scan, 14: the left hand's
+     * G, read a quarter, pushed the F before it into a voice of its own).
+     */
+    @Test
+    fun aFlagPieceStartingRightOfItsStemMakesAnEighth() {
+        val eighth = head(100.0, c5)
+        val stem = stemDown(eighth)
+        val flag = DrawnGlyph("flag8thDown", Box(stem.x1 + 0.7 * space, stem.y2 - 2.8 * space, stem.x1 + 1.3 * space, stem.y2 - 1.2 * space))
+        val quarter = head(100.0 + 3 * space, c5)
+        val measure = read(listOf(eighth, flag, quarter), listOf(stem, stemDown(quarter))).single()
+        assertEquals(listOf(NoteType.EIGHTH, NoteType.QUARTER), types(measure))
+        assertEquals(listOf(Fraction.ZERO, Fraction.of(1, 8)), onsets(measure))
+    }
+
     @Test
     fun beamsCountAtEachStem() {
         // two sixteenths beamed together, then two eighths: two beams, then one

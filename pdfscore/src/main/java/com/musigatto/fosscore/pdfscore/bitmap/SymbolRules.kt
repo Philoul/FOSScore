@@ -72,8 +72,34 @@ class SymbolRules(
                 names[j] = "other"
             }
         }
+        stemFlags(names)
         undottedFermatas(names)
         return Prediction(names, confidences)
+    }
+
+    /**
+     * A piece named a parenthesis beside its component's stem ([FLAG_BESIDE_STEM] spaces right of
+     * it at most), past the head on the stem, is the note's flag: a parenthesis is never joined to
+     * a stem (Halleluya's scan, 89: eighths' flags named right parentheses). Down when the head is
+     * over it.
+     */
+    private fun stemFlags(names: MutableList<String>) {
+        blobs.forEachIndexed { i, b ->
+            if (b.pass != 2 || !names[i].startsWith("noteheadParenthesis")) return@forEachIndexed
+            val parent = blobs.getOrNull(b.parent) ?: return@forEachIndexed
+            val cy = (b.y0 + b.y1) / 2.0
+            val stem = parent.stems.filter { it.thin }.firstOrNull { s ->
+                b.x0 - (s.x0 + s.x1) / 2.0 in -0.5 * space..FLAG_BESIDE_STEM * space && cy >= s.y0 && cy <= s.y1
+            } ?: return@forEachIndexed
+            val x = (stem.x0 + stem.x1) / 2.0
+            val head = blobs.indices.firstOrNull { j ->
+                val h = blobs[j]
+                j != i && h.pass == 2 && h.parent == b.parent && names[j].startsWith("notehead") &&
+                    !names[j].startsWith("noteheadParenthesis") && x >= h.x0 - 0.5 * space && x <= h.x1 + 0.5 * space &&
+                    (h.y1 <= b.y0 + thickness || h.y0 >= b.y1 - thickness)
+            }?.let { blobs[it] } ?: return@forEachIndexed
+            names[i] = if (head.y1 <= b.y0 + thickness) "flag8thDown" else "flag8thUp"
+        }
     }
 
     /**
@@ -699,6 +725,9 @@ class SymbolRules(
         // a piece named a composite is a beam when one of its beams spans this share of it, the
         // piece this long at least (spaces)
         private const val BEAM_PIECE_SPAN = 0.8
+
+        // a flag's piece cut from its stem starts this far right of it at most (spaces)
+        private const val FLAG_BESIDE_STEM = 1.0
         private const val BEAM_PIECE_MIN_LENGTH = 2.0
 
         private const val ARC_MIN_WIDTH = 1.5

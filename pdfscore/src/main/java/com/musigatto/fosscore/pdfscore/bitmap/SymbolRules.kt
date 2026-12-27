@@ -72,9 +72,44 @@ class SymbolRules(
                 names[j] = "other"
             }
         }
+        stackedHeads(names)
         stemFlags(names)
         undottedFermatas(names)
         return Prediction(names, confidences)
+    }
+
+    /**
+     * A head-sized piece ([STACKED_HEAD_WIDTH], [STACKED_HEAD_HEIGHT] spaces) of a component with a
+     * stem, named a rest or a flag, stacked against a head of it (touching, over most of its
+     * width), is a head too: a rest is never joined to a stem, a flag is taller than a head
+     * (Halleluya's scan, 102: a chord's two low heads named a whole rest and a 32nd's flag).
+     */
+    private fun stackedHeads(names: MutableList<String>) {
+        fun misnamed(i: Int): Boolean {
+            val b = blobs[i]
+            val w = (b.x1 - b.x0 + 1) / space
+            val h = (b.y1 - b.y0 + 1) / space
+            return b.pass == 2 && (names[i].startsWith("rest") || names[i].startsWith("flag")) &&
+                w in STACKED_HEAD_WIDTH && h in STACKED_HEAD_HEIGHT && blobs.getOrNull(b.parent)?.stems?.any { it.thin } == true
+        }
+        var changed = true
+        while (changed) {
+            changed = false
+            blobs.indices.filter(::misnamed).forEach { i ->
+                val b = blobs[i]
+                val stacked = blobs.indices.any { j ->
+                    val h = blobs[j]
+                    val overlap = minOf(b.x1, h.x1) - maxOf(b.x0, h.x0) + 1
+                    j != i && h.pass == 2 && h.parent == b.parent && names[j].startsWith("notehead") &&
+                        !names[j].startsWith("noteheadParenthesis") && overlap >= 0.7 * minOf(b.x1 - b.x0 + 1, h.x1 - h.x0 + 1) &&
+                        maxOf(b.y0 - h.y1, h.y0 - b.y1) <= thickness + 1
+                }
+                if (stacked) {
+                    names[i] = "noteheadBlack"
+                    changed = true
+                }
+            }
+        }
     }
 
     /**
@@ -752,6 +787,10 @@ class SymbolRules(
 
         // a flag's piece cut from its stem starts this far right of it at most (spaces)
         private const val FLAG_BESIDE_STEM = 1.0
+
+        // a head's piece in a chord's stack: its width and height (spaces)
+        private val STACKED_HEAD_WIDTH = 1.0..1.7
+        private val STACKED_HEAD_HEIGHT = 0.7..1.2
         private const val BEAM_PIECE_MIN_LENGTH = 2.0
 
         private const val ARC_MIN_WIDTH = 1.5

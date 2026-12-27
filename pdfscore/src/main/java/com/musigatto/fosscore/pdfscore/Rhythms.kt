@@ -415,10 +415,16 @@ object Rhythms {
         val x = stem.x1
         val end = if (chord.stem == Stem.UP) minOf(stem.y1, stem.y2) else maxOf(stem.y1, stem.y2)
         val beamCount = beams.size
+        // a flag starts at its stem's end; one pointing the stem's way may start further right and
+        // further from the end, its root left with the stem's piece on a scan (Halleluya's scan, 14)
+        val way = if (chord.stem == Stem.UP) "Up" else "Down"
         val flagCount = symbols.filter { it.name.orEmpty().startsWith("flag") }
             .filter { flag ->
-                abs(flag.box.left - x) < 0.5 * space &&
-                    flag.box.bottom >= end - 1.0 * space && flag.box.top <= end + 1.0 * space
+                val cut = flag.name.orEmpty().endsWith(way)
+                val reach = if (cut) FLAG_PAST_STEM * space else 0.5 * space
+                val off = if (cut) FLAG_PAST_END * space else 1.0 * space
+                flag.box.left - x > -0.5 * space && flag.box.left - x < reach &&
+                    flag.box.bottom >= end - off && flag.box.top <= end + off
             }
             .maxOfOrNull { FLAG.find(it.name.orEmpty())?.groupValues?.get(1)?.toIntOrNull()?.let(::flagsOf) ?: 0 } ?: 0
         return NoteType.withBeams(maxOf(beamCount, flagCount)) ?: NoteType.HUNDRED_TWENTY_EIGHTH
@@ -855,6 +861,12 @@ object Rhythms {
 
     /** A tuplet's number may stand this far past its beam's ends (spaces): on the head beside the end stem. */
     private const val TUPLET_PAST_BEAM = 0.75
+
+    /** A flag pointing its stem's way may start this far right of the stem (spaces): its root cut off on a scan. */
+    private const val FLAG_PAST_STEM = 1.0
+
+    /** ... and stop this far from the stem's end (spaces). */
+    private const val FLAG_PAST_END = 1.5
 
     /**
      * The thin upright lines that may be stems, a stem drawn in pieces (one from the heads, one on

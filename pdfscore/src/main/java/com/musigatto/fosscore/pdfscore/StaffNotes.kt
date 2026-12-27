@@ -309,8 +309,10 @@ object StaffNotes {
         val heads = symbols.filter { isHead(it.name) && onLedgers(it, staff, lines) }
         val clefs = symbols.mapNotNull { glyph ->
             clefOf(glyph.name.orEmpty())?.let { (sign, shift) ->
-                val step = staff.step(referenceY(glyph))
-                glyph to Clef(sign, (Math.round(step / 2.0).toInt() + 1).coerceIn(1, 5), shift)
+                // the line nearest it, rounded once (a step rounded to a space first, then the space to
+                // the line over it, put a treble clef read a little high on the third line)
+                val line = Math.round((staff.bottom - referenceY(glyph)) / space).toInt() + 1
+                glyph to Clef(sign, line.coerceIn(1, 5), shift)
             }
         }
         // A barline with only the clef, key or time before it (a section's start drawn at the start

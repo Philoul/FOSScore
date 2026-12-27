@@ -140,7 +140,10 @@ class SymbolRules(
     }
 
     /** Whether [mask] encloses blank: blank its border's blank does not reach, four ways. */
-    private fun hasHole(mask: InkMask): Boolean {
+    private fun hasHole(mask: InkMask): Boolean = holeRows(mask) != null
+
+    /** The rows [mask]'s enclosed blank spans, top to bottom (all its holes); null when it has none. */
+    private fun holeRows(mask: InkMask): IntRange? {
         val w = mask.width
         val h = mask.height
         val reached = BooleanArray(w * h)
@@ -158,7 +161,8 @@ class SymbolRules(
             val y = p / w
             visit(x - 1, y); visit(x + 1, y); visit(x, y - 1); visit(x, y + 1)
         }
-        return (0 until w * h).any { !mask.ink[it] && !reached[it] }
+        val rows = (0 until w * h).filter { !mask.ink[it] && !reached[it] }.map { it / w }
+        return if (rows.isEmpty()) null else rows.min()..rows.max()
     }
 
     /**
@@ -221,6 +225,76 @@ class SymbolRules(
             BitmapSymbol(WAVY_LINE, b.x0, b.y0, b.x1, b.y1, 1.0, i)
         }
         return arpeggios(timeSignatures(flags(rests(context(named)), prediction)).filter(::clefFits)).map(::tupletNumber)
+    }
+
+    /**
+     * A metronome mark ("♩. = 56"): its [note] (named as a SMuFL metronome note), its [dot] if
+     * dotted, the [perMinute] written after "=", and where that text is (its left at [x], its
+     * baseline at [y], [height] tall), in deskewed pixels.
+     */
+    class MetronomeMark(val note: BitmapSymbol, val dot: BitmapSymbol?, val perMinute: Int, val x: Int, val y: Int, val height: Int)
+
+    /**
+     * The metronome marks among [symbols]: a small head (smaller than a staff's) on a stem up, out
+     * of the staves, then "=" (two short strokes one over the other) and digits on the line. The
+     * classifier has no class for them: the note was a head over the staff, the "=" two tenutos and
+     * the digits text, left out, and the music was played at the default tempo (Halleluya, scan:
+     * "♩. = 56" over the first system). Each digit is read by the digit classifier ([read]).
+     */
+    internal fun metronomeMarks(symbols: List<BitmapSymbol>, read: (Blob) -> Classified = readDigit): List<MetronomeMark> =
+        symbols.filter { it.name == "noteheadBlack" || it.name == "noteheadHalf" }.mapNotNull { head ->
+            val b = blobs[head.blob]
+            val parent = blobs.getOrNull(b.parent) ?: return@mapNotNull null
+            if (head.y1 - head.y0 + 1 > METRONOME_HEAD * space) return@mapNotNull null
+            if (parent.stems.size != 1 || parent.y0 > head.y0 - space) return@mapNotNull null
+            if (staves.any { st -> head.centerY >= st.top - 0.5 * space && head.centerY <= st.bottom + 0.5 * space && head.centerX >= st.left && head.centerX <= st.right }) return@mapNotNull null
+            // "=": two short flat strokes, one over the other, right after the note
+            val strokes = blobs.filter { it.pass == 1 && it.y1 - it.y0 + 1 <= EQUALS_STROKE * space && (it.x1 - it.x0 + 1) in (0.6 * space).toInt()..(2 * space).toInt() &&
+                it.x0 > head.x1 && it.x0 - head.x1 <= EQUALS_REACH * space && kotlin.math.abs((it.y0 + it.y1) / 2.0 - head.centerY) <= space }
+            val equals = strokes.flatMap { a -> strokes.filter { c -> c !== a && c.y0 > a.y1 && c.y0 - a.y1 <= 0.8 * space && minOf(a.x1, c.x1) - maxOf(a.x0, c.x0) > 0.5 * (a.x1 - a.x0) }.map { a to it } }
+                .firstOrNull() ?: return@mapNotNull null
+            val eqRight = maxOf(equals.first.x1, equals.second.x1)
+            val eqY = (equals.first.y0 + equals.second.y1) / 2.0
+            // the digits after it, one after the other, as tall as text
+            val digits = mutableListOf<Blob>()
+            var right = eqRight
+            for (d in blobs.filter { it.pass == 1 && it.x0 > eqRight && (it.y1 - it.y0 + 1) in space.toInt()..(2.5 * space).toInt() && kotlin.math.abs((it.y0 + it.y1) / 2.0 - eqY) <= space }.sortedBy { it.x0 }) {
+                if (d.x0 - right > space) break
+                digits += d
+                right = d.x1
+            }
+            val number = digits.takeIf { it.size in 1..3 }?.map { digit(it, read) }?.takeIf { all -> all.all { it.length == 1 && it[0].isDigit() } }
+                ?.joinToString("")?.toInt()?.takeIf { it in 20..300 } ?: return@mapNotNull null
+            // a dot between the note and "=": a speck of ink, a third of a space or less
+            val x0 = head.x1 + 1
+            val x1 = minOf(equals.first.x0, equals.second.x0) - 1
+            val ys = (head.y0 - (0.3 * space).toInt()).coerceAtLeast(0)..(head.y1 + (0.3 * space).toInt()).coerceAtMost(db.height - 1)
+            val ink = (x0..x1.coerceAtMost(db.width - 1)).flatMap { x -> ys.filter { y -> db[x, y] }.map { y -> x to y } }
+            val dot = ink.takeIf { it.isNotEmpty() }?.let { pts ->
+                val (dx0, dx1) = pts.minOf { it.first } to pts.maxOf { it.first }
+                val (dy0, dy1) = pts.minOf { it.second } to pts.maxOf { it.second }
+                BitmapSymbol("metAugmentationDot", dx0, dy0, dx1, dy1, 1.0, head.blob).takeIf { dx1 - dx0 + 1 <= DOT * space && dy1 - dy0 + 1 <= DOT * space }
+            }
+            val flagged = symbols.any { it.name.startsWith("flag") && blobs[it.blob].parent == b.parent }
+            val name = when {
+                head.name == "noteheadHalf" -> "metNoteHalfUp"
+                flagged -> "metNote8thUp"
+                else -> "metNoteQuarterUp"
+            }
+            MetronomeMark(head.copy(name = name), dot, number, minOf(equals.first.x0, equals.second.x0), digits.maxOf { it.y1 }, digits.maxOf { it.y1 } - digits.minOf { it.y0 } + 1)
+        }
+
+    /**
+     * The digit [b] is, read by [read]: the digit classifier, made for time signatures, has no 0 and
+     * reads one a 6 (Halleluya, "♩. = 50" read 56). A "6" whose hole reaches its upper third and
+     * spans half its height at least is a 0: a 6's hole is in its lower half.
+     */
+    private fun digit(b: Blob, read: (Blob) -> Classified): String {
+        val name = read(b).name.removePrefix("timeSig")
+        if (name != "6") return name
+        val height = b.y1 - b.y0 + 1
+        val hole = holeRows(b.mask) ?: return name
+        return if (hole.first <= ZERO_HOLE_TOP * height && hole.last - hole.first + 1 >= 0.5 * height) "0" else name
     }
 
     /**
@@ -778,6 +852,19 @@ class SymbolRules(
 
         /** A time signature digit is at most this wide (in spaces); "12" is 2.6 wide, "8" 1.5. */
         private const val MAX_DIGIT_WIDTH = 2.2
+
+        /** A metronome mark's head is at most this tall (in spaces): smaller than a staff's. */
+        private const val METRONOME_HEAD = 0.85
+
+        /** A stroke of a metronome mark's "=" is at most this thick (in spaces), and starts at most this far right of the note. */
+        private const val EQUALS_STROKE = 0.35
+        private const val EQUALS_REACH = 2.5
+
+        /** A 0's hole starts at most this share of its height down (a 6's, halfway down or lower). */
+        private const val ZERO_HOLE_TOP = 0.35
+
+        /** A metronome mark's dot is at most this wide and tall (in spaces). */
+        private const val DOT = 0.4
 
         val NON_SYMBOLS = setOf("other", "text", "slur", "beam", "composite")
         /** A tie's arc is at least this wide, in spaces. */

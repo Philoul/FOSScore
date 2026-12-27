@@ -44,6 +44,22 @@ class StaffNotesTest {
         assertEquals(listOf("E4", "F4", "F5", "C4"), staff.notes.map { it.pitch.toString() })
     }
 
+    /**
+     * A clef is on a line: the one nearest where it is read, even read a little past the middle of a
+     * space. A treble clef scanned a little high (its line read 1.3 spaces over the bottom line, its
+     * box cut by a rehearsal mark over it) was put on the third line, its step rounded up to the
+     * space first and the space then to the line over it: every note a third low (Halleluya, scan,
+     * measures 77 to 82, E played as C).
+     */
+    @Test
+    fun aClefReadBetweenTwoLinesIsOnTheNearest() {
+        val top = 100.0
+        val clef = glyph("gClef", 55.0, top + 2.7 * space, 7.0, 0.64, 2.7)
+        val staff = read(staffLines(top), listOf(clef, head(100.0, top + 4 * space))).single().single()
+        assertEquals(Clef(Clef.Sign.G, 2), staff.clef)
+        assertEquals(listOf("E4"), staff.notes.map { it.pitch.toString() })
+    }
+
     @Test
     fun pitchesOnABassStaff() {
         val top = 100.0

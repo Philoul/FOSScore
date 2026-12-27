@@ -1340,6 +1340,27 @@ class RhythmsTest {
     }
 
     /**
+     * A dotted quarter, stem up, over the first of six sixteenths beamed stems down, a "3" under
+     * each three: the numbers are the beam's notes' only, the dotted quarter over them is in no
+     * triplet (Halleluya's scan, 107 to 115: the upper voice's dotted quarters read triplets').
+     */
+    @Test
+    fun aThreeOnABeamIsNotTheTripletOfANoteOverIt() {
+        val dotted = head(100.0, top + 0.5 * space)
+        val heads = (0 until 6).map { head(100.0 + it * 3 * space, g4 + space) }
+        val stems = heads.map { stemDown(it) }
+        val beamY = stems[0].y2 - 0.25 * space
+        val beams = listOf(0, 1).map { DrawnLine(stems[0].x1, beamY - it * 0.75 * space, stems[5].x1, beamY - it * 0.75 * space, 0.5 * space) }
+        val measure = read(
+            listOf(dotted, dot(dotted, top + 0.5 * space)) + heads, listOf(stemUp(dotted)) + stems + beams,
+            texts = listOf(number("3", stems[1].x1, stems[0].y2 + 2 * space), number("3", stems[4].x1, stems[0].y2 + 2 * space)),
+        ).single()
+        val durations = measure.events.map { it.event.duration }
+        assertEquals(listOf(Fraction.of(1)), durations.filter { it.dots == 1 }.map { it.tuplet })
+        assertEquals(List(6) { Fraction.of(2, 3) }, durations.filter { it.dots == 0 }.map { it.tuplet })
+    }
+
+    /**
      * Nine sixteenths running down under a sloping beam, a "3" over each three, the numbers in a row
      * at one height: the last stands four spaces over the beam where it is, and is still the
      * triplet of the notes under it (Halleluya's scan, measure 103: only the first three of a run

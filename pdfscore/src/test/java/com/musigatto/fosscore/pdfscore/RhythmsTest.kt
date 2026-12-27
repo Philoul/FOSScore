@@ -1485,4 +1485,31 @@ class RhythmsTest {
         val lower = Rhythms.read(page, systems[1].single()).single()
         assertEquals(listOf(Fraction.ZERO, Fraction.of(1, 6), Fraction.of(1, 4)), onsets(lower))
     }
+
+    /**
+     * A "3" under a beam of sixteenths, stems down, between two staves, touching a head on the
+     * ledger lines over the staff below: it stands at the beam's stems' end, and is the triplet of
+     * the notes on that beam (Halleluya's scan, 106: one triplet of nine read plain sixteenths).
+     */
+    @Test
+    fun aTupletNumberAtStemsEndsIsTheirsThoughAHeadBelowIsNearer() {
+        val lowerTop = top + 13 * space
+        val lowerLines = (0..4).map { DrawnLine(50.0, lowerTop + it * space, 550.0, lowerTop + it * space, 0.5) }
+        val lowerClef = DrawnGlyph("gClef", Box(55.0, lowerTop - 1.5 * space, 55.0 + 2.7 * space, lowerTop + 5.5 * space))
+        val heads = (0 until 3).map { head(100.0 + it * 3 * space, g4) }
+        val after = head(100.0 + 9 * space + 2 * space, g4)
+        val stems = heads.map { stemDown(it) }
+        val beams = listOf(0, 1).map { DrawnLine(stems[0].x1, stems[0].y2 - 0.25 * space - it * 0.75 * space, stems[2].x1, stems[0].y2 - 0.25 * space - it * 0.75 * space, 0.5 * space) }
+        val numberBottom = stems[0].y2 + 2.5 * space
+        val high = head(heads[1].box.left, numberBottom + 0.5 * space)
+        val page = PageDrawing(
+            600.0, 800.0, listOf(clef, lowerClef, high, after) + heads,
+            staffLines + lowerLines + stems + beams + stemDown(after) + stemDown(high) + (1..3).map { ledger(high, lowerTop - it * space) },
+            emptyList(),
+            listOf(number("3", heads[1].box.centerX, numberBottom)),
+        )
+        val systems = StaffNotes.read(page, Staves.find(page))
+        val upper = Rhythms.read(page, systems.first().first()).single()
+        assertEquals(listOf(Fraction.ZERO, Fraction.of(1, 24), Fraction.of(1, 12), Fraction.of(1, 8)), onsets(upper))
+    }
 }

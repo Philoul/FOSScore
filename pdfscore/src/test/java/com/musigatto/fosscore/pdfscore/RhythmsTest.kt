@@ -1307,6 +1307,27 @@ class RhythmsTest {
         assertEquals(listOf(Fraction.ZERO, Fraction.of(1, 6), Fraction.of(1, 4)), onsets(measure))
     }
 
+    /**
+     * A sixteenth rest, then five sixteenths beamed, a "3" under the rest and the first two, one
+     * under the last three, no bracket read: the rest is in the first triplet (Halleluya's scan,
+     * 105: its bracket lost, the rest read a plain sixteenth, the measure a sixteenth long).
+     */
+    @Test
+    fun aRestBeforeABeamIsInTheTripletItsNumberIsCentredOn() {
+        val rest = DrawnGlyph("rest16th", Box(100.0, g4 - space, 100.0 + 1.2 * space, g4 + 2 * space))
+        val heads = (1..5).map { head(100.0 + it * 3 * space, g4) }
+        val after = head(100.0 + 6 * 3 * space + 2 * space, g4)
+        val stems = heads.map { stemDown(it) }
+        val beamY = stems[0].y2 - 0.25 * space
+        val beams = listOf(0, 1).map { DrawnLine(stems[0].x1, beamY - it * 0.75 * space, stems[4].x1, beamY - it * 0.75 * space, 0.5 * space) }
+        val numberY = stems[0].y2 + 2 * space
+        val measure = read(
+            listOf(rest, after) + heads, stems + beams + stemDown(after),
+            texts = listOf(number("3", heads[0].box.centerX, numberY), number("3", heads[3].box.centerX, numberY)),
+        ).single()
+        assertEquals((0..5).map { Fraction.of(it.toLong(), 24) } + Fraction.of(1, 4), onsets(measure))
+    }
+
     /** Three beamed eighths with a "3" over their beam and no bracket. */
     @Test
     fun aThreeOverABeamMakesATriplet() {

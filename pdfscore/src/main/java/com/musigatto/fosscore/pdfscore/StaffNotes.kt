@@ -126,12 +126,57 @@ object StaffNotes {
                         x > reading.staff.left + space && x < reading.staff.right - space
                 }.sorted().fold(mutableListOf<Double>()) { kept, x -> kept.apply { if (none { kotlin.math.abs(it - x) < space }) add(x) } }
             }
-            system.mapIndexed { s, reading ->
+            crossBeamed(page, system.mapIndexed { s, reading ->
                 val clef = clefs[si][s]
                 val drop = dropped.filter { x -> reading.barlines.any { kotlin.math.abs(it - x) < space } }
                 if (reading.clef == clef && missing[s].isEmpty() && drop.isEmpty()) reading
                 else readStaff(systems[si], systems[si].staves[s], clef, missing[s], drop)
+            })
+        }
+    }
+
+    /**
+     * The notes hanging from a beam whose stems are mostly another staff's are that staff's: their
+     * time runs with its notes' (Halleluya's scan, 105: a left hand's run of ten sixteenths, its
+     * last two drawn on the treble staff, read the right hand's). They keep the pitches read where
+     * they are drawn.
+     */
+    private fun crossBeamed(page: PageDrawing, system: List<StaffReading>): List<StaffReading> {
+        if (system.size < 2) return system
+        val space = system.minOf { it.staff.space }
+        val beams = Rhythms.beams(page, space)
+        if (beams.isEmpty()) return system
+        // each note's stem, and the beams it reaches: a sixteenths' two beams, a stem from one
+        // side ending on the near one, from the other crossing it to the far one (Halleluya's scan,
+        // 105: the bass stems on the upper beam, the treble ones on the lower)
+        class OnBeam(val note: StaffNote, val staff: Int, val stem: Double, val beams: List<Int>)
+        val onBeams = system.withIndex().flatMap { (s, reading) ->
+            reading.notes.mapNotNull { note ->
+                val stem = stemOf(note.head.box, page.lines) ?: return@mapNotNull null
+                val top = minOf(stem.y1, stem.y2) - CROSS_BEAM_END * space
+                val bottom = maxOf(stem.y1, stem.y2) + CROSS_BEAM_END * space
+                beams.indices.filter { stem.x1 in beams[it].left - 0.3 * space..beams[it].right + 0.3 * space && beams[it].yAt(stem.x1) in top..bottom }
+                    .takeIf { it.isNotEmpty() }?.let { OnBeam(note, s, stem.x1, it) }
             }
+        }
+        // the beams one stem reaches are one group
+        val stack = IntArray(beams.size) { it }
+        fun root(i: Int): Int = if (stack[i] == i) i else root(stack[i])
+        for (on in onBeams) on.beams.drop(1).forEach { stack[root(it)] = root(on.beams.first()) }
+        val moved = java.util.IdentityHashMap<StaffNote, Int>()
+        for (group in onBeams.groupBy { root(it.beams.first()) }.values) {
+            val stems = group.groupBy { it.staff }.mapValues { (_, on) -> on.map { it.stem }.distinct().size }
+            if (stems.size < 2) continue
+            val most = stems.values.max()
+            val staff = stems.entries.singleOrNull { it.value == most }?.key ?: continue
+            group.filter { it.staff != staff }.forEach { moved[it.note] = staff }
+        }
+        if (moved.isEmpty()) return system
+        return system.mapIndexed { s, reading ->
+            val kept = reading.notes.filter { moved[it] == null }
+            val joined = system.flatMap { other -> other.notes.filter { moved[it] == s } }
+            if (joined.isEmpty() && kept.size == reading.notes.size) reading
+            else reading.copy(notes = (kept + joined).sortedBy { it.head.box.left })
         }
     }
 
@@ -263,6 +308,9 @@ object StaffNotes {
                 box.centerY >= minOf(line.y1, line.y2) - 0.6 * space && box.centerY <= maxOf(line.y1, line.y2) + 0.6 * space
         }
     }
+
+    /** A stem reaches a beam whose middle is this far past its end (spaces): half the beam's thickness, and a scan's gap. */
+    private const val CROSS_BEAM_END = 0.35
 
     /** A tuplet's number stands this close to its notes' stems' end (spaces, across and up or down). */
     private const val TUPLET_STEM_END = 2.5

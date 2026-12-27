@@ -62,7 +62,7 @@ class SymbolRules(
         }
         // or named only what it cannot be (Halleluya's scan, 76: a chord on its stem named a flag)
         val forced = blobs.filter { it.pass == 2 }.map { it.parent }.toSet()
-            .filter { names[it] == "slur" || names[it] == "other" || names[it] == "beam" || it in ruledOut }.toSet()
+            .filter { names[it] == "slur" || names[it] == "other" || names[it] == "beam" || it in ruledOut || stemmedClef(it, names) }.toSet()
         forced.forEach { names[it] = "composite" }
         blobs.forEachIndexed { j, blob ->
             val name = names[j]
@@ -106,6 +106,20 @@ class SymbolRules(
         val left = side(b.x0, stem.x0 - 1) ?: return emptyList()
         val right = side(stem.x1 + 1, b.x1) ?: return emptyList()
         return if (kotlin.math.abs(left.centerY - right.centerY) / space in SECOND_STEP) listOf(left, right) else emptyList()
+    }
+
+    /**
+     * Whether component [i], named a clef, is a chord on its stem: a stem runs over most of its
+     * height ([CLEF_STEM] of it at least) and one of its pieces is a head. A clef's straight strokes
+     * are short (a third of it); a chord a second wide with a head on a ledger line, all on one stem,
+     * looked like a treble clef with an "8" under it (Halleluya's scan, 94: the chord after an
+     * arpeggio read as a clef, and the notes after it an octave and more off).
+     */
+    private fun stemmedClef(i: Int, names: List<String>): Boolean {
+        val b = blobs[i]
+        if (b.pass != 1 || !(names[i].startsWith("gClef") || names[i].startsWith("fClef") || names[i].startsWith("cClef"))) return false
+        val tall = b.stems.any { it.thin && it.y1 - it.y0 + 1 >= CLEF_STEM * (b.y1 - b.y0 + 1) }
+        return tall && blobs.indices.any { j -> blobs[j].pass == 2 && blobs[j].parent == i && names[j].startsWith("notehead") }
     }
 
     /**
@@ -879,6 +893,9 @@ class SymbolRules(
 
         /** Two pieces of a flag side by side are at most this far apart (spaces): the gap a stem taken out leaves. */
         private const val FLAG_PIECE_GAP = 0.3
+
+        /** A component named a clef is a chord when a stem runs over this share of its height. */
+        private const val CLEF_STEM = 0.75
 
         // a second's two heads in one piece: this wide (spaces), each this tall, their centres this far apart
         private val SECOND_WIDTH = 1.8..3.2

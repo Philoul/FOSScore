@@ -857,11 +857,14 @@ object Rhythms {
     /**
      * The stretch of [beam] its tuplet [number] covers: all of it, or, when more than [count]
      * columns of heads hang from it, the [count] next to each other the number stands nearest the
-     * middle of.
+     * middle of. A rest by the beam is a column too: a tuplet may start with it (Halleluya's scan,
+     * 105: a sixteenth rest and two sixteenths under a "3" whose bracket was lost).
      */
     private fun centred(count: Int, number: Box, beam: Beam, reading: StaffReading, space: Double): Tuplet {
         val columns = mutableListOf<MutableList<Box>>()
-        for (head in reading.notes.map { it.head.box }.filter { it.centerX in beam.left - space..beam.right + space }.sortedBy { it.centerX }) {
+        val rests = reading.symbols.filter { it.name.orEmpty().startsWith("rest") }.map { it.box }
+            .filter { it.centerX in beam.left - TUPLET_REST_BEFORE * space..beam.right && abs(it.centerY - beam.yAt(it.centerX)) <= 4 * space }
+        for (head in (reading.notes.map { it.head.box }.filter { it.centerX in beam.left - space..beam.right + space } + rests).sortedBy { it.centerX }) {
             columns.lastOrNull()?.takeIf { abs(it.first().centerX - head.centerX) < 0.5 * space }?.add(head) ?: columns.add(mutableListOf(head))
         }
         if (columns.size <= count) return Tuplet(count, beam.left, beam.right, number.centerX, beam)
@@ -871,6 +874,9 @@ object Rhythms {
     }
 
     private val TUPLET = Regex("^tuplet([0-9])$")
+
+    /** A rest this far before a beam (spaces) may start its tuplet: a note's room. */
+    private const val TUPLET_REST_BEFORE = 3.5
 
     /** A tuplet's number may stand this far past its beam's ends (spaces): on the head beside the end stem. */
     private const val TUPLET_PAST_BEAM = 0.75

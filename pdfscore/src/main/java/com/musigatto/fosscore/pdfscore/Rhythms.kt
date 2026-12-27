@@ -703,9 +703,17 @@ object Rhythms {
             else -> if (draft.box.centerY > middle + 0.5 * space) 2 else 1
         }
         val result = mutableListOf<PlacedEvent>()
-        // the voice with the most events first: the others start where they line up with it
+        // the voices that start the measure first, the one with the most events first: the others
+        // start where they line up with them (Halleluya's scan, 95: the lower voice's rests and
+        // eighths, more events, start under the upper voice's second note, an eighth in)
         val timedBefore = mutableListOf<Pair<Draft, Fraction>>()
-        for ((voice, inVoice) in items.groupBy(::voiceOf).entries.sortedByDescending { it.value.size }) {
+        val byVoice = items.groupBy(::voiceOf)
+        val firstDrafts = byVoice.values.map { inVoice -> inVoice.filter { !it.grace }.minByOrNull { it.x } }
+        fun late(inVoice: List<Draft>): Boolean {
+            val first = inVoice.filter { !it.grace }.minByOrNull { it.x } ?: return false
+            return firstDrafts.any { other -> other != null && other !== first && other.box.right < first.box.left - 0.3 * space }
+        }
+        for ((voice, inVoice) in byVoice.entries.sortedWith(compareBy({ late(it.value) }, { -it.value.size }))) {
             var time = Fraction.ZERO
             val sorted = inVoice.sortedBy { it.x }
             val ratios = java.util.IdentityHashMap<Draft, Fraction>()

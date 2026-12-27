@@ -4,6 +4,7 @@ import com.musigatto.fosscore.pdfscore.Box
 import com.musigatto.fosscore.pdfscore.DrawnGlyph
 import com.musigatto.fosscore.pdfscore.DrawnLine
 import com.musigatto.fosscore.pdfscore.DrawnShape
+import com.musigatto.fosscore.pdfscore.DrawnText
 import com.musigatto.fosscore.pdfscore.PageDrawing
 import com.musigatto.fosscore.pdfscore.Point
 
@@ -70,7 +71,12 @@ object BitmapPage {
         val rules = SymbolRules(page.blobs, page.staves, page.space, page.thickness, page.deskewed, model)
         val prediction = rules.predict(scores(page, model), model.symbols.classes)
         val keep = rules.select(prediction)
-        val symbols = trusted(rules.symbols(prediction, keep))
+        val found = trusted(rules.symbols(prediction, keep))
+        // a metronome mark's note and dot, its "= 56" given as the text a PDF with fonts has
+        val marks = rules.metronomeMarks(found)
+        val notes = marks.associateBy { it.note.blob }
+        val symbols = found.map { notes[it.blob]?.note ?: it } + marks.mapNotNull { it.dot }
+        val texts = marks.map { DrawnText("= ${it.perMinute}", DrawnText.READ_FONT, it.x * scale, (it.y + 1) * scale, it.height * scale) }
         val glyphs = symbols.map { s ->
             DrawnGlyph(s.name, Box(s.x0 * scale, s.y0 * scale, (s.x1 + 1) * scale, (s.y1 + 1) * scale), confidence = s.confidence, font = "bitmap")
         }
@@ -87,7 +93,7 @@ object BitmapPage {
             glyphs = glyphs,
             lines = lines.map { DrawnLine(it.x1 * scale, it.y1 * scale, it.x2 * scale, it.y2 * scale, it.width * scale) },
             shapes = shapes.map { shape -> DrawnShape(shape.points.map { Point(it.x * scale, it.y * scale) }, curved = shape.curved) },
-            texts = emptyList(),
+            texts = texts,
         )
     }
 

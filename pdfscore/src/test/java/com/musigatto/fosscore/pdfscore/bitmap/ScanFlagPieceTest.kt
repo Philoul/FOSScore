@@ -12,10 +12,11 @@ import org.junit.Test
  */
 class ScanFlagPieceTest {
     private val space = 20.0
-    private val classes = listOf("accidentalDoubleFlat", "composite", "flag8thDown", "flag8thUp", "noteheadBlack", "noteheadParenthesisRight")
-    private val composite = doubleArrayOf(0.0, 1.0, 0.0, 0.0, 0.0, 0.0)
-    private val head = doubleArrayOf(0.0, 0.0, 0.0, 0.0, 1.0, 0.0)
-    private val parenthesis = doubleArrayOf(0.0, 0.0, 0.0, 0.0, 0.0, 1.0)
+    private val classes = listOf("accidentalDoubleFlat", "composite", "flag8thDown", "flag8thUp", "noteheadBlack", "noteheadHalf", "noteheadParenthesisRight")
+    private val composite = doubleArrayOf(0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+    private val head = doubleArrayOf(0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0)
+    private val half = doubleArrayOf(0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0)
+    private val parenthesis = doubleArrayOf(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0)
 
     private fun names(blobs: List<Blob>, scores: List<DoubleArray>): List<String> {
         val model = Golden.model
@@ -42,6 +43,46 @@ class ScanFlagPieceTest {
         val piece = Blob(2, 130, 110, 140, 150, InkMask(11, 41), parent = 0)
         val names = names(listOf(note, noteHead, piece), listOf(composite, head, parenthesis))
         assertEquals(listOf("composite", "noteheadBlack", "flag8thUp"), names)
+    }
+
+    /** A stroke [thick] pixels wide from the top right corner of a [w] x [h] mask to its bottom left. */
+    private fun stroke(w: Int, h: Int, thick: Int) = InkMask(w, h).also { m ->
+        for (y in 0 until h) {
+            val x = (w - thick) * (h - 1 - y) / (h - 1)
+            for (dx in 0 until thick) m[x + dx, y] = true
+        }
+    }
+
+    /** An oval ring, a half head, [w] x [h]. */
+    private fun ring(w: Int, h: Int) = InkMask(w, h).also { m ->
+        for (y in 0 until h) for (x in 0 until w) {
+            val u = (x - (w - 1) / 2.0) / (w / 2.0)
+            val v = (y - (h - 1) / 2.0) / (h / 2.0)
+            val r = u * u + v * v
+            m[x, y] = r <= 1.0 && r >= 0.45
+        }
+    }
+
+    /**
+     * A flag's piece a staff line cut, named a half head: no hole, it is a stroke (Halleluya's scan,
+     * measure 98: the right hand's second chord, its flag a half note under it, played a quarter).
+     */
+    @Test
+    fun aSolidPieceNamedAHalfHeadBesideAStemIsItsFlag() {
+        val note = Blob(1, 100, 100, 128, 184, InkMask(29, 85), stems = listOf(Segment(100, 102, 100, 184, true)))
+        val noteHead = Blob(2, 100, 100, 127, 122, InkMask(28, 23), parent = 0)
+        val piece = Blob(2, 109, 140, 125, 158, stroke(17, 19, 5), parent = 0)
+        val names = names(listOf(note, noteHead, piece), listOf(composite, head, half))
+        assertEquals(listOf("composite", "noteheadBlack", "flag8thDown"), names)
+    }
+
+    @Test
+    fun aHollowHalfHeadOnAStemStaysAHead() {
+        val note = Blob(1, 100, 100, 128, 184, InkMask(29, 85), stems = listOf(Segment(100, 102, 100, 184, true)))
+        val noteHead = Blob(2, 100, 100, 127, 122, InkMask(28, 23), parent = 0)
+        val piece = Blob(2, 102, 124, 127, 144, ring(26, 21), parent = 0)
+        val names = names(listOf(note, noteHead, piece), listOf(composite, head, half))
+        assertEquals(listOf("composite", "noteheadBlack", "noteheadHalf"), names)
     }
 
     @Test

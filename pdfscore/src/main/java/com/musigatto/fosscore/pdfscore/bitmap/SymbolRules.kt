@@ -80,12 +80,14 @@ class SymbolRules(
     /**
      * A piece named a parenthesis beside its component's stem ([FLAG_BESIDE_STEM] spaces right of
      * it at most), past the head on the stem, is the note's flag: a parenthesis is never joined to
-     * a stem (Halleluya's scan, 89: eighths' flags named right parentheses). Down when the head is
+     * a stem (Halleluya's scan, 89: eighths' flags named right parentheses). So is one named a half
+     * head with no hole: a stroke (98: a flag's piece a staff line cut off). Down when the head is
      * over it.
      */
     private fun stemFlags(names: MutableList<String>) {
         blobs.forEachIndexed { i, b ->
-            if (b.pass != 2 || !names[i].startsWith("noteheadParenthesis")) return@forEachIndexed
+            val misnamed = names[i].startsWith("noteheadParenthesis") || names[i] == "noteheadHalf" && !hasHole(b.mask)
+            if (b.pass != 2 || !misnamed) return@forEachIndexed
             val parent = blobs.getOrNull(b.parent) ?: return@forEachIndexed
             val cy = (b.y0 + b.y1) / 2.0
             val stem = parent.stems.filter { it.thin }.firstOrNull { s ->
@@ -100,6 +102,28 @@ class SymbolRules(
             }?.let { blobs[it] } ?: return@forEachIndexed
             names[i] = if (head.y1 <= b.y0 + thickness) "flag8thDown" else "flag8thUp"
         }
+    }
+
+    /** Whether [mask] encloses blank: blank its border's blank does not reach, four ways. */
+    private fun hasHole(mask: InkMask): Boolean {
+        val w = mask.width
+        val h = mask.height
+        val reached = BooleanArray(w * h)
+        val queue = ArrayDeque<Int>()
+        fun visit(x: Int, y: Int) {
+            if (x < 0 || y < 0 || x >= w || y >= h || mask[x, y] || reached[y * w + x]) return
+            reached[y * w + x] = true
+            queue.addLast(y * w + x)
+        }
+        for (x in 0 until w) { visit(x, 0); visit(x, h - 1) }
+        for (y in 0 until h) { visit(0, y); visit(w - 1, y) }
+        while (queue.isNotEmpty()) {
+            val p = queue.removeFirst()
+            val x = p % w
+            val y = p / w
+            visit(x - 1, y); visit(x + 1, y); visit(x, y - 1); visit(x, y + 1)
+        }
+        return (0 until w * h).any { !mask.ink[it] && !reached[it] }
     }
 
     /**

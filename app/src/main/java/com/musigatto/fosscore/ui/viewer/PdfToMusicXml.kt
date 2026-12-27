@@ -501,9 +501,10 @@ private fun containsImage(svg: ByteArray): Boolean {
  * row along a sloping beam, or on the head at its end, each take it, notes making no tuplet under
  * a number lose the far end, and on scans a tuplet's number kept by its beamed group); 35: reader
  * 32 of the OCR branch (on scans, a flag whose root was cut off still its stem's); 36: reader 33 of
- * the OCR branch (on scans, a piece beside a stem past its head its flag, whatever it was named).
+ * the OCR branch (on scans, a piece beside a stem past its head its flag, whatever it was named);
+ * 37: reader 34 of the OCR branch (and one named a half head with no hole).
  */
-internal const val READER_VERSION = 36
+internal const val READER_VERSION = 37
 
 /**
  * What this reader stamps on what it reads, and reads again what another stamp is on: its version

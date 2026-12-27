@@ -385,6 +385,37 @@ class RhythmsTest {
         )
     }
 
+    /**
+     * A voice whose first event stands under another voice's second note starts then, even when it
+     * has more events (Halleluya's scan, measure 95: the lower voice's rests and eighths, which
+     * start under the upper voice's G an eighth in, were timed from the measure's start, and the
+     * upper voice lined up with them: the lower voice ran an eighth early).
+     */
+    @Test
+    fun aVoiceStartingUnderAnotherVoicesSecondNoteStartsThen() {
+        val g5 = top - 0.5 * space
+        val first = head(100.0, g5)
+        val firstStem = stemDown(first)
+        val firstFlag = DrawnGlyph("flag8thDown", Box(firstStem.x1, firstStem.y2 - 3 * space, firstStem.x1 + 0.9 * space, firstStem.y2))
+        val second = head(130.0, g5)
+        fun rest(x: Double) = DrawnGlyph("rest8th", Box(x, g4 + 0.5 * space, x + 0.9 * space, bottomLine + 1.5 * space))
+        val rests = listOf(130.5, 170.0, 210.0).map(::rest)
+        val lows = listOf(150.0, 190.0).map { head(it, g4) }
+        val lowStems = lows.map { stemUp(it) }
+        val lowFlags = lowStems.map { DrawnGlyph("flag8thUp", Box(it.x1, it.y2, it.x1 + 0.9 * space, it.y2 + 3 * space)) }
+        val measure = read(
+            listOf(first, firstFlag, second) + rests + lows + lowFlags,
+            listOf(firstStem, stemDown(second)) + lowStems,
+        ).single()
+        val placed = measure.events.sortedBy { it.box.left }.map { it.event.voice to it.event.onset }
+        val upper = placed.first().first
+        assertEquals(listOf(Fraction.ZERO, Fraction.of(1, 8)), placed.filter { it.first == upper }.map { it.second })
+        assertEquals(
+            listOf(Fraction.of(1, 8), Fraction.of(1, 4), Fraction.of(3, 8), Fraction.of(1, 2), Fraction.of(5, 8)),
+            placed.filter { it.first != upper }.map { it.second },
+        )
+    }
+
     /** A fermata over a note or a rest holds it: each gets it. */
     @Test
     fun aFermataIsOnTheNoteOrRestUnderIt() {

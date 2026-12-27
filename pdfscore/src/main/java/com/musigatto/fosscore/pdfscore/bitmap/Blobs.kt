@@ -126,7 +126,7 @@ object Blobs {
                     comps.x0(m) <= comps.x1(n) && x0 <= comps.x1(m) && comps.y0(m) <= comps.y1(n) && y0 <= comps.y1(m)
             }.map { m -> Triple(comps.mask(m, img.width), comps.x0(m) - x0, comps.y0(m) - y0) }
             for ((piece, px0, py0) in hollowStacks(rest, pieces, thin, minArea, space, near)) {
-                for ((m, box) in splitStack(piece, x0 + px0, y0 + py0, space).flatMap { (m, box) -> splitHead(m, box, space) }) {
+                for ((m, box) in splitStack(piece, x0 + px0, y0 + py0, space, thin.map { x0 + (it.x0 + it.x1) / 2.0 }).flatMap { (m, box) -> splitHead(m, box, space) }) {
                     blobs += Blob(2, box[0], box[1], box[2], box[3], m, parent = index)
                 }
             }
@@ -181,7 +181,7 @@ object Blobs {
             val union = InkMask(w, h)
             for ((m, mx0, my0) in members.map { all[it] }) for (y in 0 until m.height) for (x in 0 until m.width) if (m[x, y]) union[mx0 - gx0 + x, my0 - gy0 + y] = true
             // a stack dense enough to cut into heads (a head and the flag curling up to it are not)
-            if (splitStack(union, 0, 0, space).size < 2) out += single else out += Triple(union, gx0, gy0)
+            if (splitStack(union, 0, 0, space, stems.map { (it.x0 + it.x1) / 2.0 - gx0 }).size < 2) out += single else out += Triple(union, gx0, gy0)
         }
         return out
     }
@@ -250,12 +250,59 @@ object Blobs {
     /**
      * A piece as wide as a head, tall and dense (a chord's heads stacked on each other) cut into
      * k horizontal bands, each cropped to its ink; else the piece itself. Boxes are (x0, y0, x1, y1).
+     * The piece is first parted at its thin runs ([TAIL] spaces long at least, [STROKE] wide at
+     * most: a flag's stroke out of the heads): only the first or last part, when a stack along one
+     * of [stems] (their x on the page), is cut, what is over or under it kept whole. Counted in the stack, a flag hanging under it cut it into a
+     * band more than its heads, each across two (Halleluya's scan, 102).
      */
-    private fun splitStack(m: InkMask, x0: Int, y0: Int, space: Double): List<Pair<InkMask, IntArray>> {
+    private fun splitStack(m: InkMask, x0: Int, y0: Int, space: Double, stems: List<Double>): List<Pair<InkMask, IntArray>> {
+        val whole = listOf(m to intArrayOf(x0, y0, x0 + m.width - 1, y0 + m.height - 1))
+        val thin = BooleanArray(m.height) { y -> (0 until m.width).count { m[it, y] } <= STROKE * space }
+        // the parts between thin runs long enough, as row ranges
+        val parts = mutableListOf<IntRange>()
+        var start = 0
+        var y = 0
+        while (y < m.height) {
+            if (!thin[y]) { y++; continue }
+            var end = y
+            while (end + 1 < m.height && thin[end + 1]) end++
+            if (end - y + 1 >= TAIL * space) {
+                if (y > start) parts += start until y
+                start = end + 1
+            }
+            y = end + 1
+        }
+        if (start < m.height) parts += start until m.height
+        if (parts.isEmpty()) return whole
+        if (parts.size == 1 && parts[0] == 0 until m.height) return bands(m, x0, y0, space) ?: whole
+        // a stack at one end, its flag at the other, its stem along its side (a bass clef's curve,
+        // taken for a stem, runs through its parts)
+        for (part in listOf(parts.first(), parts.last()).distinct()) {
+            val (core, box) = crop(m, 0, part.first, m.width - 1, part.last) ?: continue
+            val left = x0 + box[0]
+            val right = left + core.width - 1
+            if (stems.none { minOf(kotlin.math.abs(it - left), kotlin.math.abs(it - right)) <= 0.3 * space }) continue
+            val heads = bands(core, left, y0 + box[1], space) ?: continue
+            val corner = intArrayOf(x0, y0)
+            return listOfNotNull(
+                if (part.first > 0) cut(m, corner, 0, part.first - 1) else null,
+                if (part.last < m.height - 1) cut(m, corner, part.last + 1, m.height - 1) else null,
+            ) + heads
+        }
+        return whole
+    }
+
+    /** A stack's thin end is at most this wide (spaces)... */
+    private const val STROKE = 0.3
+
+    /** ... and this long at least (spaces): a head's rounded end is shorter. */
+    private const val TAIL = 0.25
+
+    /** [m] cut into its stacked heads, or null when it is no stack. */
+    private fun bands(m: InkMask, x0: Int, y0: Int, space: Double): List<Pair<InkMask, IntArray>>? {
         val w = m.width
         val h = m.height
-        val whole = listOf(m to intArrayOf(x0, y0, x0 + w - 1, y0 + h - 1))
-        if (!(space <= w && w <= 1.9 * space && h >= 1.6 * space && m.count().toLong() * 100 > 45L * w * h)) return whole
+        if (!(space <= w && w <= 1.9 * space && h >= 1.6 * space && m.count().toLong() * 100 > 45L * w * h)) return null
         val k = maxOf(2, rnd((h - 1.05 * space) / space) + 1)
         val edges = IntArray(k + 1) { (2 * it * h + k) / (2 * k) }
         val out = mutableListOf<Pair<InkMask, IntArray>>()

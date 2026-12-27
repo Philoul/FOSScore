@@ -499,7 +499,7 @@ private fun containsImage(svg: ByteArray): Boolean {
  * named; 34: and one named a half head with no hole; 35: head-sized pieces stacked on a chord's
  * heads heads, and a chord's flag hanging under its heads no head; 36: a head shared by a dotted
  * and an undotted note written once, the dotted note's head hidden; 37: a clef on the line nearest
- * where it is read, and on scans metronome marks read).
+ * where it is read (an octave clef's line read by its own shape), and on scans metronome marks read).
  */
 internal const val READER_VERSION = 37
 

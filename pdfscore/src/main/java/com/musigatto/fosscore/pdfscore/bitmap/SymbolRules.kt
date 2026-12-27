@@ -62,7 +62,7 @@ class SymbolRules(
         }
         // or named only what it cannot be (Halleluya's scan, 76: a chord on its stem named a flag)
         val forced = blobs.filter { it.pass == 2 }.map { it.parent }.toSet()
-            .filter { names[it] == "slur" || names[it] == "other" || names[it] == "beam" || it in ruledOut }.toSet()
+            .filter { names[it] == "slur" || names[it] == "other" || names[it] == "beam" || it in ruledOut || stemmedClef(it, names) }.toSet()
         forced.forEach { names[it] = "composite" }
         blobs.forEachIndexed { j, blob ->
             val name = names[j]
@@ -72,10 +72,54 @@ class SymbolRules(
                 names[j] = "other"
             }
         }
+        // a second's heads on a component's only stem are no beam: a beam joins two stems
+        blobs.forEachIndexed { j, b ->
+            if (names[j] == "beam" && b.pass == 2 && blobs.getOrNull(b.parent)?.stems?.count { it.thin } == 1 && secondHeads(j).isNotEmpty()) names[j] = "other"
+        }
         stackedHeads(names)
         stemFlags(names)
         undottedFermatas(names)
         return Prediction(names, confidences)
+    }
+
+    /**
+     * The two heads of a second in piece [i] of a stemmed component, or none: a piece two heads
+     * wide ([SECOND_WIDTH] spaces), its stem through its middle, with a head on each side of it
+     * ([SECOND_HEAD] spaces tall, half a head wide at least) a step apart (their centres
+     * [SECOND_STEP] spaces apart). The heads of a second touch across the stem, and the classifier,
+     * which knows heads one by one, named them a beam (Halleluya's scan, 94).
+     */
+    private fun secondHeads(i: Int): List<BitmapSymbol> {
+        val b = blobs[i]
+        val parent = blobs.getOrNull(b.parent) ?: return emptyList()
+        if (b.pass != 2 || (b.x1 - b.x0 + 1) / space !in SECOND_WIDTH) return emptyList()
+        val stem = parent.stems.firstOrNull { st ->
+            val x = (st.x0 + st.x1) / 2.0
+            st.thin && x > b.x0 + 0.3 * (b.x1 - b.x0) && x < b.x1 - 0.3 * (b.x1 - b.x0) && st.y0 <= b.y1 && st.y1 >= b.y0
+        } ?: return emptyList()
+        fun side(from: Int, to: Int): BitmapSymbol? {
+            val cols = (from..to).filter { x -> x - b.x0 in 0 until b.mask.width && (0 until b.mask.height).any { b.mask[x - b.x0, it] } }
+            val rows = (0 until b.mask.height).filter { y -> (from..to).count { x -> x - b.x0 in 0 until b.mask.width && b.mask[x - b.x0, y] } >= 0.3 * space }
+            if (cols.size < 0.5 * space || rows.isEmpty() || (rows.last() - rows.first() + 1) / space !in SECOND_HEAD) return null
+            return BitmapSymbol("noteheadBlack", cols.first(), b.y0 + rows.first(), cols.last(), b.y0 + rows.last(), 0.5, i)
+        }
+        val left = side(b.x0, stem.x0 - 1) ?: return emptyList()
+        val right = side(stem.x1 + 1, b.x1) ?: return emptyList()
+        return if (kotlin.math.abs(left.centerY - right.centerY) / space in SECOND_STEP) listOf(left, right) else emptyList()
+    }
+
+    /**
+     * Whether component [i], named a clef, is a chord on its stem: a stem runs over most of its
+     * height ([CLEF_STEM] of it at least) and one of its pieces is a head. A clef's straight strokes
+     * are short (a third of it); a chord a second wide with a head on a ledger line, all on one stem,
+     * looked like a treble clef with an "8" under it (Halleluya's scan, 94: the chord after an
+     * arpeggio read as a clef, and the notes after it an octave and more off).
+     */
+    private fun stemmedClef(i: Int, names: List<String>): Boolean {
+        val b = blobs[i]
+        if (b.pass != 1 || !(names[i].startsWith("gClef") || names[i].startsWith("fClef") || names[i].startsWith("cClef"))) return false
+        val tall = b.stems.any { it.thin && it.y1 - it.y0 + 1 >= CLEF_STEM * (b.y1 - b.y0 + 1) }
+        return tall && blobs.indices.any { j -> blobs[j].pass == 2 && blobs[j].parent == i && names[j].startsWith("notehead") }
     }
 
     /**
@@ -223,7 +267,7 @@ class SymbolRules(
         } + wavy.map { i ->
             val b = blobs[i]
             BitmapSymbol(WAVY_LINE, b.x0, b.y0, b.x1, b.y1, 1.0, i)
-        }
+        } + keep.filter { prediction.names[it] == "other" }.flatMap(::secondHeads)
         return arpeggios(timeSignatures(flags(rests(context(named)), prediction)).filter(::clefFits)).map(::tupletNumber)
     }
 
@@ -546,13 +590,55 @@ class SymbolRules(
             val stem = stems.minWithOrNull(
                 compareBy<Segment>({ kotlin.math.abs((it.x0 + it.x1) / 2.0 - flag.x0) }, { it.x0 }, { it.x1 }, { it.y0 }, { it.y1 }),
             )
+            val down = !s.name.endsWith("Up")
+            var whole = union(parts.map { blobs[it] })
+            tipHead(whole, down)?.let { rows ->
+                // a head the flag's tip touches: a head of its own, and the flag without it
+                val headY0 = if (down) flag.y0 else flag.y1 - rows + 1
+                val inked = (0 until whole.width).filter { x -> (0 until rows).any { r -> whole[x, if (down) r else whole.height - 1 - r] } }
+                out += BitmapSymbol("noteheadBlack", flag.x0 + inked.first(), headY0, flag.x0 + inked.last(), headY0 + rows - 1, flag.confidence, s.blob)
+                whole = rowsOf(whole, if (down) rows until whole.height else 0 until whole.height - rows)
+                flag = if (down) flag.copy(y0 = flag.y0 + rows) else flag.copy(y1 = flag.y1 - rows)
+            }
             stem?.let {
                 // counted on the whole flag: a curve's piece alone is crossed twice by a column
-                val hooks = minOf(hooks(union(parts.map { blobs[it] })), 3)
-                flag = flag.copy(name = FLAG_NAMES[hooks - 1] + if (s.name.endsWith("Up")) "Up" else "Down")
+                val hooks = minOf(hooks(whole), 3)
+                flag = flag.copy(name = FLAG_NAMES[hooks - 1] + if (down) "Down" else "Up")
             }
             out += flag
         }
+        return out
+    }
+
+    /**
+     * The rows of a head at a flag's tip (its top when the flag hangs down, its bottom when up), or
+     * null: a row a space wide within [TIP_HEAD_REACH] spaces of the tip, and the rows from the tip
+     * to the first past it whose longest ink run is under [TIP_HEAD_ROW] spaces, together a head's
+     * height ([TIP_HEAD_HEIGHT]), with a flag's length ([TIP_HEAD_FLAG] spaces) of ink left past them. A flag's tip is a thin tail: so wide a block is
+     * a head its curl touches (Halleluya's scan, 97: a chord's low head joined to its eighth's flag
+     * was read a second hook, and the note a sixteenth without that head).
+     */
+    private fun tipHead(mask: InkMask, down: Boolean): Int? {
+        fun run(y: Int): Int {
+            var best = 0
+            var n = 0
+            for (x in 0 until mask.width) {
+                n = if (mask[x, y]) n + 1 else 0
+                best = maxOf(best, n)
+            }
+            return best
+        }
+        val rows = (0 until mask.height).map { if (down) it else mask.height - 1 - it }
+        val wide = rows.indexOfFirst { run(it) >= space }
+        if (wide < 0 || wide > TIP_HEAD_REACH * space) return null
+        val end = (wide until rows.size).firstOrNull { run(rows[it]) < TIP_HEAD_ROW * space } ?: return null
+        return end.takeIf { end / space in TIP_HEAD_HEIGHT && mask.height - end >= TIP_HEAD_FLAG * space }
+    }
+
+    /** The rows [range] of [mask], as an image of their own. */
+    private fun rowsOf(mask: InkMask, range: IntRange): InkMask {
+        val out = InkMask(mask.width, range.last - range.first + 1)
+        for (y in range) for (x in 0 until mask.width) if (mask[x, y]) out[x, y - range.first] = true
         return out
     }
 
@@ -807,6 +893,20 @@ class SymbolRules(
 
         /** Two pieces of a flag side by side are at most this far apart (spaces): the gap a stem taken out leaves. */
         private const val FLAG_PIECE_GAP = 0.3
+
+        /** A component named a clef is a chord when a stem runs over this share of its height. */
+        private const val CLEF_STEM = 0.75
+
+        // a second's two heads in one piece: this wide (spaces), each this tall, their centres this far apart
+        private val SECOND_WIDTH = 1.8..3.2
+        private val SECOND_HEAD = 0.7..1.4
+        private val SECOND_STEP = 0.3..0.8
+
+        // a head at a flag's tip: rows this wide at least (spaces), a space wide this near the tip, this tall together, and this much flag past them
+        private const val TIP_HEAD_ROW = 0.5
+        private const val TIP_HEAD_REACH = 0.5
+        private val TIP_HEAD_HEIGHT = 0.7..1.4
+        private const val TIP_HEAD_FLAG = 1.5
 
         /** The name of an arpeggio's wavy line. */
         const val WAVY_LINE = "wiggleArpeggiatoUp"

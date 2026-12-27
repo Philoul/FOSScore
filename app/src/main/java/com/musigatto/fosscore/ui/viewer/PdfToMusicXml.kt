@@ -496,9 +496,9 @@ private fun containsImage(svg: ByteArray): Boolean {
  * beam, or past its end, each take it, notes making no tuplet under a number lose the far end, and
  * on scans a tuplet's number kept by its beamed group; 32: on scans, a flag whose root was cut off
  * still its stem's; 33: on scans, a piece beside a stem past its head its flag, whatever it was
- * named).
+ * named; 34: and one named a half head with no hole).
  */
-internal const val READER_VERSION = 33
+internal const val READER_VERSION = 34
 
 /**
  * What this reader stamps on what it reads, and reads again what another stamp is on: its version

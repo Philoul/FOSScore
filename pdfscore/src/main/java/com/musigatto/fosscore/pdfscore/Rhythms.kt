@@ -293,8 +293,10 @@ object Rhythms {
                 .minByOrNull { abs(it.x1 - head.right) }
             val down = touching.filter { abs(it.x1 - head.left) < 0.35 * space && maxOf(it.y1, it.y2) > head.centerY + space }
                 .minByOrNull { abs(it.x1 - head.left) }
+            // else the stem it leaves its way, before the nearest: another voice's stem down may end
+            // on it, at its left side, its own going on down from there (Mistral gagnant's scan, 33)
             val chosen = if (up != null && down != null && up !== down) listOf(up, down)
-            else listOfNotNull(touching.minByOrNull { minOf(abs(it.x1 - head.right), abs(it.x1 - head.left)) })
+            else listOfNotNull(up ?: down ?: touching.minByOrNull { minOf(abs(it.x1 - head.right), abs(it.x1 - head.left)) })
             if (chosen.isEmpty()) stemless.add(note) else chosen.forEach { byStem.getOrPut(it) { mutableListOf() } += note }
         }
         // A black or half head has a stem: one too far from it (a scan's head read from a piece a

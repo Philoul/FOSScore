@@ -221,6 +221,25 @@ class RhythmsTest {
         assertEquals(listOf(NoteType.EIGHTH, NoteType.EIGHTH), types(measure))
     }
 
+    /**
+     * Two voices' stems down drawn end to end: the upper note's stem down to the lower note's head,
+     * the lower note's from it on to its beam. The lower head's stem is the one it leaves down, not
+     * the one ending on it (Mistral gagnant's scan, 33: an eighth read a quarter, stem up).
+     */
+    @Test
+    fun aHeadUnderAnotherVoicesStemDownTakesTheStemItLeavesDown() {
+        val upper = head(100.0, top + 0.5 * space)
+        val lower = listOf(head(100.0, g4), head(115.0, g4))
+        val upperStem = DrawnLine(upper.box.left, upper.box.centerY, upper.box.left, g4 - 0.25 * space, 0.5)
+        val stems = lower.map { stemDown(it) }
+        val end = stems[0].y2
+        val beam = DrawnLine(stems[0].x1, end - 0.25 * space, stems[1].x1, end - 0.25 * space, 0.5 * space)
+        val measure = read(listOf(upper) + lower + dot(upper, upper.box.centerY), listOf(upperStem) + stems + beam).single()
+        val byPitch = measure.events.flatMap { e -> (e.event as Chord).pitches.map { it.toString() to e.event } }
+        assertEquals(listOf("E5" to NoteType.QUARTER, "G4" to NoteType.EIGHTH, "G4" to NoteType.EIGHTH), byPitch.map { it.first to it.second.duration.type })
+        assertEquals(listOf(Stem.DOWN, Stem.DOWN, Stem.DOWN), byPitch.map { (it.second as Chord).stem })
+    }
+
     @Test
     fun aSlantingBeamIsAFourCorneredShape() {
         val low = head(100.0, g4)

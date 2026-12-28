@@ -40,8 +40,12 @@ class PageAnalysis(
  * are pixels x 72 / dpi.
  */
 object BitmapPage {
-    /** The page drawing of [gray] scanned at [dpi], its symbols named by [model]. */
-    fun read(gray: GrayImage, dpi: Double, model: OmrModel): PageDrawing = draw(analyse(gray), dpi, model)
+    /**
+     * The page drawing of [gray] scanned at [dpi], its symbols named by [model]; the digits of its
+     * metronome marks read as text by [readText] when it is given (a picture of them, ink on white).
+     */
+    fun read(gray: GrayImage, dpi: Double, model: OmrModel, readText: ((InkMask) -> String?)? = null): PageDrawing =
+        draw(analyse(gray), dpi, model, readText)
 
     /** Every stage up to the blobs (SPEC 2-8). */
     fun analyse(gray: GrayImage): PageAnalysis {
@@ -66,14 +70,14 @@ object BitmapPage {
         page.blobs.map { model.symbols.scores(Features.of(it.mask, page.space, model.thresholds)) }
 
     /** The page drawing of an analysed page (SPEC 11-12). */
-    fun draw(page: PageAnalysis, dpi: Double, model: OmrModel): PageDrawing {
+    fun draw(page: PageAnalysis, dpi: Double, model: OmrModel, readText: ((InkMask) -> String?)? = null): PageDrawing {
         val scale = 72.0 / dpi
         val rules = SymbolRules(page.blobs, page.staves, page.space, page.thickness, page.deskewed, model)
         val prediction = rules.predict(scores(page, model), model.symbols.classes)
         val keep = rules.select(prediction)
         val found = trusted(rules.symbols(prediction, keep))
         // a metronome mark's note and dot, its "= 56" given as the text a PDF with fonts has
-        val marks = rules.metronomeMarks(found)
+        val marks = rules.metronomeMarks(found, readText = readText)
         val notes = marks.associateBy { it.note.blob }
         val symbols = found.map { notes[it.blob]?.note ?: it } + marks.mapNotNull { it.dot }
         val texts = marks.map { DrawnText("= ${it.perMinute}", DrawnText.READ_FONT, it.x * scale, (it.y + 1) * scale, it.height * scale) }

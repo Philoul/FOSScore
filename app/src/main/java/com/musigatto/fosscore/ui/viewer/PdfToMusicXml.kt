@@ -32,6 +32,7 @@ import com.musigatto.fosscore.pdfscore.Staves
 import com.musigatto.fosscore.pdfscore.SymbolClassifier
 import com.musigatto.fosscore.pdfscore.bitmap.BitmapPage
 import com.musigatto.fosscore.pdfscore.bitmap.GrayImage
+import com.musigatto.fosscore.pdfscore.bitmap.InkMask
 import com.musigatto.fosscore.pdfscore.bitmap.OmrModel
 import com.musigatto.fosscore.pdfscore.music.Chord
 import com.musigatto.fosscore.score.MusicXmlPages
@@ -372,6 +373,18 @@ private suspend fun readOutlineText(
     return OutlineText.withLyrics(OutlineText.withTexts(page, read), lyrics)
 }
 
+/**
+ * The digits of a scan's metronome mark ([ink], the page's pixels around them, drawn at [dpi]) read
+ * by Tesseract: the digit classifier, made for time signatures, reads text digits badly (Halleluya
+ * m121, "♩. = 42" lost). The reader is started only when a page has such a mark; null when it
+ * cannot be, the classifier then reads them.
+ */
+private fun scanDigits(context: Context, ink: InkMask, dpi: Double): String? {
+    val reader = Ocr.get(context) ?: return null
+    val pixels = ByteArray(ink.width * ink.height) { i -> if (ink.ink[i]) 0 else -1 }
+    return reader.readLine(GrayCrop(ink.width, ink.height, pixels), dpi.toInt(), TextKind.DIGITS)
+}
+
 /** The model that names a scan's symbols, shipped in :pdfscore's resources. */
 private object ScanModel {
     @Volatile
@@ -517,9 +530,10 @@ private fun containsImage(svg: ByteArray): Boolean {
  * line ending at a barline after its staff's last note, a tuplet number beside its group its
  * tuplet's, crossed voices set right, on scans a slur-named beam a beam and a flag kept with its
  * heads; 46: reader 34 of the play-pdf branch (a tempo mark from where its text starts along the
- * measure, a tuplet starting with a rest written in its beam)).
+ * measure, a tuplet starting with a rest written in its beam); 47: reader 44 of the OCR branch (on
+ * scans, a metronome mark's digits read by Tesseract)).
  */
-internal const val READER_VERSION = 46
+internal const val READER_VERSION = 47
 
 /**
  * What this reader stamps on what it reads, and reads again what another stamp is on: its version
@@ -584,7 +598,8 @@ internal suspend fun convertPdfToMusicXml(
                     val t3 = SystemClock.elapsedRealtime()
                     scanned++
                     withContext(work()) {
-                        BitmapPage.read(GrayImage(gray.width, gray.height, gray.pixels), dpi, model)
+                        // the digits of its metronome marks read as text, by Tesseract
+                        BitmapPage.read(GrayImage(gray.width, gray.height, gray.pixels), dpi, model) { ink -> scanDigits(context, ink, dpi) }
                     }.also {
                         Log.i(LOG_TAG, "page $index: scan ${gray.width}x${gray.height} drawn in ${t3 - t2} ms, read in ${SystemClock.elapsedRealtime() - t3} ms")
                     }

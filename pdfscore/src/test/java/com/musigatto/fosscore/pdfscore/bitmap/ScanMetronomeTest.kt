@@ -1,6 +1,7 @@
 package com.musigatto.fosscore.pdfscore.bitmap
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 
@@ -53,15 +54,40 @@ class ScanMetronomeTest {
         return listOf(note, head) + strokes + digits
     }
 
-    private fun marks(blobs: List<Blob>, db: InkMask): List<SymbolRules.MetronomeMark> {
+    /** The digits as the classifier reads them, left to right: "56". */
+    private val fiftySix = { b: Blob -> Classified(if (b.x0 < 200) "timeSig5" else "timeSig6", 0.9) }
+
+    private fun marks(
+        blobs: List<Blob>,
+        db: InkMask,
+        read: (Blob) -> Classified = fiftySix,
+        readText: ((InkMask) -> String?)? = null,
+    ): List<SymbolRules.MetronomeMark> {
         val model = Golden.model
         assumeTrue(model != null)
         val rules = SymbolRules(blobs, emptyList(), space, 2.0, db, model!!)
         val head = blobs[1]
         val symbols = listOf(BitmapSymbol("noteheadBlack", head.x0, head.y0, head.x1, head.y1, 0.6, 1))
-        // the digits as the classifier reads them, left to right
-        val read = { b: Blob -> Classified(if (b.x0 < 200) "timeSig5" else "timeSig6", 0.9) }
-        return rules.metronomeMarks(symbols, read)
+        return rules.metronomeMarks(symbols, read, readText)
+    }
+
+    /**
+     * A tempo's digits are text, and the digit classifier, made for time signatures, reads them
+     * badly (Halleluya m121, "♩. = 42": its 4 read as no digit, the mark lost). Given a reader of
+     * text, the digits' picture is read by it; the classifier reads them when it reads no number.
+     */
+    @Test
+    fun aMarksDigitsAreReadAsTextWhenAReaderIsGiven() {
+        val noDigit = { _: Blob -> Classified("timeSigCommon", 0.9) }
+        val pictures = mutableListOf<InkMask>()
+        val mark = marks(mark(headHeight = 14), InkMask(400, 200), noDigit) { pictures += it; "42" }.single()
+        assertEquals(42, mark.perMinute)
+        // the picture holds both digits (x 183 to 227) and a margin around them
+        assertTrue(pictures.single().width in 45..70)
+        // without a reader, no digit: no mark
+        assertEquals(0, marks(mark(headHeight = 14), InkMask(400, 200), noDigit).size)
+        // the reader reading no number: the classifier's digits
+        assertEquals(56, marks(mark(headHeight = 14), InkMask(400, 200)) { "" }.single().perMinute)
     }
 
     @Test

@@ -1364,6 +1364,23 @@ class RhythmsTest {
     }
 
     /**
+     * Four eighths beamed, stems up, a "4" under the heads by the last one (a page number at the
+     * foot of the page, Né en 17 à Leidenstadt, read without its font, page 4): far from the
+     * middle of the eighths, it is no number of theirs; they stay plain eighths.
+     */
+    @Test
+    fun aNumberBesideAGroupOffItsMiddleIsNotItsTuplets() {
+        val heads = (0 until 4).map { head(100.0 + it * 4 * space, g4) }
+        val stems = heads.map { stemUp(it) }
+        val beams = listOf(flatBeamUp(stems[0].x1, stems[3].x1, stems[0].y2, 0))
+        val measure = read(
+            heads, stems + beams,
+            texts = listOf(number("4", heads[3].box.centerX - space, g4 + 2.5 * space)),
+        ).single()
+        assertEquals((0 until 4).map { Fraction.of(it.toLong(), 8) }, onsets(measure))
+    }
+
+    /**
      * An eighth, three sixteenths and an eighth beamed, stems up, a "3" under the heads of the
      * sixteenths, its bracket not read (a scan): the three are a triplet (Halleluya's scan, 118:
      * the right hand's triplets, numbered on their heads' side, read plain sixteenths).

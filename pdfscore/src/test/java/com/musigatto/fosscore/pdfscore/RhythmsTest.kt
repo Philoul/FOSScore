@@ -1603,4 +1603,39 @@ class RhythmsTest {
         val upper = Rhythms.read(page, systems.first().first()).single()
         assertEquals(listOf(Fraction.ZERO, Fraction.of(1, 24), Fraction.of(1, 12), Fraction.of(1, 8)), onsets(upper))
     }
+
+    /**
+     * A "3" under a beam of sixteenths, stems down, between two staves, over a chord of the staff
+     * below whose stem goes down from its top head: the chord's stem ends at its beam, far under
+     * it, not at its top head, which a low head of the chord is further from than from the stem's
+     * other end (Halleluya's scan, 117: the right hand's "3" went to the left hand, as near the top
+     * of its chord's stem as the beam's stems' ends over it, and the right hand's triplet was read
+     * as three sixteenths).
+     */
+    @Test
+    fun aChordsStemEndsWhereItLeavesItsHeadsNotAtItsTopHead() {
+        val lowerTop = top + 13 * space
+        val lowerLines = (0..4).map { DrawnLine(50.0, lowerTop + it * space, 550.0, lowerTop + it * space, 0.5) }
+        val lowerClef = DrawnGlyph("gClef", Box(55.0, lowerTop - 1.5 * space, 55.0 + 2.7 * space, lowerTop + 5.5 * space))
+        val heads = (0 until 3).map { head(100.0 + it * 3 * space, g4) }
+        val after = head(100.0 + 9 * space + 2 * space, g4)
+        val stems = heads.map { stemDown(it) }
+        val beams = listOf(0, 1).map { DrawnLine(stems[0].x1, stems[0].y2 - 0.25 * space - it * 0.75 * space, stems[2].x1, stems[0].y2 - 0.25 * space - it * 0.75 * space, 0.5 * space) }
+        // the number's middle 1.26 spaces under the beam's stems' end
+        val numberBottom = stems[0].y2 + 1.26 * space + 0.7 * space
+        // the chord under it: its top head 1.14 spaces under the number's middle, a head on the
+        // ledger line over the staff, its stem down from the top head past the staff's top line
+        val topHead = head(heads[1].box.left, stems[0].y2 + 2.4 * space)
+        val lowHead = head(heads[1].box.left, lowerTop - space)
+        val chordStem = DrawnLine(topHead.box.left, topHead.box.centerY, topHead.box.left, lowerTop + 2 * space, 0.5)
+        val page = PageDrawing(
+            600.0, 800.0, listOf(clef, lowerClef, topHead, lowHead, after) + heads,
+            staffLines + lowerLines + stems + beams + stemDown(after) + chordStem + (1..4).map { ledger(topHead, lowerTop - it * space) },
+            emptyList(),
+            listOf(number("3", heads[1].box.centerX, numberBottom)),
+        )
+        val systems = StaffNotes.read(page, Staves.find(page))
+        val upper = Rhythms.read(page, systems.first().first()).single()
+        assertEquals(listOf(Fraction.ZERO, Fraction.of(1, 24), Fraction.of(1, 12), Fraction.of(1, 8)), onsets(upper))
+    }
 }

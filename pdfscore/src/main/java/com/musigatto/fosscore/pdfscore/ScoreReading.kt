@@ -243,7 +243,7 @@ object ScoreReader {
         val header = first?.let { header(pages[0], it) } ?: Header()
         val named = first?.takeIf { it.staves.size == parts.sumOf { p -> p.staves } }?.let { named(parts, pages[0], it) } ?: parts
         // the chord symbols weighed against the music under them, once its notes are all read
-        return ScoreReading(named, ChordFit.fit(tiedAlterations(fitVoices(drawnStarts(crossStaffStarts(measures, parts))))), header)
+        return ScoreReading(named, ChordFit.fit(tiedAlterations(fitVoices(drawnStarts(crossStaffStarts(tupletNormals(measures), parts))))), header)
     }
 
     /** The staves of [systems] that may sing: all but a keyboard's left hand (the lower staff of a brace). */
@@ -309,6 +309,57 @@ object ScoreReader {
                 })
             })
         }
+    }
+
+    /**
+     * The [measures] with a tuplet of five notes or more taking the time that makes its voice fill
+     * its measure: ten notes may take the time of eight or of six (a dotted beat's), and the number
+     * does not say which (Halleluya's scan, 105: ten sixteenths over a dotted quarter, read in the
+     * time of eight, the left hand an eighth too long).
+     */
+    internal fun tupletNormals(measures: List<ScoreMeasure>): List<ScoreMeasure> = measures.map { measure ->
+        val length = measure.staves.firstNotNullOfOrNull { it.time }?.measureLength ?: return@map measure
+        measure.copy(staves = measure.staves.map { staff ->
+            var events = staff.events
+            for ((_, inVoice) in staff.events.groupBy { it.event.voice }) {
+                val timed = inVoice.filter { (it.event as? Chord)?.grace != true }.sortedBy { it.event.onset }
+                val end = timed.maxOfOrNull { it.event.onset + it.event.duration.length } ?: continue
+                if (end == length) continue
+                // the voice's one tuplet run of five or more
+                val run = timed.filter { it.event.duration.tuplet != Fraction.of(1) }
+                val ratio = run.map { it.event.duration.tuplet }.distinct().singleOrNull() ?: continue
+                val written = run.map { it.event.duration.copy(tuplet = Fraction.of(1)).length }
+                val unit = written.minOrNull() ?: continue
+                val total = written.fold(Fraction.ZERO) { sum, it -> sum + it } * Fraction.of(unit.denominator, unit.numerator)
+                if (total.denominator != 1L || total.numerator < 5) continue
+                val count = total.numerator
+                val normal = ratio * Fraction.of(count)
+                // the other times such a tuplet takes: a power of two, or three times one, between half its notes and all
+                val other = (1..6).flatMap { listOf(1L shl it, 3L shl (it - 1)) }.distinct()
+                    .filter { it * 2 >= count && it < count && Fraction.of(it) != normal }
+                    .map { Fraction.of(it, count) }
+                    .firstOrNull { candidate -> end + run.fold(Fraction.ZERO) { sum, e -> sum + e.event.duration.copy(tuplet = candidate).length - e.event.duration.length } == length }
+                    ?: continue
+                // the run's notes again one after the other, the notes after it moved by the difference
+                val first = run.first().event.onset
+                val last = run.last().event.onset + run.last().event.duration.length
+                var at = first
+                val retimed = java.util.IdentityHashMap<PlacedEvent, PlacedEvent>()
+                for (e in run) {
+                    val duration = e.event.duration.copy(tuplet = other)
+                    retimed[e] = e.copy(event = when (val event = e.event) {
+                        is Chord -> event.copy(onset = at, duration = duration)
+                        is Rest -> event.copy(onset = at, duration = duration)
+                    })
+                    at += duration.length
+                }
+                val by = at - last
+                events = events.map { e ->
+                    retimed[e] ?: if (e.event.voice == run.first().event.voice && e.event.onset >= last) e.copy(event = shifted(e.event, by)) else e
+                }
+            }
+            staff.copy(events = events)
+        })
     }
 
     /**

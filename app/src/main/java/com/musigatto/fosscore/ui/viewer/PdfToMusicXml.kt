@@ -289,6 +289,17 @@ private const val SCAN_MAX_WIDTH = 2480.0
 /** The resolution a page [width] points wide is drawn at to be read as a scan. */
 internal fun scanDpi(width: Double): Double = if (width > 0) minOf(SCAN_DPI, SCAN_MAX_WIDTH * 72 / width) else SCAN_DPI
 
+/** The most pixels a scanned page is drawn into to be read: one and a half A4 pages at 300 dpi (the Tab 3's memory). */
+internal const val SCAN_MAX_PIXELS = 1.5 * 2480 * 3508
+
+/**
+ * The resolution a scanned page [width] x [height] points, drawn first at [first] dpi with a staff
+ * space of [space] pixels, is read at: the one giving its staves the size the reader is made for
+ * ([BitmapPage.readDpi]), within [SCAN_MAX_PIXELS].
+ */
+internal fun scanReadDpi(width: Double, height: Double, first: Double, space: Double): Double =
+    minOf(BitmapPage.readDpi(first, space), if (width > 0 && height > 0) 72 * kotlin.math.sqrt(SCAN_MAX_PIXELS / (width * height)) else first)
+
 /**
  * Whether a page is a picture of music (a scan), read by its pixels: it holds an image, and no
  * staff is drawn by its lines (a scan may carry a few: a frame, a text layer, a stamp).
@@ -366,9 +377,10 @@ private fun containsImage(svg: ByteArray): Boolean {
  * beside its group its tuplet's, crossed voices set right, on scans a slur-named beam a beam and a
  * flag kept with its heads; 34: a tempo mark from where its text starts along the measure; 35: a
  * stem ends where it leaves its heads; 36: on scans, a hollowless half head stacked against another
- * head a head, a head's stem the one it leaves its way).
+ * head a head, a head's stem the one it leaves its way; 37: a scan read at the dpi its staff space
+ * asks for).
  */
-internal const val READER_VERSION = 36
+internal const val READER_VERSION = 37
 
 /**
  * What this reader stamps on what it reads, and reads again what another stamp is on: its version
@@ -424,16 +436,25 @@ internal suspend fun convertPdfToMusicXml(
                 isScan(svg, raw) -> {
                     // a picture: drawn in gray and read by its pixels
                     val model = withContext(Dispatchers.IO) { ScanModel.get() } ?: continue
-                    // a page larger than A4 (a scan saved on A3) is drawn as wide as an A4 one: the staves
-                    // come out the size the reader is made for, in half the pixels
-                    val dpi = scanDpi(raw.width)
-                    val gray = lock { withContext(work()) { doc.pageGray(index, dpi) } } as? MuPdfDoc.GrayPage ?: continue
+                    // drawn first as an A4 page at 300 dpi would be (a page larger than A4, as wide as
+                    // one), then again if its staff space asks for another dpi: the staves the size
+                    // the reader is made for, whatever the paper and the scan's own resolution
+                    val first = scanDpi(raw.width)
+                    val drawn = lock { withContext(work()) { doc.pageGray(index, first) } } as? MuPdfDoc.GrayPage ?: continue
+                    val space = withContext(work()) { BitmapPage.spaceOf(GrayImage(drawn.width, drawn.height, drawn.pixels)) }
+                    val dpi = scanReadDpi(raw.width, raw.height, first, space)
+                    val gray = if (dpi == first) drawn
+                    else lock { withContext(work()) { doc.pageGray(index, dpi) } } as? MuPdfDoc.GrayPage ?: continue
                     val t3 = SystemClock.elapsedRealtime()
                     scanned++
                     withContext(work()) {
                         BitmapPage.read(GrayImage(gray.width, gray.height, gray.pixels), dpi, model)
                     }.also {
-                        Log.i(LOG_TAG, "page $index: scan ${gray.width}x${gray.height} drawn in ${t3 - t2} ms, read in ${SystemClock.elapsedRealtime() - t3} ms")
+                        Log.i(
+                            LOG_TAG,
+                            "page $index: scan ${gray.width}x${gray.height} at ${dpi.toInt()} dpi (staff space ${"%.1f".format(java.util.Locale.ROOT, space)} px " +
+                                "at ${first.toInt()}) drawn in ${t3 - t2} ms, read in ${SystemClock.elapsedRealtime() - t3} ms",
+                        )
                     }
                 }
                 else -> {

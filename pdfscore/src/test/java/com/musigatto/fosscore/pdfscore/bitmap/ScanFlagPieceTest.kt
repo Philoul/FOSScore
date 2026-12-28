@@ -85,6 +85,22 @@ class ScanFlagPieceTest {
         assertEquals(listOf("composite", "noteheadBlack", "noteheadHalf"), names)
     }
 
+    /**
+     * A chord's half heads stacked at the top of a stem down its left side: the top one, its outline
+     * cut open by a staff line, has no hole but is no flag, a flag being at the stem's free end
+     * (Mistral gagnant's scan, measures 28, 48 and 77: arpeggiated half chords read as one head).
+     */
+    @Test
+    fun anOpenHalfHeadOverAChordOnAStemDownStaysAHead() {
+        val chord = Blob(1, 100, 100, 128, 200, InkMask(29, 101), stems = listOf(Segment(100, 102, 100, 200, true)))
+        val open = ring(28, 21).also { m -> for (y in 0 until 4) for (x in 0 until 28) m[x, y] = false }
+        val top = Blob(2, 100, 100, 127, 120, open, parent = 0)
+        val middle = Blob(2, 100, 121, 127, 141, ring(28, 21), parent = 0)
+        val bottom = Blob(2, 100, 142, 127, 162, ring(28, 21), parent = 0)
+        val names = names(listOf(chord, top, middle, bottom), listOf(composite, half, half, half))
+        assertEquals(listOf("composite", "noteheadHalf", "noteheadHalf", "noteheadHalf"), names)
+    }
+
     @Test
     fun aParenthesisAtItsHeadsHeightStaysOne() {
         val note = Blob(1, 100, 100, 136, 184, InkMask(37, 85), stems = listOf(Segment(100, 102, 100, 184, true)))

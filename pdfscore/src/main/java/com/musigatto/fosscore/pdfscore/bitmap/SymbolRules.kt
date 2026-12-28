@@ -132,30 +132,36 @@ class SymbolRules(
      * (Halleluya's scan, 102: a chord's two low heads named a whole rest and a 32nd's flag).
      */
     private fun stackedHeads(names: MutableList<String>) {
-        fun misnamed(i: Int): Boolean {
-            val b = blobs[i]
-            val w = (b.x1 - b.x0 + 1) / space
-            val h = (b.y1 - b.y0 + 1) / space
-            return b.pass == 2 && (names[i].startsWith("rest") || names[i].startsWith("flag")) &&
-                w in STACKED_HEAD_WIDTH && h in STACKED_HEAD_HEIGHT && blobs.getOrNull(b.parent)?.stems?.any { it.thin } == true
-        }
+        fun misnamed(i: Int): Boolean = (names[i].startsWith("rest") || names[i].startsWith("flag")) && headSized(i)
         var changed = true
         while (changed) {
             changed = false
             blobs.indices.filter(::misnamed).forEach { i ->
-                val b = blobs[i]
-                val stacked = blobs.indices.any { j ->
-                    val h = blobs[j]
-                    val overlap = minOf(b.x1, h.x1) - maxOf(b.x0, h.x0) + 1
-                    j != i && h.pass == 2 && h.parent == b.parent && names[j].startsWith("notehead") &&
-                        !names[j].startsWith("noteheadParenthesis") && overlap >= 0.7 * minOf(b.x1 - b.x0 + 1, h.x1 - h.x0 + 1) &&
-                        maxOf(b.y0 - h.y1, h.y0 - b.y1) <= thickness + 1
-                }
-                if (stacked) {
+                if (stackedOnHead(i, names)) {
                     names[i] = "noteheadBlack"
                     changed = true
                 }
             }
+        }
+    }
+
+    /** Whether piece [i] is head-sized ([STACKED_HEAD_WIDTH], [STACKED_HEAD_HEIGHT] spaces), of a component with a stem. */
+    private fun headSized(i: Int): Boolean {
+        val b = blobs[i]
+        val w = (b.x1 - b.x0 + 1) / space
+        val h = (b.y1 - b.y0 + 1) / space
+        return b.pass == 2 && w in STACKED_HEAD_WIDTH && h in STACKED_HEAD_HEIGHT && blobs.getOrNull(b.parent)?.stems?.any { it.thin } == true
+    }
+
+    /** Whether piece [i] is stacked against a head of its component: touching it, over most of its width. */
+    private fun stackedOnHead(i: Int, names: List<String>): Boolean {
+        val b = blobs[i]
+        return blobs.indices.any { j ->
+            val h = blobs[j]
+            val overlap = minOf(b.x1, h.x1) - maxOf(b.x0, h.x0) + 1
+            j != i && h.pass == 2 && h.parent == b.parent && names[j].startsWith("notehead") &&
+                !names[j].startsWith("noteheadParenthesis") && overlap >= 0.7 * minOf(b.x1 - b.x0 + 1, h.x1 - h.x0 + 1) &&
+                maxOf(b.y0 - h.y1, h.y0 - b.y1) <= thickness + 1
         }
     }
 
@@ -165,12 +171,15 @@ class SymbolRules(
      * a stem (Halleluya's scan, 89: eighths' flags named right parentheses). So is one named a half
      * head with no hole: a stroke (98: a flag's piece a staff line cut off); and one named nothing
      * at the stem's end (95: a flag's root, its tail cut off by a ledger line). Down when the
-     * head is over it.
+     * head is over it. A half head with no hole stacked against another head stays a head: a
+     * chord's half heads in thirds, their outlines cut open by the staff lines (Mistral gagnant's
+     * scan, 28, 48, 77: arpeggiated half chords read as one head).
      */
     private fun stemFlags(names: MutableList<String>) {
         blobs.forEachIndexed { i, b ->
             val other = names[i] == "other"
-            val misnamed = other || names[i].startsWith("noteheadParenthesis") || names[i] == "noteheadHalf" && !hasHole(b.mask)
+            val misnamed = other || names[i].startsWith("noteheadParenthesis") ||
+                names[i] == "noteheadHalf" && !hasHole(b.mask) && !(headSized(i) && stackedOnHead(i, names))
             if (b.pass != 2 || !misnamed) return@forEachIndexed
             val parent = blobs.getOrNull(b.parent) ?: return@forEachIndexed
             val cy = (b.y0 + b.y1) / 2.0

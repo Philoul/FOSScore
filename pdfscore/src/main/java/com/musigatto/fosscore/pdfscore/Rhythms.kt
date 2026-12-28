@@ -834,6 +834,21 @@ object Rhythms {
         }
         fun nearest(number: Box, over: (Beam) -> Boolean) = beams.filter { over(it) && abs(it.yAt(number.centerX) - number.centerY) <= 2.5 * space }
             .minByOrNull { abs(it.yAt(number.centerX) - number.centerY) }
+        // last, by no beam, beside its group (heads and beam), its bracket not read (Halleluya's
+        // scan, 118: the right hand's triplets numbered under their heads, their beam over them;
+        // under their beam, past the reach of a number on it)
+        // A beam out of its heads' reach (another system's, spanning it too: Halleluya's scan, 121)
+        // is none of theirs; of their beams the longest carries the whole group
+        fun beside(number: Box) = beams.filter { spans(it, number.centerX) }.mapNotNull { beam ->
+            val heads = reading.notes.map { it.head.box }.filter { it.centerX in beam.left..beam.right }
+            if (heads.isEmpty()) return@mapNotNull null
+            val y = beam.yAt(number.centerX)
+            if (heads.minOf { abs(it.centerY - y) } > TUPLET_BEAM_REACH * space) return@mapNotNull null
+            val top = minOf(y, heads.minOf { it.top })
+            val bottom = maxOf(y, heads.maxOf { it.bottom })
+            val gap = maxOf(number.top - bottom, top - number.bottom)
+            if (gap in 0.0..TUPLET_BESIDE * space) beam to gap else null
+        }.minWithOrNull(compareBy<Pair<Beam, Double>>({ it.second }, { -(it.first.right - it.first.left) }))?.first
         fun beamOf(number: Box) = nearest(number) { spans(it, number.centerX) } ?: nearest(number) { onEndHead(it, number) }
         val near = numbers.associate { (_, number) -> number to beamOf(number) }
         return numbers.mapNotNull { (count, number) ->
@@ -849,8 +864,12 @@ object Rhythms {
                         spans(b, number.centerX) && spans(b, other.centerX) && abs(b.yAt(other.centerX) - other.centerY) <= 2.5 * space
                     }
                 }.minByOrNull { abs(it.yAt(number.centerX) - number.centerY) }
+            // beside its group only, it stands over the middle of its notes: a digit off it (a page
+            // number under the heads: Né en 17 à Leidenstadt read without its font, page 4) is none
             left?.let { l -> right?.let { r -> Tuplet(count, l, r) } }
                 ?: beam?.let { centred(count, number, it, reading, space) }
+                ?: beside(number)?.let { centred(count, number, it, reading, space) }
+                    ?.takeIf { abs((it.left + it.right) / 2 - number.centerX) <= TUPLET_OFF_MIDDLE * space }
         }
     }
 
@@ -874,6 +893,15 @@ object Rhythms {
     }
 
     private val TUPLET = Regex("^tuplet([0-9]+)$")
+
+    /** A number beside its group stands this far at most from the middle of its notes (spaces). */
+    private const val TUPLET_OFF_MIDDLE = 1.5
+
+    /** A beam stands this far at most from the nearest of its heads (spaces): a stem's length and more. */
+    private const val TUPLET_BEAM_REACH = 5.0
+
+    /** A tuplet's number beside its group (heads and beam) stands this far from it at most (spaces). */
+    private const val TUPLET_BESIDE = 3.0
 
     /** A rest this far before a beam (spaces) may start its tuplet: a note's room. */
     private const val TUPLET_REST_BEFORE = 3.5

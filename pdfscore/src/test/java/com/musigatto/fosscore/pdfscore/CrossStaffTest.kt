@@ -158,4 +158,40 @@ class CrossStaffTest {
         val read = ScoreReader.crossStaffStarts(listOf(measure), listOf(Part(2))).single()
         assertEquals(onsets(measure.staves[0]), onsets(read.staves[0]))
     }
+
+    /**
+     * Two voices of a staff, each a note then notes after it, read crossed: each one's second note
+     * stands where the other staff plays when the other voice's first note ends (Halleluya's scan,
+     * 120: a dotted quarter over an eighth, then a quarter drawn after the eighth and three eighths
+     * after the dotted quarter; the quarter, its stem up, was read after the dotted quarter, the
+     * eighths after the eighth). Their tails are swapped.
+     */
+    @Test
+    fun crossedVoicesTakeEachOthersTails() {
+        fun voice(placed: PlacedEvent, voice: Int) = placed.copy(event = (placed.event as Chord).copy(voice = voice))
+        val eighth = Fraction.of(1, 8)
+        val upper = listOf(
+            voice(note(100.0, Fraction.ZERO, NoteType.QUARTER, step = 4, octave = 5), 1).let { it.copy(event = (it.event as Chord).copy(duration = Duration(NoteType.QUARTER, dots = 1))) },
+            voice(note(130.0, Fraction.of(3, 8), NoteType.QUARTER, step = 0), 1),
+            voice(note(100.0, Fraction.ZERO, NoteType.EIGHTH, step = 1, octave = 5), 2),
+            voice(note(220.0, eighth, NoteType.EIGHTH, step = 4, octave = 5), 2),
+            voice(note(250.0, eighth * Fraction.of(2), NoteType.EIGHTH, step = 4), 2),
+            voice(note(280.0, eighth * Fraction.of(3), NoteType.EIGHTH, step = 4, octave = 5), 2),
+        )
+        // the left hand: an eighth, a triplet of sixteenths, an eighth, then three eighths
+        val sixteenth3 = Fraction.of(1, 24)
+        val lower = listOf(note(100.0, Fraction.ZERO, NoteType.EIGHTH, octave = 2)) +
+            (0 until 3).map { note(130.0 + 20 * it, eighth + sixteenth3 * Fraction.of(it.toLong()), NoteType.SIXTEENTH, octave = 3) } +
+            note(190.0, eighth * Fraction.of(2), NoteType.EIGHTH, octave = 3) +
+            (0 until 3).map { note(220.0 + 30 * it, eighth * Fraction.of(3L + it), NoteType.EIGHTH, octave = 3) }
+        val three = TimeSignature(3, 4)
+        val measure = ScoreMeasure(
+            1, 0, true, true,
+            listOf(staff(1, Clef(Clef.Sign.G, 2), upper).copy(time = three), staff(2, Clef(Clef.Sign.F, 4), lower).copy(time = three)),
+        )
+        val read = ScoreReader.crossedVoices(listOf(measure)).single().staves[0]
+        val byX = read.events.groupBy { it.event.voice }.mapValues { (_, events) -> events.sortedBy { it.event.onset }.map { it.box.left to it.event.onset } }
+        assertEquals(listOf(100.0 to Fraction.ZERO, 220.0 to eighth * Fraction.of(3), 250.0 to eighth * Fraction.of(4), 280.0 to eighth * Fraction.of(5)), byX[1])
+        assertEquals(listOf(100.0 to Fraction.ZERO, 130.0 to eighth), byX[2])
+    }
 }

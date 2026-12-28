@@ -96,14 +96,17 @@ internal class SmuflGlyphs(private val dataDir: File) {
         if (!svg.contains("font-family=\"")) return svg
         return LEADING_GLYPHS.replace(lettered(svg)) { m ->
             val (x, y, rest, wrappers, font, size, text) = m.destructured
-            val parts = codePoints(text).map { code -> glyph(font, "%04X".format(code)) }
-            if (parts.any { it == null }) return@replace m.value
+            // a space between glyphs (a dotted note's: note, space, dot) is a gap, no glyph
+            val parts = codePoints(text).map { code -> if (code == ' '.code) SPACE else glyph(font, "%04X".format(code)) }
+            if (parts.any { it == null } || parts.all { it === SPACE }) return@replace m.value
             val scale = size.toFloat() / 1000f
             var cursor = x.toFloat()
             val paths = StringBuilder()
             for (g in parts.filterNotNull()) {
-                paths.append("<g transform=\"translate($cursor, $y) scale($scale, $scale)\">")
-                    .append("<path transform=\"scale(1,-1)\" d=\"").append(g.path).append("\"/></g>")
+                if (g !== SPACE) {
+                    paths.append("<g transform=\"translate($cursor, $y) scale($scale, $scale)\">")
+                        .append("<path transform=\"scale(1,-1)\" d=\"").append(g.path).append("\"/></g>")
+                }
                 cursor += g.advance * scale
             }
             "$paths<text x=\"$cursor\" y=\"$y\"$rest>$wrappers"
@@ -188,6 +191,9 @@ internal class SmuflGlyphs(private val dataDir: File) {
     companion object {
         // In font units (1000 per em): about the width of a notehead.
         private const val DEFAULT_ADVANCE = 300f
+
+        /** A space among the glyphs: a quarter of the font's size wide, nothing drawn. */
+        private val SPACE = Glyph("", 250f)
 
         // <text x y ...> then wrapper tspans, then the glyph tspan as the first content.
         private val LEADING_GLYPHS = Regex(

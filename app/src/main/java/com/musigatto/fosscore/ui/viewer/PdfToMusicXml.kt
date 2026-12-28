@@ -512,9 +512,13 @@ private fun containsImage(svg: ByteArray): Boolean {
  * named nothing at a stem's end its flag, and a voice starting late timed after the voices that
  * start; 43: a tuplet number on a beam its notes' only, and with the notes whose stems end by it;
  * 44: notes hanging from another staff's beam that staff's, a rest by a beam in its tuplet,
- * two-digit tuplet numbers on scans, a tuplet of five or more in the time that fills its measure).
+ * two-digit tuplet numbers on scans, a tuplet of five or more in the time that fills its measure;
+ * 45: reader 33 of feature/play-pdf: a tempo mark from the music under its left edge, an octave
+ * line ending at a barline after its staff's last note, a tuplet number beside its group its
+ * tuplet's, crossed voices set right, on scans a slur-named beam a beam and a flag kept with its
+ * heads).
  */
-internal const val READER_VERSION = 44
+internal const val READER_VERSION = 45
 
 /**
  * What this reader stamps on what it reads, and reads again what another stamp is on: its version

@@ -268,13 +268,14 @@ class SymbolRules(
     fun symbols(prediction: Prediction, keep: List<Int>): List<BitmapSymbol> {
         // an arpeggio's wavy line, whatever it was named, and none of its pieces
         val wavy = blobs.indices.filter { isWavyLine(blobs[it]) }.toSet()
-        val named = keep.filter { prediction.names[it] !in NON_SYMBOLS && it !in wavy && blobs[it].parent !in wavy }.map { i ->
+        val (numbers, numbered) = twoDigitNumbers(keep, prediction.names)
+        val named = keep.filter { prediction.names[it] !in NON_SYMBOLS && it !in wavy && blobs[it].parent !in wavy && it !in numbered }.map { i ->
             val b = blobs[i]
             BitmapSymbol(prediction.names[i], b.x0, b.y0, b.x1, b.y1, prediction.confidences[i], i)
         } + wavy.map { i ->
             val b = blobs[i]
             BitmapSymbol(WAVY_LINE, b.x0, b.y0, b.x1, b.y1, 1.0, i)
-        } + keep.filter { prediction.names[it] == "other" }.flatMap(::secondHeads)
+        } + keep.filter { prediction.names[it] == "other" }.flatMap(::secondHeads) + numbers
         return arpeggios(timeSignatures(flags(rests(context(named)), prediction)).filter(::clefFits)).map(::tupletNumber)
     }
 
@@ -413,6 +414,53 @@ class SymbolRules(
         // with its dashed line after it, an octave sign: a "15" (one blob, read 1 or 5) two octaves
         if (octaveDashes(s) != null) return if (digit == 1 || digit == 5) s.copy(name = "quindicesima") else s
         return if (digit in 2..9 && digit != 8) s.copy(name = "tuplet$digit", confidence = read.score) else s
+    }
+
+    /**
+     * The tuplets' numbers of two digits ("10" to "19"): two blobs of a digit's size side by side,
+     * level, a beam close over or under them, each read a digit. The classifier has no class for
+     * them (Halleluya's scan, 105: a "10" over a run of ten sixteenths, by their beam, its "1" named
+     * text and its "0" a time signature's 3, the run read in no tuplet). A time signature's digits
+     * stand on no beam. Returns the numbers, and the blobs they are made of.
+     */
+    private fun twoDigitNumbers(keep: List<Int>, names: List<String>): Pair<List<BitmapSymbol>, Set<Int>> {
+        val beams = blobs.indices.filter { names[it] == "beam" }.map { blobs[it] }
+        if (beams.isEmpty()) return emptyList<BitmapSymbol>() to emptySet()
+        val sized = keep.filter { i ->
+            val b = blobs[i]
+            val h = b.y1 - b.y0 + 1
+            val w = b.x1 - b.x0 + 1
+            b.pass == 1 && b.stems.isEmpty() && names[i] !in setOf("composite", "beam", "slur") &&
+                h in (NUMBER_HEIGHT.start * space).toInt()..(NUMBER_HEIGHT.endInclusive * space).toInt() && w <= NUMBER_DIGIT_WIDTH * space
+        }.sortedBy { blobs[it].x0 }
+        val numbers = mutableListOf<BitmapSymbol>()
+        val used = mutableSetOf<Int>()
+        for (i in sized) {
+            if (i in used) continue
+            val a = blobs[i]
+            val j = sized.firstOrNull { j ->
+                val b = blobs[j]
+                j != i && j !in used && b.x0 - a.x1 in -1..(NUMBER_GAP * space).toInt() &&
+                    kotlin.math.abs(b.y0 - a.y0) <= NUMBER_LEVEL * space && kotlin.math.abs(b.y1 - a.y1) <= NUMBER_LEVEL * space
+            } ?: continue
+            val b = blobs[j]
+            val x0 = a.x0
+            val x1 = b.x1
+            val y0 = minOf(a.y0, b.y0)
+            val y1 = maxOf(a.y1, b.y1)
+            val centre = (x0 + x1) / 2
+            val byBeam = beams.any { beam ->
+                centre in beam.x0..beam.x1 && (beam.y0 - y1 in 0..(NUMBER_BEAM_REACH * space).toInt() || y0 - beam.y1 in 0..(NUMBER_BEAM_REACH * space).toInt())
+            }
+            if (!byBeam) continue
+            val tens = digit(a, readDigit).toIntOrNull() ?: continue
+            val units = digit(b, readDigit).toIntOrNull() ?: continue
+            if (tens != 1) continue
+            numbers += BitmapSymbol("tuplet${10 + units}", x0, y0, x1, y1, minOf(readDigit(a).score, readDigit(b).score), i)
+            used += i
+            used += j
+        }
+        return numbers to used
     }
 
     /**
@@ -975,6 +1023,21 @@ class SymbolRules(
 
         /** A metronome mark's dot is at most this wide and tall (in spaces). */
         private const val DOT = 0.4
+
+        /** A tuplet's number is this tall (spaces). */
+        val NUMBER_HEIGHT = 1.0..2.0
+
+        /** ... each of its digits this wide at most (spaces). */
+        const val NUMBER_DIGIT_WIDTH = 1.5
+
+        /** ... this far apart at most (spaces). */
+        const val NUMBER_GAP = 0.6
+
+        /** ... their tops and bottoms this close (spaces). */
+        const val NUMBER_LEVEL = 0.3
+
+        /** ... and a beam this close over or under it (spaces). */
+        const val NUMBER_BEAM_REACH = 1.5
 
         val NON_SYMBOLS = setOf("other", "text", "slur", "beam", "composite")
         /** A tie's arc is at least this wide, in spaces. */

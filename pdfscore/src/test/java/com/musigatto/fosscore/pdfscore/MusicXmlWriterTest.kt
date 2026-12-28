@@ -252,6 +252,30 @@ class MusicXmlWriterTest {
     }
 
     /**
+     * A tempo mark's text is left aligned on the music it starts at, whatever the staff: over a
+     * long note of its own staff, it starts with the other staff's note under its left edge, written
+     * there for its own staff (not with the long note, nor after it).
+     */
+    @Test
+    fun aTempoMarkStartsWithTheMusicOfAnyStaffUnderItsLeftEdge() {
+        val upper = listOf(placed(Chord(listOf(Pitch(0, 5)), Duration(NoteType.HALF, dots = 1), Stem.UP, Fraction.ZERO, 1), 70.0))
+        val lower = listOf(
+            placed(chord(Pitch(0, 3), type = NoteType.QUARTER, onset = Fraction.ZERO), 70.0),
+            placed(chord(Pitch(2, 3), type = NoteType.QUARTER, onset = Fraction.of(1, 4)), 130.0),
+            placed(chord(Pitch(4, 3), type = NoteType.QUARTER, onset = Fraction.of(1, 2)), 190.0),
+        )
+        val directions = listOf(TempoMark(131.0, NoteType.QUARTER, 0, 60))
+        val score = ScoreReading(
+            listOf(Part(2)),
+            listOf(ScoreMeasure(1, 0, true, true, listOf(staff(1, upper).copy(directions = directions), staff(2, lower, clef = bass)))),
+        )
+        val xml = MusicXmlWriter.write(score)
+        val order = Regex("<note[ >]|<metronome").findAll(xml).map { it.value }.toList()
+        assertEquals(listOf("<note ", "<note ", "<metronome", "<note ", "<note "), order)
+        assertEquals("1", parse(xml).all("direction").single().text("staff"))
+    }
+
+    /**
      * The sustain pedal is pressed when the first note it is under is struck, whatever its voice
      * (here the second); after the last note it is let go at the measure's end.
      */

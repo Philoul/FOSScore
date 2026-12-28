@@ -192,18 +192,22 @@ object MusicXmlWriter {
         // shifting the whole music after it, for the player)
         val fixed = staves.any { it.time != null }
         var cursor = Fraction.ZERO
-        // a tempo mark's text is left aligned on the music it starts at, in any staff: it starts
-        // with the last note or rest under or before its left edge (Halleluya's scan, 105: "♩. = 50"
-        // over the first chord's stem, written after that chord, half a measure late). It is
-        // written, for its own staff, where a staff's first voice has an event starting then
+        // a tempo mark changes the tempo where its text starts along the measure, in any staff:
+        // with the first note or rest from its left edge on, or one it starts over (its head or
+        // stem: Halleluya's scan, 105, "♩. = 50" over the first chord's stem, written after that
+        // chord, half a measure late); past it, with the next, whatever note is still held (121,
+        // maintainer 2026-12-28: "♩. = 42" after the dotted chord's dots, the change after the left
+        // hand's eighth). It is written, for its own staff, where a staff's first voice has an
+        // event starting then
         val firstVoices = staves.map { staff ->
             val first = staff.events.minOfOrNull { it.event.voice }
             staff.events.filter { it.event.voice == first && (it.event as? Chord)?.grace != true }
         }
         val tempos = staves.flatMapIndexed { s, staff ->
             staff.directions.filterIsInstance<TempoMark>().map { tempo ->
-                val at = staves.flatMap { it.events }.filter { (it.event as? Chord)?.grace != true && it.box.left <= tempo.x + TEMPO_ALIGN }
-                    .maxByOrNull { it.box.left }?.event?.onset ?: Fraction.ZERO
+                val timed = staves.flatMap { it.events }.filter { (it.event as? Chord)?.grace != true }
+                val at = (timed.filter { it.box.left >= tempo.x - TEMPO_OVER * staff.box.space }.minByOrNull { it.box.left }
+                    ?: timed.maxByOrNull { it.box.left })?.event?.onset ?: Fraction.ZERO
                 val host = (listOf(s) + staves.indices).firstOrNull { h -> firstVoices[h].any { it.event.onset == at } } ?: s
                 Triple(tempo, s, at) to host
             }
@@ -246,6 +250,20 @@ object MusicXmlWriter {
                 val carried = if (voice == voices.firstKey()) tempos.filter { it.second == s }.map { it.first }.sortedBy { it.third }.toMutableList() else mutableListOf()
                 val ordered = events.sortedWith(compareBy({ it.value.event.onset }, { if ((it.value.event as? Chord)?.grace == true) 0 else 1 }))
                 val tuplets = tupletMarks(ordered.map { it.value.event })
+                // a tuplet starting with a rest before a beam running on past it: the rest opens the
+                // beam, the tuplet in it (across the beam's start, Verovio stretched the tuplet to the
+                // beam's end: Halleluya's scan, 121, the eighth after a triplet timed a triplet's)
+                val restBeams = mutableSetOf<Int>()
+                val reopened = mutableSetOf<Int>()
+                for (p in ordered.indices) {
+                    if (ordered[p].value.event !is Rest || tuplets[p]?.contains("type=\"start\"") != true) continue
+                    val first = ordered.getOrNull(p + 1)?.value?.event as? Chord ?: continue
+                    if (first.beams.firstOrNull() != BeamMark.BEGIN || first.duration.tuplet != ordered[p].value.event.duration.tuplet) continue
+                    val stop = (p + 1 until ordered.size).firstOrNull { tuplets[it]?.contains("type=\"stop\"") == true } ?: continue
+                    if ((ordered[stop].value.event as? Chord)?.beams?.firstOrNull() != BeamMark.CONTINUE) continue
+                    restBeams += p
+                    reopened += p + 1
+                }
                 for ((position, indexed) in ordered.withIndex()) {
                     val (index, placed) = indexed
                     val event = placed.event
@@ -272,7 +290,11 @@ object MusicXmlWriter {
                     }
                     val ids = { k: Int -> ScoreReading.noteId(measure.rank, firstStaff + s + 1, index, k) }
                     val musicXmlVoice = s * 4 + voice
-                    writeEvent(out, event, length, divisions, musicXmlVoice, if (staffCount > 1) s + 1 else null, staff.clef, ids, running[s].tied, tuplets[position].orEmpty(), bare[index].orEmpty())
+                    val written = if (position in reopened && event is Chord) event.copy(beams = listOf(BeamMark.CONTINUE) + event.beams.drop(1)) else event
+                    writeEvent(
+                        out, written, length, divisions, musicXmlVoice, if (staffCount > 1) s + 1 else null, staff.clef, ids, running[s].tied,
+                        tuplets[position].orEmpty(), bare[index].orEmpty(), restBeam = position in restBeams,
+                    )
                     if (!(event is Chord && event.grace)) cursor = event.onset + duration(event, length)
                     if (index == stopAfter && running[s].ottava != 0) {
                         out.append(octaveShift("stop", running[s].ottava, s + 1, staffCount))
@@ -363,6 +385,7 @@ object MusicXmlWriter {
         tied: MutableMap<Pitch, MutableList<Boolean>>,
         tuplet: String = "",
         bare: Set<Int> = emptySet(),
+        restBeam: Boolean = false,
     ) {
         val tail = StringBuilder()
         val duration = event.duration
@@ -386,6 +409,7 @@ object MusicXmlWriter {
             is Rest -> {
                 out.append("      <note><rest/><duration>${units(duration.length, divisions)}</duration>").append(tail).append(after)
                 staff?.let { out.append("<staff>$it</staff>") }
+                if (restBeam) out.append("<beam number=\"1\">begin</beam>")
                 if (event.fermata || tuplet.isNotEmpty()) out.append("<notations>").append(tuplet).append(if (event.fermata) FERMATA else "").append("</notations>")
                 out.append("</note>\n")
             }
@@ -579,8 +603,8 @@ object MusicXmlWriter {
         return at.toSortedMap().map { (n, lyrics) -> Fraction.of(n.toLong(), 16) to lyrics.sortedBy { it.number } }
     }
 
-    /** How far left of a note (in points) a tempo mark's text may start and still be aligned on it. */
-    private const val TEMPO_ALIGN = 0.5
+    /** How far right of a note's left edge (in spaces) a tempo mark's text may start and be over it: its head or stem. */
+    private const val TEMPO_OVER = 2.0
 
     /** How far right of a note (in points) a direction may start and still stand over it. */
     private const val DIRECTION_REACH = 5.0

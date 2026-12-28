@@ -516,9 +516,10 @@ private fun containsImage(svg: ByteArray): Boolean {
  * 45: reader 33 of feature/play-pdf: a tempo mark from the music under its left edge, an octave
  * line ending at a barline after its staff's last note, a tuplet number beside its group its
  * tuplet's, crossed voices set right, on scans a slur-named beam a beam and a flag kept with its
- * heads).
+ * heads; 46: reader 34 of the play-pdf branch (a tempo mark from where its text starts along the
+ * measure, a tuplet starting with a rest written in its beam)).
  */
-internal const val READER_VERSION = 45
+internal const val READER_VERSION = 46
 
 /**
  * What this reader stamps on what it reads, and reads again what another stamp is on: its version

@@ -91,8 +91,9 @@ object MusicXmlWriter {
                         !staves[s].hidden && line.none { i -> score.measures[i].staves.getOrNull(firstStaff + s)?.events.orEmpty().any { it.event is Chord } }
                     }.toSet()
                 }.orEmpty()
+                val next = score.measures.getOrNull(index + 1)?.let { m -> (0 until part.staves).mapNotNull { m.staves.getOrNull(firstStaff + it) } }
                 writeMeasure(
-                    out, measure, staves, previous, firstStaff, part.staves, divisions, running,
+                    out, measure, staves, previous, next, firstStaff, part.staves, divisions, running,
                     last = index == score.measures.lastIndex, resting = resting, lineStart = line.first() == index,
                     number = measure.rank + shift, implicit = pickup && index == 0 && measure.rank + shift == 0,
                 )
@@ -139,6 +140,7 @@ object MusicXmlWriter {
         measure: ScoreMeasure,
         staves: List<MeasureStaff>,
         previous: List<MeasureStaff>?,
+        next: List<MeasureStaff>?,
         firstStaff: Int,
         staffCount: Int,
         divisions: Long,
@@ -220,6 +222,16 @@ object MusicXmlWriter {
                     out.append(direction(harmony, s + 1, staffCount))
                 }
             }
+            // an octave line ending at the barline stops right after the staff's last note: Verovio
+            // ends it on the note before the stop, at the next measure's start the other staff's
+            // last (Halleluya's scan, 115: the line ending before the right hand's last sixteenth)
+            val nextOttava = next?.getOrNull(s)?.events?.let { events ->
+                val first = events.minOfOrNull { it.event.voice }
+                events.filter { it.event.voice == first }.map { it.event }.filterIsInstance<Chord>().minByOrNull { it.onset }?.ottava
+            }
+            val shifted = staff.events.withIndex().filter { (_, placed) -> (placed.event as? Chord)?.let { !it.grace && it.ottava != 0 } == true }
+            val stopAfter = shifted.lastOrNull()?.takeIf { (_, last) -> nextOttava != null && nextOttava != (last.event as Chord).ottava }
+                ?.let { shifted.maxWith(compareBy<IndexedValue<PlacedEvent>>({ it.value.event.onset }, { it.value.box.left })).index }
             val bare = sharedHeads(staff)
             val voices = staff.events.withIndex()
                 .mapNotNull { (index, placed) ->
@@ -262,6 +274,10 @@ object MusicXmlWriter {
                     val musicXmlVoice = s * 4 + voice
                     writeEvent(out, event, length, divisions, musicXmlVoice, if (staffCount > 1) s + 1 else null, staff.clef, ids, running[s].tied, tuplets[position].orEmpty(), bare[index].orEmpty())
                     if (!(event is Chord && event.grace)) cursor = event.onset + duration(event, length)
+                    if (index == stopAfter && running[s].ottava != 0) {
+                        out.append(octaveShift("stop", running[s].ottava, s + 1, staffCount))
+                        running[s].ottava = 0
+                    }
                 }
                 changes.forEach { out.append("      <attributes>\n").append(clef(it.value, s + 1, staffCount)).append("      </attributes>\n") }
                 directions.forEach { out.append(direction(it, s + 1, staffCount)) }

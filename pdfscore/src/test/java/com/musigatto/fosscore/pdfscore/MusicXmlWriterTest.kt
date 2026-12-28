@@ -276,6 +276,36 @@ class MusicXmlWriterTest {
     }
 
     /**
+     * An octave line ending at a barline stops right after its staff's last note there, not at the
+     * next measure's start: Verovio ends the line on the note before the stop, which was then the
+     * other staff's last (Halleluya's scan, 115: the line ending before the right hand's last
+     * sixteenth, on the left hand's).
+     */
+    @Test
+    fun anOctaveLineEndingAtABarlineStopsAfterItsStaffsLastNote() {
+        val upper = listOf(
+            placed(Chord(listOf(Pitch(2, 5)), Duration(NoteType.HALF), Stem.UP, Fraction.ZERO, 1, ottava = 1), 70.0),
+            placed(Chord(listOf(Pitch(0, 5)), Duration(NoteType.QUARTER), Stem.DOWN, Fraction.ZERO, 2, ottava = 1), 70.0),
+            placed(Chord(listOf(Pitch(0, 5)), Duration(NoteType.QUARTER), Stem.DOWN, Fraction.of(1, 4), 2, ottava = 1), 130.0),
+        )
+        val lower = listOf(placed(chord(Pitch(0, 3), type = NoteType.HALF, onset = Fraction.ZERO), 70.0))
+        val next = listOf(placed(chord(Pitch(0, 5), type = NoteType.HALF, onset = Fraction.ZERO), 270.0))
+        val nextLower = listOf(placed(chord(Pitch(0, 3), type = NoteType.HALF, onset = Fraction.ZERO), 270.0))
+        val score = ScoreReading(
+            listOf(Part(2)),
+            listOf(
+                ScoreMeasure(1, 0, true, true, listOf(staff(1, upper, time = TimeSignature(2, 4)), staff(2, lower, clef = bass, time = TimeSignature(2, 4)))),
+                ScoreMeasure(2, 0, false, false, listOf(staff(1, next, time = null), staff(2, nextLower, clef = bass, time = null))),
+            ),
+        )
+        val order = Regex("<note[ >]|octave-shift type=\"(down|stop)\"|<backup|<measure ").findAll(MusicXmlWriter.write(score)).map { it.value.take(20) }.toList()
+        assertEquals(
+            listOf("<measure ", "octave-shift type=\"d", "<note ", "<backup", "<note ", "<note ", "octave-shift type=\"s", "<backup", "<note ", "<measure ", "<note ", "<backup", "<note "),
+            order,
+        )
+    }
+
+    /**
      * The sustain pedal is pressed when the first note it is under is struck, whatever its voice
      * (here the second); after the last note it is let go at the measure's end.
      */

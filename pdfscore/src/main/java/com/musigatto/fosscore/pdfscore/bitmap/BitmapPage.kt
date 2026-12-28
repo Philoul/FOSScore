@@ -47,6 +47,31 @@ object BitmapPage {
     fun read(gray: GrayImage, dpi: Double, model: OmrModel, readText: ((InkMask) -> String?)? = null): PageDrawing =
         draw(analyse(gray), dpi, model, readText)
 
+    /**
+     * The staff space the reader is made for, in pixels: its rules and its model were made on scans
+     * whose space is 20 to 21 pixels (an A4 page at 300 dpi; Halleluya's and Mistral gagnant's A3
+     * pages at 212). More pixels read worse (Halleluya at its own 467 dpi: four times the measures
+     * wrong), fewer too (Mistral gagnant at its own 142).
+     */
+    const val READ_SPACE = 20.5
+
+    /** The staff space of [gray] in pixels, from a quick look (SPEC 2-3: no staff found yet). */
+    fun spaceOf(gray: GrayImage): Double {
+        val hist = Binarize.histogram(gray)
+        return Metrics.of(Binarize.ink(gray, Binarize.threshold(hist, Binarize.otsu(hist)))).space
+    }
+
+    /**
+     * The dpi to read a page drawn at [dpi], its staff space [space] pixels, at: the one bringing it
+     * to [READ_SPACE]; [dpi] itself when the space is within [READ_SPACE_TOLERANCE] of it (no
+     * second drawing for little).
+     */
+    fun readDpi(dpi: Double, space: Double): Double =
+        if (space <= 0 || kotlin.math.abs(space / READ_SPACE - 1) <= READ_SPACE_TOLERANCE) dpi else dpi * READ_SPACE / space
+
+    /** How far (a ratio) a page's staff space may be from [READ_SPACE] to be read as drawn. */
+    private const val READ_SPACE_TOLERANCE = 0.1
+
     /** Every stage up to the blobs (SPEC 2-8). */
     fun analyse(gray: GrayImage): PageAnalysis {
         val hist = Binarize.histogram(gray)

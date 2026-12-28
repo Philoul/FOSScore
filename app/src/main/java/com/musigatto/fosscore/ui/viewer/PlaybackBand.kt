@@ -227,6 +227,8 @@ internal fun BandButton(
 @Composable
 fun PlaybackOptionsOverlay(
     bpm: Int,
+    // the beat [bpm] counts, as the score writes it ("♩."); null: quarters
+    beat: String? = null,
     writtenBpm: Int,
     minBpm: Int,
     maxBpm: Int,
@@ -250,7 +252,7 @@ fun PlaybackOptionsOverlay(
 ) {
     PanelOverlay(stringResource(R.string.menu_playback), onDismiss, modifier) {
         SectionLabel(stringResource(R.string.tempo_section_label))
-        TempoBlock(bpm, minBpm..maxBpm, writtenBpm, onTempo)
+        TempoBlock(bpm, minBpm..maxBpm, writtenBpm, onTempo, beat = beat)
         SectionLabel(stringResource(R.string.metronome_page_turns))
         TurnAheadRow(turnAhead, onTurnAhead)
         SectionLabel(stringResource(R.string.playback_transpose_label))

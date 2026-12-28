@@ -302,6 +302,30 @@ class MusicXmlWriterTest {
     }
 
     /**
+     * A triplet starting with a rest before a beam that runs on past it: the rest opens the beam,
+     * the triplet inside it. Across the beam's start, Verovio stretched the triplet to the beam's
+     * end and timed the eighth after it a triplet's (Halleluya's scan, 121: the left hand's A flat
+     * an eighth of a triplet early, under the right hand's sixteenths).
+     */
+    @Test
+    fun aTripletStartingWithARestBeforeALongerBeamIsInTheBeam() {
+        val third = Fraction.of(2, 3)
+        val events = listOf(
+            placed(chord(Pitch(0, 3), type = NoteType.EIGHTH, onset = Fraction.ZERO), 70.0),
+            placed(Rest(Duration(NoteType.SIXTEENTH, tuplet = third), Fraction.of(1, 8), 1), 90.0),
+            placed(Chord(listOf(Pitch(2, 3)), Duration(NoteType.SIXTEENTH, tuplet = third), Stem.DOWN, Fraction.of(1, 6), 1, beams = listOf(BeamMark.BEGIN, BeamMark.BEGIN)), 110.0),
+            placed(Chord(listOf(Pitch(2, 3)), Duration(NoteType.SIXTEENTH, tuplet = third), Stem.DOWN, Fraction.of(5, 24), 1, beams = listOf(BeamMark.CONTINUE, BeamMark.END)), 130.0),
+            placed(Chord(listOf(Pitch(2, 3)), Duration(NoteType.EIGHTH), Stem.DOWN, Fraction.of(1, 4), 1, beams = listOf(BeamMark.END)), 150.0),
+            placed(chord(Pitch(4, 3), type = NoteType.QUARTER, onset = Fraction.of(3, 8)), 180.0),
+            placed(chord(Pitch(4, 3), type = NoteType.EIGHTH, onset = Fraction.of(5, 8)), 220.0),
+        )
+        val score = ScoreReading(listOf(Part(1)), listOf(ScoreMeasure(1, 0, true, true, listOf(staff(1, events)))))
+        val notes = parse(MusicXmlWriter.write(score)).all("note")
+        val beams = notes.map { note -> (0 until note.childNodes.length).map { note.childNodes.item(it) }.filter { it.nodeName == "beam" }.map { it.textContent } }
+        assertEquals(listOf(emptyList(), listOf("begin"), listOf("continue", "begin"), listOf("continue", "end"), listOf("end"), emptyList(), emptyList()), beams)
+    }
+
+    /**
      * An octave line ending at a barline stops right after its staff's last note there, not at the
      * next measure's start: Verovio ends the line on the note before the stop, which was then the
      * other staff's last (Halleluya's scan, 115: the line ending before the right hand's last

@@ -140,10 +140,11 @@ data class PageBars(val page: Int, val pageCount: Int, val bars: Int, val firstB
 /**
  * The tempo, the same in the metronome and the playback settings: its Italian name and
  * − ♩ = N + (typed in place), then on one row a slider, TAP (the tempo of the last taps) and,
- * when the score writes one, its tempo as written.
+ * when the score writes one, its tempo as written. [beat]: the beat counted as the score writes it
+ * ("♩."), else a quarter, or a dotted one in a [compound] meter.
  */
 @Composable
-internal fun TempoBlock(bpm: Int, range: IntRange, writtenBpm: Int?, onTempo: (Int) -> Unit, compound: Boolean = false) {
+internal fun TempoBlock(bpm: Int, range: IntRange, writtenBpm: Int?, onTempo: (Int) -> Unit, compound: Boolean = false, beat: String? = null) {
     val tap = remember { TapTempo() }
     NumberFieldRow(
         label = tempoName(bpm),
@@ -154,7 +155,7 @@ internal fun TempoBlock(bpm: Int, range: IntRange, writtenBpm: Int?, onTempo: (I
         moreLabel = stringResource(R.string.tempo_faster),
         rangeText = stringResource(R.string.tempo_range, range.first, range.last),
         onValue = onTempo,
-        prefix = if (compound) "♩. =" else "♩ =",
+        prefix = tempoPrefix(beat, compound),
     )
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Slider(
@@ -391,3 +392,6 @@ private val ClickSound.label: Int
         ClickSound.WOODBLOCK -> R.string.metronome_sound_woodblock
         ClickSound.DIGITAL -> R.string.metronome_sound_digital
     }
+
+/** What the tempo field shows before its number: [beat] as written ("♩. ="), else a quarter, dotted in a [compound] meter. */
+internal fun tempoPrefix(beat: String?, compound: Boolean): String = beat?.let { "$it =" } ?: if (compound) "♩. =" else "♩ ="

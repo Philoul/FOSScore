@@ -325,8 +325,8 @@ object ScoreReader {
                 val timed = inVoice.filter { (it.event as? Chord)?.grace != true }.sortedBy { it.event.onset }
                 val end = timed.maxOfOrNull { it.event.onset + it.event.duration.length } ?: continue
                 if (end == length) continue
-                // the voice's one tuplet run of five or more
-                val run = timed.filter { it.event.duration.tuplet != Fraction.of(1) }
+                // the voice's one tuplet run of five or more (its triplets aside: Halleluya's scan, 105)
+                val run = timed.filter { it.event.duration.tuplet.denominator >= 5 }
                 val ratio = run.map { it.event.duration.tuplet }.distinct().singleOrNull() ?: continue
                 val written = run.map { it.event.duration.copy(tuplet = Fraction.of(1)).length }
                 val unit = written.minOrNull() ?: continue

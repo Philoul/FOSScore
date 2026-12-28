@@ -364,9 +364,9 @@ private fun containsImage(svg: ByteArray): Boolean {
  * tuplet of five or more in the time that fills its measure; 33: a tempo mark from the music under
  * its left edge, an octave line ending at a barline after its staff's last note, a tuplet number
  * beside its group its tuplet's, crossed voices set right, on scans a slur-named beam a beam and a
- * flag kept with its heads).
+ * flag kept with its heads; 34: a tempo mark from where its text starts along the measure).
  */
-internal const val READER_VERSION = 33
+internal const val READER_VERSION = 34
 
 /**
  * What this reader stamps on what it reads, and reads again what another stamp is on: its version

@@ -246,7 +246,10 @@ class SymbolRules(
         for (i in blobs.indices.filter { blobs[it].pass == 3 }.sortedWith(compareBy({ -conf[it] }, { it }))) {
             val (a, b) = blobs[i].parts ?: continue
             if (names[i] in NON_SYMBOLS || conf[i] < 0.5 || a in dropped || b in dropped) continue
-            if (listOf(a, b).all { names[it] in NON_SYMBOLS || conf[it] < conf[i] }) {
+            // a piece named a half head with no hole is no head: an eighth rest's stroke, cut
+            // from it by a staff line (Halleluya's scan, 105: the rest read a half note)
+            val hollowless = { it: Int -> names[it] == "noteheadHalf" && !hasHole(blobs[it].mask) }
+            if (listOf(a, b).all { names[it] in NON_SYMBOLS || conf[it] < conf[i] || hollowless(it) }) {
                 keep += i
                 dropped += a
                 dropped += b

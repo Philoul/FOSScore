@@ -522,9 +522,9 @@ private fun containsImage(svg: ByteArray): Boolean {
  * its left edge, an octave line ending at a barline after its staff's last note, a tuplet number
  * beside its group its tuplet's, crossed voices set right, on scans a slur-named beam a beam and a
  * flag kept with its heads; 43: a tempo mark from where its text starts along the measure; 44: on
- * scans, a metronome mark's digits read by Tesseract).
+ * scans, a metronome mark's digits read by Tesseract; 45: a stem ends where it leaves its heads).
  */
-internal const val READER_VERSION = 44
+internal const val READER_VERSION = 45
 
 /**
  * What this reader stamps on what it reads, and reads again what another stamp is on: its version

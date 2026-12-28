@@ -873,7 +873,7 @@ object Rhythms {
         return Tuplet(count, run.first().minOf { it.left } - 0.2 * space, run.last().maxOf { it.right } + 0.2 * space, number.centerX, beam)
     }
 
-    private val TUPLET = Regex("^tuplet([0-9])$")
+    private val TUPLET = Regex("^tuplet([0-9]+)$")
 
     /** A rest this far before a beam (spaces) may start its tuplet: a note's room. */
     private const val TUPLET_REST_BEFORE = 3.5

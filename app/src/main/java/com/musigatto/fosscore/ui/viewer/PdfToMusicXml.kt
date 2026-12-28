@@ -510,9 +510,11 @@ private fun containsImage(svg: ByteArray): Boolean {
  * metronome marks read; 41: on scans, a head at a flag's tip a head of its own, a second's two
  * heads on one stem no beam, a clef on a stem as tall as itself a chord; 42: on scans, a piece
  * named nothing at a stem's end its flag, and a voice starting late timed after the voices that
- * start; 43: a tuplet number on a beam its notes' only, and with the notes whose stems end by it).
+ * start; 43: a tuplet number on a beam its notes' only, and with the notes whose stems end by it;
+ * 44: notes hanging from another staff's beam that staff's, a rest by a beam in its tuplet,
+ * two-digit tuplet numbers on scans, a tuplet of five or more in the time that fills its measure).
  */
-internal const val READER_VERSION = 43
+internal const val READER_VERSION = 44
 
 /**
  * What this reader stamps on what it reads, and reads again what another stamp is on: its version

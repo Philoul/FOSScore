@@ -72,11 +72,15 @@ object StaffNotes {
         // ... and first with the notes whose stems end by it: between two staves, under a beam of
         // the upper one, it may touch a head of the lower one on its ledger lines (Halleluya's
         // scan, 106: a right hand's "3" on a left hand's G read the left hand's)
-        val ends = assigned.entries.filter { isHead(it.key.name) }.mapNotNull { (head, staff) ->
-            stemOf(head.box, page.lines)?.let { stem ->
-                val far = if (abs(stem.y1 - head.box.centerY) > abs(stem.y2 - head.box.centerY)) stem.y1 else stem.y2
-                Triple(stem.x1, far, head.box.height) to staff
-            }
+        // A stem ends where it leaves its heads: the end further from all the heads on it (a
+        // chord's low head may be nearer the stem's free end than its top: Halleluya's scan, 117)
+        val stemmed = assigned.entries.filter { isHead(it.key.name) }.mapNotNull { (head, staff) ->
+            stemOf(head.box, page.lines)?.let { Triple(head, staff, it) }
+        }
+        val ends = stemmed.map { (head, staff, stem) ->
+            val onStem = stemmed.filter { it.third == stem }.map { it.first.box.centerY }
+            val far = if (onStem.minOf { abs(stem.y1 - it) } > onStem.minOf { abs(stem.y2 - it) }) stem.y1 else stem.y2
+            Triple(stem.x1, far, head.box.height) to staff
         }
         fun atStemEnd(number: Box) = ends.filter { (end, _) ->
             abs(end.first - number.centerX) <= TUPLET_STEM_END * end.third && abs(end.second - number.centerY) <= TUPLET_STEM_END * end.third

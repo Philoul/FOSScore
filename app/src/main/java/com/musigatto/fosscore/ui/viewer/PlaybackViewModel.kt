@@ -18,6 +18,7 @@ import com.musigatto.fosscore.metronome.Tick
 import com.musigatto.fosscore.musicxml.Part
 import com.musigatto.fosscore.musicxml.Onset
 import com.musigatto.fosscore.musicxml.Playback
+import com.musigatto.fosscore.musicxml.PlayedTempo
 import com.musigatto.fosscore.musicxml.SoundSpec
 import com.musigatto.fosscore.score.MusicXmlPages
 import com.musigatto.fosscore.score.ScorePrecompute
@@ -224,6 +225,10 @@ class PlaybackViewModel(app: Application, private val score: String) : AndroidVi
     private val _bar = MutableStateFlow<Int?>(null)
     val bar: StateFlow<Int?> = _bar.asStateFlow()
 
+    // the tempo written for the music where it is, for the band (it changes along the score)
+    private val _writtenTempo = MutableStateFlow<PlayedTempo?>(null)
+    val writtenTempo: StateFlow<PlayedTempo?> = _writtenTempo.asStateFlow()
+
     // the music silenced at once, the parts heard kept as they are: the metronome alone, the
     // playback bar going on. Per score
     private val _musicOff = MutableStateFlow(Settings.musicOff(context, score))
@@ -316,6 +321,7 @@ class PlaybackViewModel(app: Application, private val score: String) : AndroidVi
             lastPlayback = null
             // the music stands at the start: the band shows its first bar until it moves
             _bar.value = pages?.let { 0 }
+            _writtenTempo.value = null
             resumeAt = null
             warming?.cancel()
             warming = pages?.let {
@@ -327,6 +333,7 @@ class PlaybackViewModel(app: Application, private val score: String) : AndroidVi
                     runCatching {
                         val made = livePlayer()
                         it.playback(liveSound())?.let { pb ->
+                            _writtenTempo.value = pb.tempoAt(0.0)
                             withContext(Dispatchers.Default) {
                                 val read = MidiSong.read(pb.midi).holding(pb.holds)
                                 val sounds = channelSounds(pb, read)
@@ -645,6 +652,7 @@ class PlaybackViewModel(app: Application, private val score: String) : AndroidVi
     // the highlight and the page go to the notes at [quarters], without playing
     private fun showNotesAt(pb: Playback, quarters: Double) {
         _bar.value = pb.barAt(quarters)
+        _writtenTempo.value = pb.tempoAt(quarters)
         val index = pb.onsetIndexAt(quarters).coerceAtLeast(0)
         pb.onsets.getOrNull(index)?.let {
             _ahead.value = emptyList()
@@ -910,6 +918,7 @@ class PlaybackViewModel(app: Application, private val score: String) : AndroidVi
                 }
                 _tick.value = counting?.tickAt(heard) ?: grid?.tickAt(position)
                 _bar.value = pb.barAt(position)
+                _writtenTempo.value = pb.tempoAt(position)
                 // a part of a reading: never played to its end
                 when (partStep(position, partEnd, whole != null)) {
                     PartStep.GO_ON -> Unit

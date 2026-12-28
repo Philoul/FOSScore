@@ -14,6 +14,15 @@ class Onset(val quarters: Double, val notes: List<String>)
 data class Hold(val from: Double, val to: Double, val stretch: Double? = null)
 
 /**
+ * A tempo as written in a measure: from [at] quarter notes into it, [perMinute] beats a minute,
+ * each beat [beat] quarter notes long, drawn [symbol] ("♩.", a dotted quarter: 1.5).
+ */
+data class WrittenTempo(val at: Double, val perMinute: Double, val beat: Double, val symbol: String)
+
+/** A tempo as played: from [from] quarter notes of the music played on, as [WrittenTempo] says. */
+data class PlayedTempo(val from: Double, val perMinute: Double, val beat: Double, val symbol: String)
+
+/**
  * What playback needs: a standard MIDI file, a map from audio time to score position, and the
  * onsets of the score shown. Score positions in quarter notes link the two, so the sound can
  * come from other parts than the ones on screen (a second layout), and the cursor still follows.
@@ -30,7 +39,12 @@ class Playback internal constructor(
     val partTracks: Map<String, List<Int>> = emptyMap(),
     /** The fermatas, in the order played, apart and in time order ([holdsOf]). */
     val holds: List<Hold> = emptyList(),
+    /** The tempos as written, in the order played ([temposOf]). */
+    val tempos: List<PlayedTempo> = emptyList(),
 ) {
+    /** The tempo written for the music at [quarters]: the last one before, or the first. */
+    fun tempoAt(quarters: Double): PlayedTempo? = tempos.lastOrNull { it.from <= quarters + EPSILON } ?: tempos.firstOrNull()
+
     /** Score position, in quarter notes, at [ms] of audio. */
     fun quartersAt(ms: Long): Double {
         if (audioMs.isEmpty()) return 0.0
@@ -91,9 +105,10 @@ class Playback internal constructor(
             bars: List<Double> = emptyList(),
             partTracks: Map<String, List<Int>> = emptyMap(),
             holds: List<Hold> = emptyList(),
+            tempos: List<PlayedTempo> = emptyList(),
         ): Playback {
             val (ms, quarters) = MidiEdit.timing(midi)
-            return Playback(midi, ms, quarters, onsets, bars, partTracks, holds)
+            return Playback(midi, ms, quarters, onsets, bars, partTracks, holds, tempos)
         }
 
         /**
@@ -123,6 +138,29 @@ class Playback internal constructor(
                 slowings[m].orEmpty().map { Hold(bars[i] + it.from, bars[i] + it.to, it.stretch) }
             }.filter { s -> out.none { s.from < it.to - EPSILON && s.to > it.from + EPSILON } }
             return (out + steps).sortedBy { it.from }
+        }
+
+        /**
+         * The tempos in the order played: [written] of each written measure (see
+         * [MusicXmlScore.tempos]) placed from the start of each time it is played. [order] are the
+         * written measures in the order played ([Unfold.order]), [bars] where each played measure
+         * starts; none when they do not match.
+         */
+        fun temposOf(order: List<Int>, bars: List<Double>, written: Map<Int, List<WrittenTempo>>): List<PlayedTempo> {
+            if (written.isEmpty() || order.size != bars.size) return emptyList()
+            return order.flatMapIndexed { i, m ->
+                written[m].orEmpty().map { PlayedTempo(bars[i] + it.at, it.perMinute, it.beat, it.symbol) }
+            }.sortedBy { it.from }
+        }
+
+        /** [tempos] as JSON, for the cache: [[from, per minute, beat, symbol], ...]. */
+        fun temposJson(tempos: List<PlayedTempo>): String =
+            JSONArray(tempos.map { t -> JSONArray(listOf(t.from, t.perMinute, t.beat, t.symbol)) }).toString()
+
+        /** The tempos written by [temposJson]. */
+        fun temposFromJson(json: String): List<PlayedTempo> {
+            val a = JSONArray(json)
+            return (0 until a.length()).map { a.getJSONArray(it).let { t -> PlayedTempo(t.getDouble(0), t.getDouble(1), t.getDouble(2), t.getString(3)) } }
         }
 
         /** [holds] as JSON, for the cache: [[from, to], ...]. */

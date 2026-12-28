@@ -41,8 +41,11 @@ class SymbolRules(
         blobs.forEachIndexed { i, blob ->
             val p = scores[i].copyOf()
             // a piece named a composite that is a beam over most of its width is a beam (Halleluya's
-            // scan, 75: a run's main beam, cut from its stems, named a composite then nothing)
-            val beamPiece = blob.pass >= 2 && composite >= 0 && p[composite] >= 0.5 && isBeamPiece(blob)
+            // scan, 75: a run's main beam, cut from its stems, named a composite then nothing); or
+            // named a slur (117: a main beam with a triplet bracket's hooks touching it)
+            val slur = classes.indexOf("slur")
+            val namedSlur = slur >= 0 && p.indices.all { p[it] <= p[slur] }
+            val beamPiece = blob.pass >= 2 && composite >= 0 && (p[composite] >= 0.5 || namedSlur) && isBeamPiece(blob)
             if (blob.pass >= 2 && composite >= 0) p[composite] = 0.0
             if (blob.pass != 2) classes.forEachIndexed { c, name -> if (name in FLAGS) p[c] = 0.0 }
             // a tie's arc is no time signature's digit (Halleluya's scan, 72: a tie over the staff's
@@ -54,7 +57,7 @@ class SymbolRules(
             for (c in 1 until p.size) if (p[c] > p[best]) best = c
             if (beamPiece) {
                 names += "beam"
-                confidences[i] = scores[i][composite]
+                confidences[i] = maxOf(scores[i][composite], if (slur >= 0) scores[i][slur] else 0.0)
             } else {
                 names += classes[best]
                 confidences[i] = p[best]

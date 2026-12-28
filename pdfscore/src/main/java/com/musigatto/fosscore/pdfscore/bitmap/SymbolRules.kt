@@ -473,11 +473,15 @@ class SymbolRules(
     private fun context(symbols: List<BitmapSymbol>): List<BitmapSymbol> {
         // an octave sign over notes on ledger lines stands further out, its dashed line after it
         val groups = symbols.associateWith { beamedGroup(it) }
-        val near = symbols.filter {
+        val kept = symbols.filter {
             val distance = staffDistance(it)
             distance <= (REACH[it.name] ?: 4.5) || distance <= OCTAVE_REACH && octaveDashes(it) != null || stemmedNear(it, distance) ||
                 groups[it] != null || inTupletRow(it, groups)
         }
+        // a flag is kept with a head of its stem's: over a chord on ledger lines it stands further
+        // out than its heads (Halleluya's scan, 118: an eighth's flag 4.8 spaces over the staff)
+        val keptParents = kept.filter { it.name.startsWith("notehead") }.map { blobs[it.blob].parent }.filter { it >= 0 }.toSet()
+        val near = kept + symbols.filter { it !in kept && it.name.startsWith("flag") && blobs[it.blob].parent in keptParents }
         val heads = near.filter { it.name in HEADS_AND_RESTS }
         return near.filter { s ->
             s.name != "augmentationDot" || heads.any { h ->

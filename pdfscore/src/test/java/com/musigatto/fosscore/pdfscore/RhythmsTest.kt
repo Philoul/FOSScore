@@ -1328,6 +1328,24 @@ class RhythmsTest {
         assertEquals((0..5).map { Fraction.of(it.toLong(), 24) } + Fraction.of(1, 4), onsets(measure))
     }
 
+    /**
+     * An eighth, three sixteenths and an eighth beamed, stems up, a "3" under the heads of the
+     * sixteenths, its bracket not read (a scan): the three are a triplet (Halleluya's scan, 118:
+     * the right hand's triplets, numbered on their heads' side, read plain sixteenths).
+     */
+    @Test
+    fun aThreeOnTheHeadsSideOfABeamMakesATriplet() {
+        val heads = (0 until 5).map { head(100.0 + it * 4 * space, g4) }
+        val after = head(100.0 + 5 * 4 * space + 2 * space, g4)
+        val stems = heads.map { stemUp(it) }
+        val beams = listOf(flatBeamUp(stems[0].x1, stems[4].x1, stems[0].y2, 0), flatBeamUp(stems[1].x1, stems[3].x1, stems[0].y2, 1))
+        val measure = read(
+            heads + after, stems + beams + stemUp(after),
+            texts = listOf(number("3", heads[2].box.centerX, g4 + 3 * space)),
+        ).single()
+        assertEquals(listOf(Fraction.ZERO, Fraction.of(1, 8), Fraction.of(1, 8) + Fraction.of(1, 24), Fraction.of(1, 8) + Fraction.of(1, 12), Fraction.of(1, 4), Fraction.of(3, 8)), onsets(measure))
+    }
+
     /** Three beamed eighths with a "3" over their beam and no bracket. */
     @Test
     fun aThreeOverABeamMakesATriplet() {

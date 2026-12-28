@@ -227,8 +227,12 @@ object MusicXmlWriter {
                         out.append("      <forward><duration>${units(event.onset - cursor, divisions)}</duration></forward>\n")
                         cursor = event.onset
                     }
-                    // what is written over the music, before the note it stands over
-                    while (directions.isNotEmpty() && directions.first().x <= placed.box.left + DIRECTION_REACH) {
+                    // what is written over the music, before the note it stands over; a tempo mark
+                    // before the note it is nearest, its stem's (Halleluya's scan, 105: "♩. = 50"
+                    // over the first chord's stem, written after it, half a measure late)
+                    val next = ordered.drop(position + 1).firstOrNull { it.value.box.left > placed.box.left }?.value?.box?.left
+                    fun over(d: Direction) = d.x <= placed.box.left + DIRECTION_REACH || d is TempoMark && next != null && d.x < (placed.box.left + next) / 2
+                    while (directions.isNotEmpty() && over(directions.first())) {
                         out.append(direction(directions.removeAt(0), s + 1, staffCount))
                     }
                     // the octave line follows the staff's first voice

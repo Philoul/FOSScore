@@ -235,6 +235,23 @@ class MusicXmlWriterTest {
     }
 
     /**
+     * A tempo mark starting over a note's stem, right of its head, is that note's: it is written
+     * before it, not after (Halleluya, 105: "♩. = 50" over the first chord's stem, set half a
+     * measure late).
+     */
+    @Test
+    fun aTempoMarkGoesWithTheNoteItIsNearest() {
+        val events = listOf(
+            placed(Chord(listOf(Pitch(0, 5)), Duration(NoteType.QUARTER, dots = 1), Stem.UP, Fraction.ZERO, 1), 70.0),
+            placed(Chord(listOf(Pitch(0, 5)), Duration(NoteType.QUARTER, dots = 1), Stem.UP, Fraction.of(3, 8), 1), 190.0),
+        )
+        val directions = listOf(TempoMark(78.0, NoteType.QUARTER, 1, 50))
+        val score = ScoreReading(listOf(Part(1)), listOf(ScoreMeasure(1, 0, true, true, listOf(staff(1, events, time = TimeSignature(3, 4)).copy(directions = directions)))))
+        val order = Regex("<note[ >]|<metronome").findAll(MusicXmlWriter.write(score)).map { it.value }.toList()
+        assertEquals(listOf("<metronome", "<note ", "<note "), order)
+    }
+
+    /**
      * The sustain pedal is pressed when the first note it is under is struck, whatever its voice
      * (here the second); after the last note it is let go at the measure's end.
      */

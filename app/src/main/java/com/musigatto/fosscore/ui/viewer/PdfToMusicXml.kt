@@ -377,9 +377,10 @@ private fun containsImage(svg: ByteArray): Boolean {
  * beside its group its tuplet's, crossed voices set right, on scans a slur-named beam a beam and a
  * flag kept with its heads; 34: a tempo mark from where its text starts along the measure; 35: a
  * stem ends where it leaves its heads; 36: on scans, a hollowless half head stacked against another
- * head a head, a head's stem the one it leaves its way).
+ * head a head, a head's stem the one it leaves its way; 37: a scan read at the dpi its staff space
+ * asks for).
  */
-internal const val READER_VERSION = 36
+internal const val READER_VERSION = 37
 
 /**
  * What this reader stamps on what it reads, and reads again what another stamp is on: its version

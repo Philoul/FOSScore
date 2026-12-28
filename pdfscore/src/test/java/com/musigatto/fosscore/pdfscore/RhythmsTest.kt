@@ -1328,6 +1328,59 @@ class RhythmsTest {
         assertEquals((0..5).map { Fraction.of(it.toLong(), 24) } + Fraction.of(1, 4), onsets(measure))
     }
 
+    /**
+     * A sixteenth rest, then two sixteenths and an eighth beamed, stems down, a "3" over the heads
+     * between the rest and the second sixteenth, its bracket from the rest to that sixteenth: the
+     * rest and the two sixteenths are a triplet (Halleluya's scan, 121: the left hand's rest and
+     * two chords read plain sixteenths, the second chord set in a voice of its own).
+     */
+    @Test
+    fun aRestAndTwoSixteenthsUnderAThreeOnTheHeadsSideAreATriplet() {
+        aRestAndTwoSixteenthsUnderAThree(bracket = true)
+        aRestAndTwoSixteenthsUnderAThree(bracket = false)
+        // a beam of another system far under it, from further left, spanning it too: not its group's
+        aRestAndTwoSixteenthsUnderAThree(bracket = false, far = true)
+    }
+
+    private fun aRestAndTwoSixteenthsUnderAThree(bracket: Boolean, far: Boolean = false) {
+        val rest = DrawnGlyph("rest16th", Box(100.0, g4 - space, 100.0 + 1.2 * space, g4 + 2 * space))
+        val heads = (1..3).map { head(100.0 + it * 3.7 * space, g4) }
+        val stems = heads.map { stemDown(it) }
+        val beamY = stems[0].y2 - 0.25 * space
+        val beams = listOf(
+            DrawnLine(stems[0].x1, beamY, stems[2].x1, beamY, 0.5 * space),
+            DrawnLine(stems[0].x1, beamY - 0.75 * space, stems[1].x1, beamY - 0.75 * space, 0.5 * space),
+        )
+        val numberY = g4 - 2.2 * space
+        // the bracket's hooks, down from the number's height, at the rest's left and the second sixteenth's stem
+        val hooks = if (bracket) listOf(rest.box.left, stems[1].x1).map { DrawnLine(it, numberY, it, numberY + 0.8 * space, 0.1 * space) } else emptyList()
+        val numberX = (rest.box.left + heads[1].box.right) / 2
+        val farBeam = DrawnLine(60.0, g4 + 22 * space, numberX + 2 * space, g4 + 22 * space, 0.5 * space)
+        val measure = read(
+            listOf(rest) + heads, stems + beams + hooks + (if (far) listOf(farBeam) else emptyList()),
+            texts = listOf(number("3", numberX, numberY)),
+        ).single()
+        assertEquals(listOf(Fraction.ZERO, Fraction.of(1, 24), Fraction.of(1, 12), Fraction.of(1, 8)), onsets(measure))
+    }
+
+    /**
+     * An eighth, three sixteenths and an eighth beamed, stems up, a "3" under the heads of the
+     * sixteenths, its bracket not read (a scan): the three are a triplet (Halleluya's scan, 118:
+     * the right hand's triplets, numbered on their heads' side, read plain sixteenths).
+     */
+    @Test
+    fun aThreeOnTheHeadsSideOfABeamMakesATriplet() {
+        val heads = (0 until 5).map { head(100.0 + it * 4 * space, g4) }
+        val after = head(100.0 + 5 * 4 * space + 2 * space, g4)
+        val stems = heads.map { stemUp(it) }
+        val beams = listOf(flatBeamUp(stems[0].x1, stems[4].x1, stems[0].y2, 0), flatBeamUp(stems[1].x1, stems[3].x1, stems[0].y2, 1))
+        val measure = read(
+            heads + after, stems + beams + stemUp(after),
+            texts = listOf(number("3", heads[2].box.centerX, g4 + 3 * space)),
+        ).single()
+        assertEquals(listOf(Fraction.ZERO, Fraction.of(1, 8), Fraction.of(1, 8) + Fraction.of(1, 24), Fraction.of(1, 8) + Fraction.of(1, 12), Fraction.of(1, 4), Fraction.of(3, 8)), onsets(measure))
+    }
+
     /** Three beamed eighths with a "3" over their beam and no bracket. */
     @Test
     fun aThreeOverABeamMakesATriplet() {

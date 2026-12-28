@@ -243,7 +243,7 @@ object ScoreReader {
         val header = first?.let { header(pages[0], it) } ?: Header()
         val named = first?.takeIf { it.staves.size == parts.sumOf { p -> p.staves } }?.let { named(parts, pages[0], it) } ?: parts
         // the chord symbols weighed against the music under them, once its notes are all read
-        return ScoreReading(named, ChordFit.fit(tiedAlterations(fitVoices(drawnStarts(crossStaffStarts(tupletNormals(measures), parts))))), header)
+        return ScoreReading(named, ChordFit.fit(tiedAlterations(fitVoices(crossedVoices(drawnStarts(crossStaffStarts(tupletNormals(measures), parts)))))), header)
     }
 
     /** The staves of [systems] that may sing: all but a keyboard's left hand (the lower staff of a brace). */
@@ -391,6 +391,54 @@ object ScoreReader {
             else staff.copy(events = staff.events.map { placed ->
                 shifts[placed.event.voice]?.let { by -> placed.copy(event = shifted(placed.event, by)) } ?: placed
             })
+        })
+    }
+
+    /**
+     * The [measures] with two voices of a staff read crossed set right: each starting with the
+     * measure, neither filling it, each one's notes after its first standing where the other
+     * staves play when the other voice's first note ends, not when its own does. They take each
+     * other's notes after the first (Halleluya's scan, 120: a dotted quarter over an eighth, a
+     * quarter drawn after the eighth and three eighths after the dotted quarter; the quarter, its
+     * stem up, was read after the dotted quarter, the eighths after the eighth).
+     */
+    internal fun crossedVoices(measures: List<ScoreMeasure>): List<ScoreMeasure> = measures.map { measure ->
+        val length = measure.staves.firstNotNullOfOrNull { it.time }?.measureLength ?: return@map measure
+        fun timed(e: PlacedEvent) = (e.event as? Chord)?.grace != true
+        measure.copy(staves = measure.staves.mapIndexed { s, staff ->
+            val voices = staff.events.filter(::timed).groupBy { it.event.voice }.mapValues { (_, v) -> v.sortedBy { it.event.onset } }
+            if (voices.size != 2) return@mapIndexed staff
+            val (a, b) = voices.keys.toList()
+            val va = voices.getValue(a)
+            val vb = voices.getValue(b)
+            fun end(v: List<PlacedEvent>) = v.maxOf { it.event.onset + it.event.duration.length }
+            if (va.size < 2 || vb.size < 2 || va.first().event.onset != Fraction.ZERO || vb.first().event.onset != Fraction.ZERO) return@mapIndexed staff
+            if (end(va) >= length && end(vb) >= length) return@mapIndexed staff
+            val space = staff.box.space
+            val others = measure.staves.filterIndexed { i, _ -> i != s }.flatMap { it.events }.filter(::timed)
+            // when the other staves play at a note's place, if they play there
+            fun column(e: PlacedEvent) = others.filter { abs(it.box.left - e.box.left) <= SAME_X * space }.map { it.event.onset }.toSet()
+            val headA = va.first().event.duration.length
+            val headB = vb.first().event.duration.length
+            if (headA == headB) return@mapIndexed staff
+            val tailA = va.drop(1)
+            val tailB = vb.drop(1)
+            val crossed = headB in column(tailA.first()) && headA !in column(tailA.first()) &&
+                headA in column(tailB.first()) && headB !in column(tailB.first())
+            if (!crossed) return@mapIndexed staff
+            // each tail after the other voice's first note, its notes one after the other as read
+            if (headB + end(tailA) - tailA.first().event.onset > length || headA + end(tailB) - tailB.first().event.onset > length) return@mapIndexed staff
+            val moved = java.util.IdentityHashMap<PlacedEvent, PlacedEvent>()
+            fun move(tail: List<PlacedEvent>, voice: Int, start: Fraction) {
+                val by = start - tail.first().event.onset
+                for (e in tail) moved[e] = e.copy(event = when (val event = shifted(e.event, by)) {
+                    is Chord -> event.copy(voice = voice)
+                    is Rest -> event.copy(voice = voice)
+                })
+            }
+            move(tailA, b, headB)
+            move(tailB, a, headA)
+            staff.copy(events = staff.events.map { moved[it] ?: it })
         })
     }
 

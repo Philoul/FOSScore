@@ -93,6 +93,30 @@ class RenderingTextTest {
     }
 
     /**
+     * A dotted tempo note is written note, space, dot ("♩. = 56"): the space, no glyph of the
+     * music font, left the whole text as it was, and MuPDF drew no note (Halleluya, 2026-12-28).
+     * A space is a gap between the glyphs.
+     */
+    @Test
+    fun aDottedTempoNoteBecomesPathsAcrossItsSpace() {
+        val dir = Files.createTempDirectory("verovio-data").toFile()
+        try {
+            File(dir, "Leipzig").mkdirs()
+            File(dir, "Leipzig/ECA5.xml").writeText("""<symbol id="ECA5" d="M0 0 L10 10"/>""")
+            File(dir, "Leipzig/ECB7.xml").writeText("""<symbol id="ECB7" d="M1 1 L2 2"/>""")
+            File(dir, "Leipzig.xml").writeText("""<font><g c="ECA5" n="metNoteQuarterUp" h-a-x="400"/><g c="ECB7" n="metAugmentationDot" h-a-x="200"/></font>""")
+            val svg = """<text x="100" y="200" font-size="0px"><tspan font-size="40px">""" +
+                """<tspan font-family="Leipzig" font-size="1000px">""" + "\uECA5 \uECB7" + """</tspan> = 56</tspan></text>"""
+            val out = SmuflGlyphs(dir).inline(svg)
+            assertTrue(out, """<g transform="translate(100.0, 200) scale(1.0, 1.0)"><path transform="scale(1,-1)" d="M0 0 L10 10"/></g>""" in out)
+            assertTrue(out, """<g transform="translate(750.0, 200) scale(1.0, 1.0)"><path transform="scale(1,-1)" d="M1 1 L2 2"/></g>""" in out)
+            assertTrue(out, """<text x="950.0" y="200" font-size="0px"><tspan font-size="40px"> = 56</tspan>""" in out)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    /**
      * A chord symbol's flat or sharp is a SMuFL glyph in the middle of its text (View::DrawHarmString):
      * MuPDF, without the font, left a blank ("E m" for Ebm, "G /A" for Gb/Ab, 2026-12-03). It is
      * written b or #, as chord charts write them, the size of the text around it.

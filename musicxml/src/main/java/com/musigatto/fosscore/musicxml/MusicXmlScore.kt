@@ -57,6 +57,34 @@ class MusicXmlScore private constructor(private val doc: Document) {
     val info: ScoreInfo = readInfo()
 
     /**
+     * The tempos as written, by measure (0 the first), each where it is in its measure: what the
+     * playback band shows. A metronome mark as written, its beat drawn when every tablet has its
+     * sign (a quarter, an eighth, dotted or not), else given in quarters; a sound alone in quarters.
+     * Every part's, one per place.
+     */
+    val tempos: Map<Int, List<WrittenTempo>> by lazy { readTempos() }
+
+    private fun readTempos(): Map<Int, List<WrittenTempo>> =
+        root.children("part").flatMap(::tempoMarks).mapNotNull { mark -> writtenTempo(mark.element, mark.quarters)?.let { mark.measure to it } }
+            .distinctBy { (measure, tempo) -> measure to tempo.at }
+            .groupBy({ it.first }, { it.second })
+            .mapValues { (_, tempos) -> tempos.sortedBy { it.at } }
+            .toSortedMap()
+
+    private fun writtenTempo(e: Element, at: Double): WrittenTempo? {
+        val sound = (if (e.tagName == "sound") e else e.child("sound"))?.getAttribute("tempo")?.toDoubleOrNull()?.takeIf { it > 0 }
+        val metronome = e.getElementsByTagName("metronome").item(0) as? Element
+        val units = metronome?.children("beat-unit").orEmpty()
+        val perMinute = metronome?.child("per-minute")?.text()?.let { NUMBER.find(it)?.value?.toDoubleOrNull() }?.takeIf { it > 0 }
+        val length = units.singleOrNull()?.text()?.trim()?.let { BEAT_UNITS[it] }
+        if (perMinute == null || length == null) return sound?.let { WrittenTempo(at, it, 1.0, "♩") }
+        val dots = metronome.children("beat-unit-dot").size
+        val beat = length * (2 - Math.pow(0.5, dots.toDouble()))
+        val drawn = DRAWN_UNITS[length]?.takeIf { dots <= 2 }
+        return if (drawn != null) WrittenTempo(at, perMinute, beat, drawn + ".".repeat(dots)) else WrittenTempo(at, perMinute * beat, 1.0, "♩")
+    }
+
+    /**
      * The notes and rests held by a fermata, by measure (0 up, as the parts have them): where each
      * starts in its measure and where it ends, in quarter notes. Every part's: one fermata holds
      * the whole music.
@@ -100,6 +128,9 @@ class MusicXmlScore private constructor(private val doc: Document) {
      * The music slowed down by "rall.", "rit." (and their kin), by measure (0 up, as the parts have
      * them): from the words to the end of the measure after theirs, or to a new tempo or "a tempo"
      * before, little by little, a step a quarter note ([Hold.stretch]), to two thirds of the tempo.
+     * A slowing down leading to a fermata ends with it: the music after it is in time again (a
+     * "rit." over a fermata, then the drum's lead-in to the next verse, J'ai encore rêvé d'elle,
+     * measure 41).
      */
     val slowings: Map<Int, List<Hold>> by lazy { readSlowings() }
 
@@ -110,12 +141,15 @@ class MusicXmlScore private constructor(private val doc: Document) {
         val ends = mutableListOf<Double>()
         val slow = sortedSetOf<Double>()
         val back = sortedSetOf<Double>()
+        // where the notes held by a fermata end
+        val held = sortedSetOf<Double>()
         root.children("part").forEachIndexed { p, part ->
             var divisions = 1
             var at = 0.0
             part.children("measure").forEach { measure ->
                 if (p == 0) starts += at
                 var time = 0
+                var onset = 0
                 var length = 0
                 for (e in measure.children()) {
                     val duration = e.child("duration")?.text()?.toIntOrNull() ?: 0
@@ -123,7 +157,13 @@ class MusicXmlScore private constructor(private val doc: Document) {
                         "attributes" -> e.child("divisions")?.text()?.toIntOrNull()?.takeIf { it > 0 }?.let { divisions = it }
                         "backup" -> time -= duration
                         "forward" -> time += duration
-                        "note" -> if (e.child("grace") == null && e.child("chord") == null) time += duration
+                        "note" -> if (e.child("grace") == null) {
+                            if (e.child("chord") == null) {
+                                onset = time
+                                time += duration
+                            }
+                            if (e.child("notations")?.child("fermata") != null && duration > 0) held += at + (onset + duration).toDouble() / divisions
+                        }
                         "direction" -> {
                             val q = at + time.toDouble() / divisions
                             val words = e.children("direction-type").flatMap { it.children("words") }.joinToString(" ") { it.text().trim() }
@@ -143,8 +183,13 @@ class MusicXmlScore private constructor(private val doc: Document) {
         val out = sortedMapOf<Int, MutableList<Hold>>()
         for (from in slow) {
             val m = starts.indexOfLast { it <= from + 1e-9 }.takeIf { it >= 0 } ?: continue
-            // to the end of the measure after its own (its own, the last), or to the music back in time
-            val to = minOf(ends.getOrElse(m + 1) { ends[m] }, back.firstOrNull { it > from + 1e-9 } ?: Double.MAX_VALUE)
+            // to the end of the measure after its own (its own, the last), or to the music back in
+            // time, or to the end of the fermata it leads to
+            val to = minOf(
+                ends.getOrElse(m + 1) { ends[m] },
+                back.firstOrNull { it > from + 1e-9 } ?: Double.MAX_VALUE,
+                held.firstOrNull { it > from + 1e-9 } ?: Double.MAX_VALUE,
+            )
             if (to <= from) continue
             val n = kotlin.math.ceil(to - from - 1e-9).toInt().coerceAtLeast(1)
             val step = (to - from) / n
@@ -186,7 +231,7 @@ class MusicXmlScore private constructor(private val doc: Document) {
     /**
      * The score changed as [filter] asks, as MusicXML text for Verovio. [played]: the copy the
      * music is made from, never drawn, with its articulations written as they sound
-     * ([detachStaccatos]).
+     * ([strikeAccents], [detachStaccatos]).
      */
     fun prepare(filter: ScoreFilter = ScoreFilter(), played: Boolean = false): String {
         // Android's DOM cannot clone a Document, and parsing it again takes more than a second
@@ -202,13 +247,41 @@ class MusicXmlScore private constructor(private val doc: Document) {
                     lyricsUnderSystem(undo)
                 }
                 setPrograms(filter.programs, undo)
-                if (played) detachStaccatos(undo)
+                if (played) {
+                    strikeAccents(undo)
+                    detachStaccatos(undo)
+                }
             }
             return serialize()
         } finally {
             undo.asReversed().forEach { it() }
         }
     }
+
+    /**
+     * Verovio's MIDI plays every note at one velocity, whatever its articulations. Here a note
+     * (or chord) with an accent is struck [ACCENT] times as loud as written: its `dynamics`, or
+     * Verovio's default (100) when it has none.
+     */
+    private fun strikeAccents(undo: MutableList<() -> Unit>) {
+        for (measure in root.children("part").flatMap { it.children("measure") }) {
+            var accented = false
+            for (note in measure.children("note")) {
+                // a chord's accent is written on its first note: its other notes, marked <chord/>, have it too
+                if (note.child("chord") == null) accented = note.isAccented()
+                if (!accented) continue
+                val written = note.getAttribute("dynamics")
+                val loudness = written.toDoubleOrNull() ?: DEFAULT_DYNAMICS
+                if (loudness <= 0.0) continue
+                note.setAttribute("dynamics", Math.round(loudness * ACCENT).toString())
+                undo += { if (written.isEmpty()) note.removeAttribute("dynamics") else note.setAttribute("dynamics", written) }
+            }
+        }
+    }
+
+    private fun Element.isAccented(): Boolean =
+        child("notations")?.children("articulations").orEmpty()
+            .any { a -> a.child("accent") != null || a.child("strong-accent") != null }
 
     /**
      * Verovio's MIDI plays a staccato note for all its value. Here a note (or chord) with a
@@ -579,12 +652,24 @@ class MusicXmlScore private constructor(private val doc: Document) {
     }
 
     companion object {
+        /** The number of a metronome mark's beats a minute ("c. 60" is 60). */
+        private val NUMBER = Regex("""[0-9]+(\.[0-9]+)?""")
+
+        /** The beats drawn as they are written: the signs every tablet's fonts have (Android 7 included). */
+        private val DRAWN_UNITS = mapOf(1.0 to "♩", 0.5 to "♪")
+
         // the words that slow the music down, and those that bring it back in time
         private val SLOWING = Regex("""\b(rall|rit|ritard|ritardando|rallentando|ralent|allarg)""", RegexOption.IGNORE_CASE)
         private val BACK_IN_TIME = Regex("""\b(a tempo|tempo i|tempo primo)\b""", RegexOption.IGNORE_CASE)
 
         // a slowing down's last step lasts half as long again: the tempo down to two thirds
         private const val SLOWED = 0.5
+
+        // an accent played: the note struck this many times as loud (Verovio's velocity 90 for 100, 117)
+        private const val ACCENT = 1.3
+
+        // a note's loudness when the file gives none: Verovio's velocity 90
+        private const val DEFAULT_DYNAMICS = 100.0
 
         // a note value and the one half as long, for a staccato played (its dots stay)
         private val SHORTER = mapOf(

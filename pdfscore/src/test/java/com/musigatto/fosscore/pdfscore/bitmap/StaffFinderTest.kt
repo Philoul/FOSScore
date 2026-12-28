@@ -33,4 +33,18 @@ class StaffFinderTest {
         assertEquals(100.5, staves.single().top, 0.6)
         assertEquals(182.5, staves.single().bottom, 0.6)
     }
+
+    /**
+     * Halleluya's last page: a line's centre blurred two pixels up made the first spacing 18.5 where
+     * the others are 20 to 21.5, and the third line, expected where that spacing put it, was too far:
+     * the left hand's staff of a system was lost, its measures read on the right hand's staff alone.
+     */
+    @Test
+    fun aSecondLineOffByTwoPixelsLosesNoStaff() {
+        // spaced 18, 22, 20, 20: the third line is 4 pixels from 118 + 18
+        val staves = StaffFinder.find(page(100, 118, 140, 160, 180), 2.0, 20.0).staves
+        assertEquals(1, staves.size)
+        assertEquals(100.5, staves.single().top, 0.6)
+        assertEquals(180.5, staves.single().bottom, 0.6)
+    }
 }

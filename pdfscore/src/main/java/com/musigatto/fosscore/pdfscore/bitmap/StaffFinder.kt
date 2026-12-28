@@ -91,7 +91,7 @@ object StaffFinder {
 
     /**
      * Five evenly spaced lines make a candidate (each line expected at the mean spacing of the ones
-     * before it, within 15 %); candidates are taken by the strength of their weakest line (strongest
+     * before it, within 15 % of it or 20 % of the page's space); candidates are taken by the strength of their weakest line (strongest
      * first), then their spacing (tightest first), sharing no line.
      */
     private fun groups(lines: List<Line>, space: Double): List<DoubleArray> {
@@ -103,7 +103,9 @@ object StaffFinder {
                 val sp = lines[j].centre - lines[i].centre
                 if (sp > 1.4 * space) break
                 if (sp < 0.7 * space) continue
-                val tol = maxOf(0.15 * sp, 1.5)
+                // a fifth of the page's space at least: a line's centre blurred a pixel or two off
+                // on a scan skews the first spacing, and the third line is predicted twice over it
+                val tol = maxOf(0.15 * sp, 0.2 * space, 1.5)
                 val idx = mutableListOf(i, j)
                 for (k in 2..4) {
                     // from the last line found, at the mean spacing so far: a scan's lines are

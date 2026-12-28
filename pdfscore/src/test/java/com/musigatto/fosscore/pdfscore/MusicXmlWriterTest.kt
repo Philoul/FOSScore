@@ -235,6 +235,127 @@ class MusicXmlWriterTest {
     }
 
     /**
+     * A tempo mark starting over a note's stem, right of its head, is that note's: it is written
+     * before it, not after (Halleluya, 105: "♩. = 50" over the first chord's stem, set half a
+     * measure late).
+     */
+    @Test
+    fun aTempoMarkGoesWithTheNoteItIsNearest() {
+        val events = listOf(
+            placed(Chord(listOf(Pitch(0, 5)), Duration(NoteType.QUARTER, dots = 1), Stem.UP, Fraction.ZERO, 1), 70.0),
+            placed(Chord(listOf(Pitch(0, 5)), Duration(NoteType.QUARTER, dots = 1), Stem.UP, Fraction.of(3, 8), 1), 190.0),
+        )
+        val directions = listOf(TempoMark(78.0, NoteType.QUARTER, 1, 50))
+        val score = ScoreReading(listOf(Part(1)), listOf(ScoreMeasure(1, 0, true, true, listOf(staff(1, events, time = TimeSignature(3, 4)).copy(directions = directions)))))
+        val order = Regex("<note[ >]|<metronome").findAll(MusicXmlWriter.write(score)).map { it.value }.toList()
+        assertEquals(listOf("<metronome", "<note ", "<note "), order)
+    }
+
+    /**
+     * A tempo mark's text is left aligned on the music it starts at, whatever the staff: over a
+     * long note of its own staff, it starts with the other staff's note under its left edge, written
+     * there for its own staff (not with the long note, nor after it).
+     */
+    @Test
+    fun aTempoMarkStartsWithTheMusicOfAnyStaffUnderItsLeftEdge() {
+        val upper = listOf(placed(Chord(listOf(Pitch(0, 5)), Duration(NoteType.HALF, dots = 1), Stem.UP, Fraction.ZERO, 1), 70.0))
+        val lower = listOf(
+            placed(chord(Pitch(0, 3), type = NoteType.QUARTER, onset = Fraction.ZERO), 70.0),
+            placed(chord(Pitch(2, 3), type = NoteType.QUARTER, onset = Fraction.of(1, 4)), 130.0),
+            placed(chord(Pitch(4, 3), type = NoteType.QUARTER, onset = Fraction.of(1, 2)), 190.0),
+        )
+        val directions = listOf(TempoMark(131.0, NoteType.QUARTER, 0, 60))
+        val score = ScoreReading(
+            listOf(Part(2)),
+            listOf(ScoreMeasure(1, 0, true, true, listOf(staff(1, upper).copy(directions = directions), staff(2, lower, clef = bass)))),
+        )
+        val xml = MusicXmlWriter.write(score)
+        val order = Regex("<note[ >]|<metronome").findAll(xml).map { it.value }.toList()
+        assertEquals(listOf("<note ", "<note ", "<metronome", "<note ", "<note "), order)
+        assertEquals("1", parse(xml).all("direction").single().text("staff"))
+    }
+
+    /**
+     * Past the first chord's head and dots, between the left hand's eighth and its next note, a
+     * tempo mark starts with that next note: where its text starts along the measure says when,
+     * not the dotted quarter the right hand holds (Halleluya's scan, 121, maintainer 2026-12-28:
+     * "♩. = 42" after the dotted chord's dots, the change right after the left hand's eighth).
+     */
+    @Test
+    fun aTempoMarkPastTheFirstChordStartsWithTheNextNoteOfAnyStaff() {
+        val upper = listOf(
+            placed(Chord(listOf(Pitch(0, 5)), Duration(NoteType.QUARTER, dots = 1), Stem.UP, Fraction.ZERO, 1), 70.0),
+            placed(Chord(listOf(Pitch(0, 4)), Duration(NoteType.EIGHTH), Stem.DOWN, Fraction.ZERO, 2), 70.0),
+            placed(Chord(listOf(Pitch(0, 4)), Duration(NoteType.QUARTER), Stem.DOWN, Fraction.of(1, 8), 2), 100.0),
+        )
+        val lower = listOf(
+            placed(chord(Pitch(0, 3), type = NoteType.EIGHTH, onset = Fraction.ZERO), 70.0),
+            placed(chord(Pitch(2, 3), type = NoteType.QUARTER, onset = Fraction.of(1, 8)), 100.0),
+        )
+        val directions = listOf(TempoMark(83.0, NoteType.QUARTER, 1, 42))
+        val score = ScoreReading(
+            listOf(Part(2)),
+            listOf(ScoreMeasure(1, 0, true, true, listOf(staff(1, upper).copy(directions = directions), staff(2, lower, clef = bass)))),
+        )
+        val order = Regex("<note[ >]|<metronome|<backup").findAll(MusicXmlWriter.write(score)).map { it.value }.toList()
+        assertEquals(listOf("<note ", "<backup", "<note ", "<note ", "<backup", "<note ", "<metronome", "<note "), order)
+    }
+
+    /**
+     * A triplet starting with a rest before a beam that runs on past it: the rest opens the beam,
+     * the triplet inside it. Across the beam's start, Verovio stretched the triplet to the beam's
+     * end and timed the eighth after it a triplet's (Halleluya's scan, 121: the left hand's A flat
+     * an eighth of a triplet early, under the right hand's sixteenths).
+     */
+    @Test
+    fun aTripletStartingWithARestBeforeALongerBeamIsInTheBeam() {
+        val third = Fraction.of(2, 3)
+        val events = listOf(
+            placed(chord(Pitch(0, 3), type = NoteType.EIGHTH, onset = Fraction.ZERO), 70.0),
+            placed(Rest(Duration(NoteType.SIXTEENTH, tuplet = third), Fraction.of(1, 8), 1), 90.0),
+            placed(Chord(listOf(Pitch(2, 3)), Duration(NoteType.SIXTEENTH, tuplet = third), Stem.DOWN, Fraction.of(1, 6), 1, beams = listOf(BeamMark.BEGIN, BeamMark.BEGIN)), 110.0),
+            placed(Chord(listOf(Pitch(2, 3)), Duration(NoteType.SIXTEENTH, tuplet = third), Stem.DOWN, Fraction.of(5, 24), 1, beams = listOf(BeamMark.CONTINUE, BeamMark.END)), 130.0),
+            placed(Chord(listOf(Pitch(2, 3)), Duration(NoteType.EIGHTH), Stem.DOWN, Fraction.of(1, 4), 1, beams = listOf(BeamMark.END)), 150.0),
+            placed(chord(Pitch(4, 3), type = NoteType.QUARTER, onset = Fraction.of(3, 8)), 180.0),
+            placed(chord(Pitch(4, 3), type = NoteType.EIGHTH, onset = Fraction.of(5, 8)), 220.0),
+        )
+        val score = ScoreReading(listOf(Part(1)), listOf(ScoreMeasure(1, 0, true, true, listOf(staff(1, events)))))
+        val notes = parse(MusicXmlWriter.write(score)).all("note")
+        val beams = notes.map { note -> (0 until note.childNodes.length).map { note.childNodes.item(it) }.filter { it.nodeName == "beam" }.map { it.textContent } }
+        assertEquals(listOf(emptyList(), listOf("begin"), listOf("continue", "begin"), listOf("continue", "end"), listOf("end"), emptyList(), emptyList()), beams)
+    }
+
+    /**
+     * An octave line ending at a barline stops right after its staff's last note there, not at the
+     * next measure's start: Verovio ends the line on the note before the stop, which was then the
+     * other staff's last (Halleluya's scan, 115: the line ending before the right hand's last
+     * sixteenth, on the left hand's).
+     */
+    @Test
+    fun anOctaveLineEndingAtABarlineStopsAfterItsStaffsLastNote() {
+        val upper = listOf(
+            placed(Chord(listOf(Pitch(2, 5)), Duration(NoteType.HALF), Stem.UP, Fraction.ZERO, 1, ottava = 1), 70.0),
+            placed(Chord(listOf(Pitch(0, 5)), Duration(NoteType.QUARTER), Stem.DOWN, Fraction.ZERO, 2, ottava = 1), 70.0),
+            placed(Chord(listOf(Pitch(0, 5)), Duration(NoteType.QUARTER), Stem.DOWN, Fraction.of(1, 4), 2, ottava = 1), 130.0),
+        )
+        val lower = listOf(placed(chord(Pitch(0, 3), type = NoteType.HALF, onset = Fraction.ZERO), 70.0))
+        val next = listOf(placed(chord(Pitch(0, 5), type = NoteType.HALF, onset = Fraction.ZERO), 270.0))
+        val nextLower = listOf(placed(chord(Pitch(0, 3), type = NoteType.HALF, onset = Fraction.ZERO), 270.0))
+        val score = ScoreReading(
+            listOf(Part(2)),
+            listOf(
+                ScoreMeasure(1, 0, true, true, listOf(staff(1, upper, time = TimeSignature(2, 4)), staff(2, lower, clef = bass, time = TimeSignature(2, 4)))),
+                ScoreMeasure(2, 0, false, false, listOf(staff(1, next, time = null), staff(2, nextLower, clef = bass, time = null))),
+            ),
+        )
+        val order = Regex("<note[ >]|octave-shift type=\"(down|stop)\"|<backup|<measure ").findAll(MusicXmlWriter.write(score)).map { it.value.take(20) }.toList()
+        assertEquals(
+            listOf("<measure ", "octave-shift type=\"d", "<note ", "<backup", "<note ", "<note ", "octave-shift type=\"s", "<backup", "<note ", "<measure ", "<note ", "<backup", "<note "),
+            order,
+        )
+    }
+
+    /**
      * The sustain pedal is pressed when the first note it is under is struck, whatever its voice
      * (here the second); after the last note it is let go at the measure's end.
      */
@@ -505,6 +626,35 @@ class MusicXmlWriterTest {
         assert(children.indexOf("stem") < children.indexOf("notehead") && children.indexOf("notehead") < children.indexOf("staff").let { if (it < 0) Int.MAX_VALUE else it })
     }
 
+    /**
+     * One head drawn for two voices (a stem up and a stem down on it), one of its notes dotted: the
+     * dotted note's head is not drawn again, only its stem and dot. Verovio puts two unisons whose
+     * dots differ side by side: the view showed a double note with two stems (Halleluya, scan,
+     * measures 39, 46, 55: a dotted quarter and a sixteenth on one head). Unisons of the same dots
+     * are drawn as one head by Verovio, and two heads drawn side by side stay two.
+     */
+    @Test
+    fun aSharedHeadOfDottedAndUndottedNotesIsDrawnOnce() {
+        val g4 = Pitch(4, 4)
+        val events = listOf(
+            // one head at x 70: a dotted quarter up, a sixteenth down
+            placed(Chord(listOf(g4), Duration(NoteType.QUARTER, dots = 1), Stem.UP, Fraction.ZERO, 1), 70.0),
+            placed(chord(g4, type = NoteType.SIXTEENTH, onset = Fraction.ZERO, voice = 2, stem = Stem.DOWN), 70.0),
+            // one head at x 110, no dot: an eighth up, a sixteenth down
+            placed(chord(g4, type = NoteType.EIGHTH, onset = Fraction.of(3, 8), voice = 1), 110.0),
+            placed(chord(g4, type = NoteType.SIXTEENTH, onset = Fraction.of(3, 8), voice = 2, stem = Stem.DOWN), 110.0),
+            // two heads side by side at x 150 and 156: a dotted eighth up, a sixteenth down
+            placed(Chord(listOf(g4), Duration(NoteType.EIGHTH, dots = 1), Stem.UP, Fraction.of(1, 2), 1), 156.0),
+            placed(chord(g4, type = NoteType.SIXTEENTH, onset = Fraction.of(1, 2), voice = 2, stem = Stem.DOWN), 150.0),
+        )
+        val doc = parse(MusicXmlWriter.write(ScoreReading(listOf(Part(1)), listOf(ScoreMeasure(1, 0, true, true, listOf(staff(1, events)))))))
+        val heads = doc.all("note").filter { it.all("pitch").isNotEmpty() }.map { "${it.text("type")}${if (it.all("dot").isEmpty()) "" else "."} ${it.text("notehead")}" }
+        assertEquals(listOf("quarter. none", "eighth null", "eighth. null", "16th null", "16th null", "16th null"), heads)
+        val hidden = doc.all("note").first { it.text("notehead") == "none" }
+        val children = (0 until hidden.childNodes.length).map { hidden.childNodes.item(it).nodeName }
+        assert(children.indexOf("stem") < children.indexOf("notehead"))
+    }
+
     /** A grace note takes no time; a staccato is written; a clef drawn mid-measure comes before the note after it. */
     @Test
     fun graceNotesStaccatoAndAClefChange() {
@@ -544,6 +694,19 @@ class MusicXmlWriterTest {
         assertEquals(listOf(1, 0, 0), notes.map { it.all("staccato").size })
     }
 
+    /** A chord's accent is written once too, on its first note, with its staccato in one articulations element. */
+    @Test
+    fun aChordHasOneAccent() {
+        val events = listOf(
+            placed(Chord(listOf(Pitch(0, 4), Pitch(2, 4)), Duration(NoteType.QUARTER), Stem.UP, Fraction.ZERO, 1, articulations = setOf(Articulation.STACCATO, Articulation.ACCENT)), 70.0),
+        )
+        val score = ScoreReading(listOf(Part(1)), listOf(ScoreMeasure(1, 0, true, true, listOf(staff(1, events)))))
+        val notes = parse(MusicXmlWriter.write(score)).all("note")
+        assertEquals(listOf(1, 0), notes.map { it.all("accent").size })
+        assertEquals(listOf(1, 0), notes.map { it.all("articulations").size })
+        assertEquals(listOf(1, 0), notes.map { it.all("staccato").size })
+    }
+
     /** A chord symbol over the music: a harmony, its root, kind and bass, before the note it stands over. */
     @Test
     fun chordSymbolsAreHarmonies() {
@@ -562,6 +725,20 @@ class MusicXmlWriterTest {
         assertEquals(listOf("A"), doc.all("bass-step").map { it.textContent })
         // each where the note it stands over starts
         assertEquals(listOf(Fraction.ZERO, Fraction.of(1, 2)), harmonyTimes(xml, score))
+    }
+
+    /**
+     * A chord's altered note written with its sign, "m7(♭5)", not its letter: "Cm7b5" shown small
+     * read "Cm709" (J'ai encore rêvé d'elle, measure 26). A "b" or "#" before no number stays.
+     */
+    @Test
+    fun aChordsAlteredNoteIsWrittenWithItsSign() {
+        val events = listOf(placed(Chord(listOf(Pitch(0, 5)), Duration(NoteType.WHOLE), Stem.UP, Fraction.ZERO, 1), 70.0))
+        val directions = listOf("m7b5", "7#5", "m7(b5)", "sus").mapIndexed { i, written ->
+            Harmony(68.0 + i, ChordSymbol('C', 0, written, ChordSymbol.Kind.MAJOR))
+        }
+        val score = ScoreReading(listOf(Part(1)), listOf(ScoreMeasure(1, 0, true, true, listOf(staff(1, events, time = TimeSignature(4, 4)).copy(directions = directions)))))
+        assertEquals(listOf("m7♭5", "7♯5", "m7(♭5)", "sus"), parse(MusicXmlWriter.write(score)).all("kind").map { it.getAttribute("text") })
     }
 
     /**
@@ -635,9 +812,12 @@ class MusicXmlWriterTest {
 
     /**
      * A staff the PDF draws on a line though it only rests there keeps an invisible clef, at the
-     * line's first measure: Verovio hides a staff with no note on a line, the voice of an
+     * line's last measure: Verovio hides a staff with no note on a line, the voice of an
      * introduction disappeared with its chord symbols and tempo (J'ai encore rêvé d'elle, first
-     * line, 2026-12-04). A staff the PDF leaves out, or one with notes, has none.
+     * line, 2026-12-04). A staff the PDF leaves out, or one with notes, has none. The next line
+     * where the staff is drawn states its clef again, shown: Verovio drew no clef at the start
+     * of its lines after an invisible one (J'ai encore rêvé d'elle, the choir from measure 27,
+     * 2026-12-16), nor on the line whose first measure has one.
      */
     @Test
     fun aStaffDrawnRestingOnALineKeepsAnInvisibleClef() {
@@ -649,12 +829,16 @@ class MusicXmlWriterTest {
             ScoreMeasure(2, 0, false, false, listOf(rest(1), note(2))),
             // the second: the voice left out, as the PDF leaves it out
             ScoreMeasure(3, 0, true, false, listOf(rest(1).copy(hidden = true), note(2))),
+            // the third: the voice sings
+            ScoreMeasure(4, 0, true, false, listOf(note(1), note(2))),
         )
         val doc = parse(MusicXmlWriter.write(ScoreReading(listOf(Part(1), Part(1)), measures)))
         val invisible = doc.all("clef").filter { it.getAttribute("print-object") == "no" }
-        assertEquals(listOf("1"), invisible.map { (it.parentNode.parentNode as Element).getAttribute("number") })
+        assertEquals(listOf("2"), invisible.map { (it.parentNode.parentNode as Element).getAttribute("number") })
         assertEquals("P1", (invisible.single().parentNode.parentNode.parentNode as Element).getAttribute("id"))
         assertEquals("G", invisible.single().all("sign").single().textContent)
+        val voice = doc.all("part").first().all("measure")
+        assertEquals(listOf(1, 0, 0, 1), voice.map { m -> m.all("clef").count { it.getAttribute("print-object") != "no" } })
     }
 
     /**

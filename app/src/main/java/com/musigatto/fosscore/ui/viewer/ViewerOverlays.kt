@@ -205,12 +205,16 @@ internal fun ViewerOverlays(
                 }
                 // a PDF lists the parts of its music read (its companion)
                 val (listed, listedShown) = panelParts(format.isMusicXml, parts, shownIds, music?.parts)
+                // the tempo written where the music is, in its own beat, as the band shows it
+                val written by playbackVm.writtenTempo.collectAsState()
+                val beatBpm = written?.perMinute ?: writtenBpm
                 PlaybackOptionsOverlay(
-                    bpm = bpmOf(tempoFactor, writtenBpm),
-                    writtenBpm = bpmOf(1f, writtenBpm),
-                    minBpm = bpmOf(MIN_TEMPO_FACTOR, writtenBpm),
-                    maxBpm = bpmOf(MAX_TEMPO_FACTOR, writtenBpm),
-                    onTempo = { playbackVm.setTempo(factorOf(it, writtenBpm)) },
+                    bpm = bpmOf(tempoFactor, beatBpm),
+                    beat = written?.symbol,
+                    writtenBpm = bpmOf(1f, beatBpm),
+                    minBpm = bpmOf(MIN_TEMPO_FACTOR, beatBpm),
+                    maxBpm = bpmOf(MAX_TEMPO_FACTOR, beatBpm),
+                    onTempo = { playbackVm.setTempo(factorOf(it, beatBpm)) },
                     turnAhead = metronome.turnAhead,
                     onTurnAhead = metronomeVm::setTurnAhead,
                     transpose = playTranspose,

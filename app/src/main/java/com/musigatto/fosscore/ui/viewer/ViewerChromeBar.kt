@@ -765,14 +765,19 @@ internal fun BottomChrome(
             val clicking by playbackVm.clicking.collectAsState()
             val tick by playbackVm.tick.collectAsState()
             val bar by playbackVm.bar.collectAsState()
+            // the tempo written where the music is, in its own beat ("♩. = 42" where it slows
+            // down): the band showed the first one in quarters all along. Changed in that beat
+            val written by playbackVm.writtenTempo.collectAsState()
+            val beatBpm = written?.perMinute ?: writtenBpm
             PlaybackBand(
                 status = status,
                 barText = bar?.let { stringResource(R.string.playback_bar, it + 1) },
                 state = playState,
                 loop = loop,
-                bpm = bpmOf(tempoFactor, writtenBpm),
-                minBpm = bpmOf(MIN_TEMPO_FACTOR, writtenBpm),
-                maxBpm = bpmOf(MAX_TEMPO_FACTOR, writtenBpm),
+                bpm = bpmOf(tempoFactor, beatBpm),
+                beat = written?.symbol,
+                minBpm = bpmOf(MIN_TEMPO_FACTOR, beatBpm),
+                maxBpm = bpmOf(MAX_TEMPO_FACTOR, beatBpm),
                 clicking = clicking,
                 tick = tick,
                 pulses = metronome.meter.pulses,
@@ -781,11 +786,11 @@ internal fun BottomChrome(
                 onLoop = playbackVm::toggleLoop,
                 onA = playbackVm::tapA,
                 onB = playbackVm::tapB,
-                onTempo = { playbackVm.setTempo(factorOf(it, writtenBpm)) },
+                onTempo = { playbackVm.setTempo(factorOf(it, beatBpm)) },
                 onOptions = { onShowSurface(ViewerSurface.PLAYBACK) },
                 onMetronome = playbackVm::toggleClicks,
-                // a MusicXML score has one tempo, the one of playback
-                onTap = { metronomeVm.tap()?.let { bpm -> playbackVm.setTempo(factorOf(bpm, writtenBpm)) } },
+                // a MusicXML score has one tempo, the one of playback: the taps in the beat shown
+                onTap = { metronomeVm.tap()?.let { bpm -> playbackVm.setTempo(factorOf(bpm, beatBpm)) } },
             )
             if (playbackFailed) {
                 Text(

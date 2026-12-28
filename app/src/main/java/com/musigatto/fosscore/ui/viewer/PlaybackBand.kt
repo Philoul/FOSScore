@@ -90,6 +90,8 @@ fun PlaybackBand(
     state: PlayState,
     loop: Loop?,
     bpm: Int,
+    // the beat [bpm] counts, as the score writes it ("♩."); null: quarters
+    beat: String? = null,
     minBpm: Int,
     maxBpm: Int,
     clicking: Boolean,
@@ -157,7 +159,7 @@ fun PlaybackBand(
             RepeatButton("−", stringResource(R.string.tempo_slower), enabled = bpm > minBpm, size = BAND_BUTTON) {
                 onTempo((current - 1).coerceAtLeast(minBpm))
             }
-            Text(stringResource(R.string.tempo_value, bpm), style = MaterialTheme.typography.labelLarge)
+            Text(tempoLabel(bpm, beat), style = MaterialTheme.typography.labelLarge)
             RepeatButton("+", stringResource(R.string.tempo_faster), enabled = bpm < maxBpm, size = BAND_BUTTON) {
                 onTempo((current + 1).coerceAtMost(maxBpm))
             }
@@ -175,7 +177,7 @@ fun PlaybackBand(
             if (onOptions != null) BandButton(stringResource(R.string.menu_playback), active = false, onClick = onOptions) { ToolIcon(ICON_OPTIONS) }
         } else {
             TextButton(onClick = onOptions ?: {}, enabled = onOptions != null) {
-                Text(stringResource(R.string.tempo_value, bpm), style = MaterialTheme.typography.labelLarge)
+                Text(tempoLabel(bpm, beat), style = MaterialTheme.typography.labelLarge)
             }
         }
         if (onMetronome != null) {
@@ -226,6 +228,8 @@ internal fun BandButton(
 @Composable
 fun PlaybackOptionsOverlay(
     bpm: Int,
+    // the beat [bpm] counts, as the score writes it ("♩."); null: quarters
+    beat: String? = null,
     writtenBpm: Int,
     minBpm: Int,
     maxBpm: Int,
@@ -249,7 +253,7 @@ fun PlaybackOptionsOverlay(
 ) {
     PanelOverlay(stringResource(R.string.menu_playback), onDismiss, modifier) {
         SectionLabel(stringResource(R.string.tempo_section_label))
-        TempoBlock(bpm, minBpm..maxBpm, writtenBpm, onTempo)
+        TempoBlock(bpm, minBpm..maxBpm, writtenBpm, onTempo, beat = beat)
         SectionLabel(stringResource(R.string.metronome_page_turns))
         TurnAheadRow(turnAhead, onTurnAhead)
         SectionLabel(stringResource(R.string.playback_transpose_label))
@@ -332,3 +336,8 @@ fun FitPlaybackBar(
         drawPlaybackBar(spot, path.width, dx, dy, bitmapWidth * fit)
     }
 }
+
+/** The band's tempo: [bpm] beats of [beat] a minute ("♩. = 42"), quarters when it has none. */
+@Composable
+private fun tempoLabel(bpm: Int, beat: String?): String =
+    if (beat != null) stringResource(R.string.tempo_value_beat, beat, bpm) else stringResource(R.string.tempo_value, bpm)

@@ -100,6 +100,22 @@ class RhythmsTest {
         assertEquals(listOf(NoteType.EIGHTH), types(measure))
     }
 
+    /**
+     * A stem down's flag whose root a scan left with the stem: the flag's piece starts right of the
+     * stem and short of its end, and still makes an eighth (Halleluya's scan, 14: the left hand's
+     * G, read a quarter, pushed the F before it into a voice of its own).
+     */
+    @Test
+    fun aFlagPieceStartingRightOfItsStemMakesAnEighth() {
+        val eighth = head(100.0, c5)
+        val stem = stemDown(eighth)
+        val flag = DrawnGlyph("flag8thDown", Box(stem.x1 + 0.7 * space, stem.y2 - 2.8 * space, stem.x1 + 1.3 * space, stem.y2 - 1.2 * space))
+        val quarter = head(100.0 + 3 * space, c5)
+        val measure = read(listOf(eighth, flag, quarter), listOf(stem, stemDown(quarter))).single()
+        assertEquals(listOf(NoteType.EIGHTH, NoteType.QUARTER), types(measure))
+        assertEquals(listOf(Fraction.ZERO, Fraction.of(1, 8)), onsets(measure))
+    }
+
     @Test
     fun beamsCountAtEachStem() {
         // two sixteenths beamed together, then two eighths: two beams, then one
@@ -334,6 +350,72 @@ class RhythmsTest {
         assertEquals(listOf(true, false), measure.events.map { (it.event as Chord).arpeggiate })
     }
 
+    /**
+     * A rest drawn on the middle line, after a note of the lower voice (stem down) and before the
+     * upper voice shows, is the lower voice's: a voice's rest is centred where the other voice is
+     * silent (Halleluya's scan, measure 76: the quarter rest after the run's last note went to the
+     * upper voice, which started a quarter early, and the lower one a quarter early too).
+     */
+    @Test
+    fun aCentredRestAfterALowerVoiceNoteIsTheLowerVoices() {
+        val e4 = top + 4 * space
+        val high = head(100.0, top + 0.5 * space)
+        val highStem = stemDown(high)
+        val flag = DrawnGlyph("flag8thDown", Box(highStem.x1, highStem.y2 - 3 * space, highStem.x1 + 0.9 * space, highStem.y2))
+        val rest = DrawnGlyph("restQuarter", Box(130.0, top + 0.5 * space, 135.5, top + 3.5 * space))
+        val upper = head(160.0, top + 2 * space)
+        val lows = listOf(160.0, 180.0, 200.0).map { head(it, e4) }
+        val beam = DrawnLine(lows.first().box.left, e4 + stemLength - 0.25 * space, lows.last().box.left, e4 + stemLength - 0.25 * space, 0.5 * space)
+        val last = head(200.0, top + space)
+        val lastStem = stemUp(last)
+        val lastFlag = DrawnGlyph("flag8thUp", Box(lastStem.x1, lastStem.y2, lastStem.x1 + 0.9 * space, lastStem.y2 + 3 * space))
+        val measure = read(
+            listOf(high, flag, rest, upper, last, lastFlag) + lows,
+            listOf(highStem, stemUp(upper), lastStem, beam) + lows.map { stemDown(it) },
+        ).single()
+        val placed = measure.events.map { it.box.left to (it.event.voice to it.event.onset) }.sortedBy { it.first }.map { it.second }
+        assertEquals(
+            listOf(
+                2 to Fraction.ZERO, 2 to Fraction.of(1, 8),
+                1 to Fraction.of(3, 8), 2 to Fraction.of(3, 8),
+                2 to Fraction.of(1, 2),
+                1 to Fraction.of(5, 8), 2 to Fraction.of(5, 8),
+            ),
+            placed.sortedWith(compareBy({ it.second }, { it.first })),
+        )
+    }
+
+    /**
+     * A voice whose first event stands under another voice's second note starts then, even when it
+     * has more events (Halleluya's scan, measure 95: the lower voice's rests and eighths, which
+     * start under the upper voice's G an eighth in, were timed from the measure's start, and the
+     * upper voice lined up with them: the lower voice ran an eighth early).
+     */
+    @Test
+    fun aVoiceStartingUnderAnotherVoicesSecondNoteStartsThen() {
+        val g5 = top - 0.5 * space
+        val first = head(100.0, g5)
+        val firstStem = stemDown(first)
+        val firstFlag = DrawnGlyph("flag8thDown", Box(firstStem.x1, firstStem.y2 - 3 * space, firstStem.x1 + 0.9 * space, firstStem.y2))
+        val second = head(130.0, g5)
+        fun rest(x: Double) = DrawnGlyph("rest8th", Box(x, g4 + 0.5 * space, x + 0.9 * space, bottomLine + 1.5 * space))
+        val rests = listOf(130.5, 170.0, 210.0).map(::rest)
+        val lows = listOf(150.0, 190.0).map { head(it, g4) }
+        val lowStems = lows.map { stemUp(it) }
+        val lowFlags = lowStems.map { DrawnGlyph("flag8thUp", Box(it.x1, it.y2, it.x1 + 0.9 * space, it.y2 + 3 * space)) }
+        val measure = read(
+            listOf(first, firstFlag, second) + rests + lows + lowFlags,
+            listOf(firstStem, stemDown(second)) + lowStems,
+        ).single()
+        val placed = measure.events.sortedBy { it.box.left }.map { it.event.voice to it.event.onset }
+        val upper = placed.first().first
+        assertEquals(listOf(Fraction.ZERO, Fraction.of(1, 8)), placed.filter { it.first == upper }.map { it.second })
+        assertEquals(
+            listOf(Fraction.of(1, 8), Fraction.of(1, 4), Fraction.of(3, 8), Fraction.of(1, 2), Fraction.of(5, 8)),
+            placed.filter { it.first != upper }.map { it.second },
+        )
+    }
+
     /** A fermata over a note or a rest holds it: each gets it. */
     @Test
     fun aFermataIsOnTheNoteOrRestUnderIt() {
@@ -371,6 +453,32 @@ class RhythmsTest {
         val begins = listOf(1.0, 1.0, 0.4).zip(ys) { off, y -> y + off * space }
         val ties = begins.map { y -> arc(first[0].box.right + 0.2 * space, y, second[0].box.left - 0.2 * space, y, 0.5 * space) }
         val stems = listOf(first, second).map { chord -> DrawnLine(chord[0].box.right, chord.last().box.centerY, chord[0].box.right, c5 - stemLength, 0.5) }
+        val measure = read(first + second, stems, ties).single()
+        assertEquals(listOf(setOf(0, 1, 2), emptySet<Int>()), tied(measure))
+    }
+
+    /**
+     * A chord with a second, its lower head set off left, tied whole: two ties bulging up over it,
+     * one bulging down under it. Each tie goes to a head in their order, whichever way it bulges
+     * (Né en 17 à Leidenstadt, measures 15-19: the tie under the chord was taken for the head over
+     * the set-off one, already tied, and the lowest note lost its tie).
+     */
+    @Test
+    fun tiesBulgingBothWaysFromAChordKeepTheOrderOfItsHeads() {
+        val d = c5 - 2 * space
+        val a = c5
+        val g = c5 + 0.5 * space
+        fun chord(x: Double) = listOf(head(x, d), head(x, a), head(x - 1.3 * space, g))
+        val first = chord(100.0)
+        val second = chord(140.0)
+        val from = 100.0 + 1.6 * space
+        val to = 140.0 - 1.6 * space
+        val ties = listOf(
+            arc(from, d - 0.3 * space, to, d - 0.3 * space, -0.5 * space),
+            arc(from, a - 0.3 * space, to, a - 0.3 * space, -0.5 * space),
+            arc(from, g + 0.1 * space, to, g + 0.1 * space, 0.5 * space),
+        )
+        val stems = listOf(100.0, 140.0).map { x -> DrawnLine(x, g, x, d - stemLength, 0.5) }
         val measure = read(first + second, stems, ties).single()
         assertEquals(listOf(setOf(0, 1, 2), emptySet<Int>()), tied(measure))
     }
@@ -455,6 +563,36 @@ class RhythmsTest {
         val tie = arc(dot.box.right + 0.15 * space, g4 + 0.6 * space, b.box.right + 0.2 * space, g4 + 0.6 * space, 0.6 * space)
         val measure = read(listOf(a, dot, b), listOf(stemUp(a), stemUp(b)), listOf(tie)).single()
         assertEquals(setOf(0), (measure.events.first().event as Chord).ties)
+    }
+
+    /**
+     * A tie whose first stretch touched the stem beside its head (Hallelujah's scan, measure 72):
+     * that stretch stayed with the note's blob, and the curve read begins past the stem, over a
+     * space after the head; it is the head's tie still.
+     */
+    @Test
+    fun aTieBegunPastTheStemIsTheHeadsTie() {
+        val a = head(100.0, g4)
+        val b = head(150.0, g4)
+        val tie = arc(a.box.right + 1.3 * space, g4 - 0.6 * space, b.box.left - 0.2 * space, g4 - 0.6 * space, -0.6 * space)
+        val measure = read(listOf(a, b), listOf(stemUp(a), stemUp(b)), listOf(tie)).single()
+        assertEquals(listOf(setOf(0), emptySet<Int>()), tied(measure))
+    }
+
+    /**
+     * A tie begun beside its head, a head just before it at another height: the tie is the head's
+     * it begins within a space of, not the one before it, however near its height (searched a space
+     * and a half past every head, five ties of Bravura and Leipzig went to the heads before
+     * theirs, and with no note to end on there, were lost).
+     */
+    @Test
+    fun aTieIsTheHeadsItBeginsBesideNotTheOneBefore() {
+        val b = head(130.0, g4)
+        val a = head(130.0 - 1.1 * space, g4 - space)
+        val c = head(170.0, g4)
+        val tie = arc(b.box.right + 0.3 * space, g4 - 1.25 * space, c.box.left - 0.2 * space, g4 - 1.25 * space, -0.5 * space)
+        val measure = read(listOf(a, b, c), listOf(stemUp(a), stemUp(b), stemUp(c)), listOf(tie)).single()
+        assertEquals(listOf(emptySet<Int>(), setOf(0), emptySet<Int>()), tied(measure))
     }
 
     /**
@@ -571,6 +709,22 @@ class RhythmsTest {
      * A staccato over a note (its stem down) can sit at the height of the note before it: it is
      * the staccato of the note it is over, not a dot of the one before.
      */
+    /**
+     * An accent (">") under the head of a note with its stem up, or over the end of a stem, is that
+     * note's (Né en 17 à Leidenstadt: its accents under the right hand were never read, nor
+     * played); a note with none has none.
+     */
+    @Test
+    fun anAccentByANoteIsItsAccent() {
+        val under = head(100.0, g4)
+        val plain = head(130.0, g4)
+        val overStem = head(160.0, g4)
+        fun accent(x: Double, y: Double) = DrawnGlyph("articAccentAbove", Box(x - 0.8 * space, y - 0.45 * space, x + 0.8 * space, y + 0.45 * space))
+        val glyphs = listOf(under, plain, overStem, accent(under.box.centerX, g4 + 1.6 * space), accent(overStem.box.right, g4 - stemLength - space))
+        val measure = read(glyphs, listOf(stemUp(under), stemUp(plain), stemUp(overStem))).single()
+        assertEquals(listOf(setOf(Articulation.ACCENT), emptySet(), setOf(Articulation.ACCENT)), measure.events.map { (it.event as Chord).articulations })
+    }
+
     @Test
     fun aStaccatoOverANoteIsNoDotOfTheNoteBefore() {
         val eighth = head(100.0, c5)
@@ -1153,6 +1307,97 @@ class RhythmsTest {
         assertEquals(listOf(Fraction.ZERO, Fraction.of(1, 6), Fraction.of(1, 4)), onsets(measure))
     }
 
+    /**
+     * A sixteenth rest, then five sixteenths beamed, a "3" under the rest and the first two, one
+     * under the last three, no bracket read: the rest is in the first triplet (Halleluya's scan,
+     * 105: its bracket lost, the rest read a plain sixteenth, the measure a sixteenth long).
+     */
+    @Test
+    fun aRestBeforeABeamIsInTheTripletItsNumberIsCentredOn() {
+        val rest = DrawnGlyph("rest16th", Box(100.0, g4 - space, 100.0 + 1.2 * space, g4 + 2 * space))
+        val heads = (1..5).map { head(100.0 + it * 3 * space, g4) }
+        val after = head(100.0 + 6 * 3 * space + 2 * space, g4)
+        val stems = heads.map { stemDown(it) }
+        val beamY = stems[0].y2 - 0.25 * space
+        val beams = listOf(0, 1).map { DrawnLine(stems[0].x1, beamY - it * 0.75 * space, stems[4].x1, beamY - it * 0.75 * space, 0.5 * space) }
+        val numberY = stems[0].y2 + 2 * space
+        val measure = read(
+            listOf(rest, after) + heads, stems + beams + stemDown(after),
+            texts = listOf(number("3", heads[0].box.centerX, numberY), number("3", heads[3].box.centerX, numberY)),
+        ).single()
+        assertEquals((0..5).map { Fraction.of(it.toLong(), 24) } + Fraction.of(1, 4), onsets(measure))
+    }
+
+    /**
+     * A sixteenth rest, then two sixteenths and an eighth beamed, stems down, a "3" over the heads
+     * between the rest and the second sixteenth, its bracket from the rest to that sixteenth: the
+     * rest and the two sixteenths are a triplet (Halleluya's scan, 121: the left hand's rest and
+     * two chords read plain sixteenths, the second chord set in a voice of its own).
+     */
+    @Test
+    fun aRestAndTwoSixteenthsUnderAThreeOnTheHeadsSideAreATriplet() {
+        aRestAndTwoSixteenthsUnderAThree(bracket = true)
+        aRestAndTwoSixteenthsUnderAThree(bracket = false)
+        // a beam of another system far under it, from further left, spanning it too: not its group's
+        aRestAndTwoSixteenthsUnderAThree(bracket = false, far = true)
+    }
+
+    private fun aRestAndTwoSixteenthsUnderAThree(bracket: Boolean, far: Boolean = false) {
+        val rest = DrawnGlyph("rest16th", Box(100.0, g4 - space, 100.0 + 1.2 * space, g4 + 2 * space))
+        val heads = (1..3).map { head(100.0 + it * 3.7 * space, g4) }
+        val stems = heads.map { stemDown(it) }
+        val beamY = stems[0].y2 - 0.25 * space
+        val beams = listOf(
+            DrawnLine(stems[0].x1, beamY, stems[2].x1, beamY, 0.5 * space),
+            DrawnLine(stems[0].x1, beamY - 0.75 * space, stems[1].x1, beamY - 0.75 * space, 0.5 * space),
+        )
+        val numberY = g4 - 2.2 * space
+        // the bracket's hooks, down from the number's height, at the rest's left and the second sixteenth's stem
+        val hooks = if (bracket) listOf(rest.box.left, stems[1].x1).map { DrawnLine(it, numberY, it, numberY + 0.8 * space, 0.1 * space) } else emptyList()
+        val numberX = (rest.box.left + heads[1].box.right) / 2
+        val farBeam = DrawnLine(60.0, g4 + 22 * space, numberX + 2 * space, g4 + 22 * space, 0.5 * space)
+        val measure = read(
+            listOf(rest) + heads, stems + beams + hooks + (if (far) listOf(farBeam) else emptyList()),
+            texts = listOf(number("3", numberX, numberY)),
+        ).single()
+        assertEquals(listOf(Fraction.ZERO, Fraction.of(1, 24), Fraction.of(1, 12), Fraction.of(1, 8)), onsets(measure))
+    }
+
+    /**
+     * Four eighths beamed, stems up, a "4" under the heads by the last one (a page number at the
+     * foot of the page, Né en 17 à Leidenstadt, read without its font, page 4): far from the
+     * middle of the eighths, it is no number of theirs; they stay plain eighths.
+     */
+    @Test
+    fun aNumberBesideAGroupOffItsMiddleIsNotItsTuplets() {
+        val heads = (0 until 4).map { head(100.0 + it * 4 * space, g4) }
+        val stems = heads.map { stemUp(it) }
+        val beams = listOf(flatBeamUp(stems[0].x1, stems[3].x1, stems[0].y2, 0))
+        val measure = read(
+            heads, stems + beams,
+            texts = listOf(number("4", heads[3].box.centerX - space, g4 + 2.5 * space)),
+        ).single()
+        assertEquals((0 until 4).map { Fraction.of(it.toLong(), 8) }, onsets(measure))
+    }
+
+    /**
+     * An eighth, three sixteenths and an eighth beamed, stems up, a "3" under the heads of the
+     * sixteenths, its bracket not read (a scan): the three are a triplet (Halleluya's scan, 118:
+     * the right hand's triplets, numbered on their heads' side, read plain sixteenths).
+     */
+    @Test
+    fun aThreeOnTheHeadsSideOfABeamMakesATriplet() {
+        val heads = (0 until 5).map { head(100.0 + it * 4 * space, g4) }
+        val after = head(100.0 + 5 * 4 * space + 2 * space, g4)
+        val stems = heads.map { stemUp(it) }
+        val beams = listOf(flatBeamUp(stems[0].x1, stems[4].x1, stems[0].y2, 0), flatBeamUp(stems[1].x1, stems[3].x1, stems[0].y2, 1))
+        val measure = read(
+            heads + after, stems + beams + stemUp(after),
+            texts = listOf(number("3", heads[2].box.centerX, g4 + 3 * space)),
+        ).single()
+        assertEquals(listOf(Fraction.ZERO, Fraction.of(1, 8), Fraction.of(1, 8) + Fraction.of(1, 24), Fraction.of(1, 8) + Fraction.of(1, 12), Fraction.of(1, 4), Fraction.of(3, 8)), onsets(measure))
+    }
+
     /** Three beamed eighths with a "3" over their beam and no bracket. */
     @Test
     fun aThreeOverABeamMakesATriplet() {
@@ -1165,6 +1410,128 @@ class RhythmsTest {
             texts = listOf(number("3", stems[1].x1, stems[0].y2 - 0.5 * space)),
         ).single()
         assertEquals(listOf(Fraction.ZERO, Fraction.of(1, 12), Fraction.of(1, 6), Fraction.of(1, 4)), onsets(measure))
+    }
+
+    /**
+     * Nine sixteenths under one beam, a "3" over each three: each number makes a triplet of the
+     * three it is centred on, not of the whole beam (Halleluya, measures 102 to 116, a beam
+     * holding more than one triplet made none).
+     */
+    @Test
+    fun aThreeOverPartOfABeamMakesATripletOfTheNotesItIsOver() {
+        val heads = (0 until 9).map { head(100.0 + it * 3 * space, g4) }
+        val after = head(100.0 + 9 * 3 * space + 2 * space, g4)
+        val stems = heads.map { stemUp(it) }
+        val beams = listOf(flatBeamUp(stems[0].x1, stems[8].x1, stems[0].y2, 0), flatBeamUp(stems[0].x1, stems[8].x1, stems[0].y2, 1))
+        val measure = read(
+            heads + after, stems + beams + stemUp(after),
+            texts = listOf(number("3", stems[1].x1, stems[0].y2 - 0.5 * space), number("3", stems[4].x1, stems[0].y2 - 0.5 * space), number("3", stems[7].x1, stems[0].y2 - 0.5 * space)),
+        ).single()
+        assertEquals((0..8).map { Fraction.of(it.toLong(), 24) } + Fraction.of(3, 8), onsets(measure))
+    }
+
+    /**
+     * A dotted quarter, stem up, over the first of six sixteenths beamed stems down, a "3" under
+     * each three: the numbers are the beam's notes' only, the dotted quarter over them is in no
+     * triplet (Halleluya's scan, 107 to 115: the upper voice's dotted quarters read triplets').
+     */
+    @Test
+    fun aThreeOnABeamIsNotTheTripletOfANoteOverIt() {
+        val dotted = head(100.0, top + 0.5 * space)
+        val heads = (0 until 6).map { head(100.0 + it * 3 * space, g4 + space) }
+        val stems = heads.map { stemDown(it) }
+        val beamY = stems[0].y2 - 0.25 * space
+        val beams = listOf(0, 1).map { DrawnLine(stems[0].x1, beamY - it * 0.75 * space, stems[5].x1, beamY - it * 0.75 * space, 0.5 * space) }
+        val measure = read(
+            listOf(dotted, dot(dotted, top + 0.5 * space)) + heads, listOf(stemUp(dotted)) + stems + beams,
+            texts = listOf(number("3", stems[1].x1, stems[0].y2 + 2 * space), number("3", stems[4].x1, stems[0].y2 + 2 * space)),
+        ).single()
+        val durations = measure.events.map { it.event.duration }
+        assertEquals(listOf(Fraction.of(1)), durations.filter { it.dots == 1 }.map { it.tuplet })
+        assertEquals(List(6) { Fraction.of(2, 3) }, durations.filter { it.dots == 0 }.map { it.tuplet })
+    }
+
+    /**
+     * Nine sixteenths running down under a sloping beam, a "3" over each three, the numbers in a row
+     * at one height: the last stands four spaces over the beam where it is, and is still the
+     * triplet of the notes under it (Halleluya's scan, measure 103: only the first three of a run
+     * of nine were a triplet).
+     */
+    @Test
+    fun threesInARowOverASlopingBeamAreEachATriplet() {
+        val heads = (0 until 9).map { head(100.0 + it * 3 * space, top + it * 0.5 * space) }
+        val after = head(100.0 + 9 * 3 * space + 2 * space, g4)
+        val stems = heads.map { stemUp(it) }
+        val (a, b) = stems.first() to stems.last()
+        val beams = (0..1).map { k ->
+            val dy = k * 0.75 * space
+            DrawnShape(
+                listOf(Point(a.x1, a.y2 + dy), Point(b.x1, b.y2 + dy), Point(b.x1, b.y2 + dy + 0.5 * space), Point(a.x1, a.y2 + dy + 0.5 * space), Point(a.x1, a.y2 + dy)),
+                curved = false,
+            )
+        }
+        val y = a.y2 - 0.5 * space
+        val measure = read(
+            heads + after, stems + stemUp(after), beams,
+            texts = listOf(1, 4, 7).map { number("3", stems[it].x1, y) },
+        ).single()
+        assertEquals((0..8).map { Fraction.of(it.toLong(), 24) } + Fraction.of(3, 8), onsets(measure))
+    }
+
+    /**
+     * An eighth and a sixteenth beamed under a "3" centred on the eighth's head, left of the beam's
+     * start at its stem: a triplet still (Halleluya's scan, measures 113 and 115: the last "3" of a
+     * run, under its last head, past the beam's end, made no triplet).
+     */
+    @Test
+    fun aThreeOverAHeadPastTheBeamsEndMakesATriplet() {
+        val heads = listOf(head(100.0, g4), head(112.0, g4))
+        val after = head(140.0, g4)
+        val stems = heads.map { stemUp(it) }
+        val beams = listOf(flatBeamUp(stems[0].x1, stems[1].x1, stems[0].y2, 0), flatBeamUp(stems[1].x1 - space, stems[1].x1, stems[0].y2, 1))
+        val measure = read(
+            heads + after, stems + beams + stemUp(after),
+            texts = listOf(number("3", heads[0].box.centerX, stems[0].y2 - 0.5 * space)),
+        ).single()
+        assertEquals(listOf(Fraction.ZERO, Fraction.of(1, 12), Fraction.of(1, 8)), onsets(measure))
+    }
+
+    /**
+     * Three sixteenths under a "3", then a sixteenth and an eighth under another, one beam over all:
+     * the second "3" is a triplet of its two notes, not of the three heads nearest it (Halleluya's
+     * scan, measures 113 and 115: a run's last triplet, a sixteenth and an eighth, took the note
+     * before them and made no triplet).
+     */
+    @Test
+    fun aThreeOverASixteenthAndAnEighthAfterATripletIsTheirs() {
+        val heads = (0 until 5).map { head(100.0 + it * 3 * space, g4) }
+        val after = head(100.0 + 5 * 3 * space + 2 * space, g4)
+        val stems = heads.map { stemUp(it) }
+        val beams = listOf(flatBeamUp(stems[0].x1, stems[4].x1, stems[0].y2, 0), flatBeamUp(stems[0].x1, stems[3].x1, stems[0].y2, 1))
+        val y = stems[0].y2 - 0.5 * space
+        val measure = read(
+            heads + after, stems + beams + stemUp(after),
+            texts = listOf(number("3", stems[1].x1, y), number("3", (heads[3].box.centerX + heads[4].box.centerX) / 2, y)),
+        ).single()
+        assertEquals(listOf(0L, 1, 2, 3, 4, 6).map { Fraction.of(it, 24) }, onsets(measure))
+    }
+
+    /**
+     * A "3" just past a group's beam, over the gap before the next group and no head, is no tuplet
+     * of the group's last notes (Lettre à France, 43: a "3" for the whole run, after its first
+     * group, made its last three notes a triplet, and the measure lost all its triplets).
+     */
+    @Test
+    fun aThreeOverTheGapAfterABeamIsNotItsTriplet() {
+        val heads = (0 until 6).map { head(100.0 + it * 3 * space, g4) }
+        val stems = heads.map { stemUp(it) }
+        val beams = listOf(flatBeamUp(stems[0].x1, stems[5].x1, stems[0].y2, 0), flatBeamUp(stems[0].x1, stems[5].x1, stems[0].y2, 1))
+        val after = head(stems[5].x1 + 3 * space, g4)
+        val measure = read(
+            heads + after, stems + beams + stemUp(after),
+            texts = listOf(number("3", stems[5].x1 + 0.3 * space, stems[0].y2 - 0.5 * space)),
+        ).single()
+        assertEquals((0L..6).map { Fraction.of(it, 16) }, onsets(measure))
     }
 
     /** A fingering "3" over a quarter is no triplet: a third of a quarter is no note's value. */
@@ -1208,5 +1575,32 @@ class RhythmsTest {
         assertEquals(2, systems.size)
         val lower = Rhythms.read(page, systems[1].single()).single()
         assertEquals(listOf(Fraction.ZERO, Fraction.of(1, 6), Fraction.of(1, 4)), onsets(lower))
+    }
+
+    /**
+     * A "3" under a beam of sixteenths, stems down, between two staves, touching a head on the
+     * ledger lines over the staff below: it stands at the beam's stems' end, and is the triplet of
+     * the notes on that beam (Halleluya's scan, 106: one triplet of nine read plain sixteenths).
+     */
+    @Test
+    fun aTupletNumberAtStemsEndsIsTheirsThoughAHeadBelowIsNearer() {
+        val lowerTop = top + 13 * space
+        val lowerLines = (0..4).map { DrawnLine(50.0, lowerTop + it * space, 550.0, lowerTop + it * space, 0.5) }
+        val lowerClef = DrawnGlyph("gClef", Box(55.0, lowerTop - 1.5 * space, 55.0 + 2.7 * space, lowerTop + 5.5 * space))
+        val heads = (0 until 3).map { head(100.0 + it * 3 * space, g4) }
+        val after = head(100.0 + 9 * space + 2 * space, g4)
+        val stems = heads.map { stemDown(it) }
+        val beams = listOf(0, 1).map { DrawnLine(stems[0].x1, stems[0].y2 - 0.25 * space - it * 0.75 * space, stems[2].x1, stems[0].y2 - 0.25 * space - it * 0.75 * space, 0.5 * space) }
+        val numberBottom = stems[0].y2 + 2.5 * space
+        val high = head(heads[1].box.left, numberBottom + 0.5 * space)
+        val page = PageDrawing(
+            600.0, 800.0, listOf(clef, lowerClef, high, after) + heads,
+            staffLines + lowerLines + stems + beams + stemDown(after) + stemDown(high) + (1..3).map { ledger(high, lowerTop - it * space) },
+            emptyList(),
+            listOf(number("3", heads[1].box.centerX, numberBottom)),
+        )
+        val systems = StaffNotes.read(page, Staves.find(page))
+        val upper = Rhythms.read(page, systems.first().first()).single()
+        assertEquals(listOf(Fraction.ZERO, Fraction.of(1, 24), Fraction.of(1, 12), Fraction.of(1, 8)), onsets(upper))
     }
 }

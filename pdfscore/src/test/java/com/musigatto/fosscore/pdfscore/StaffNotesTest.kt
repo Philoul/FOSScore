@@ -44,6 +44,38 @@ class StaffNotesTest {
         assertEquals(listOf("E4", "F4", "F5", "C4"), staff.notes.map { it.pitch.toString() })
     }
 
+    /**
+     * A clef is on a line: the one nearest where it is read, even read a little past the middle of a
+     * space. A treble clef scanned a little high (its line read 1.3 spaces over the bottom line, its
+     * box cut by a rehearsal mark over it) was put on the third line, its step rounded up to the
+     * space first and the space then to the line over it: every note a third low (Halleluya, scan,
+     * measures 77 to 82, E played as C).
+     */
+    @Test
+    fun aClefReadBetweenTwoLinesIsOnTheNearest() {
+        val top = 100.0
+        val clef = glyph("gClef", 55.0, top + 2.7 * space, 7.0, 0.64, 2.7)
+        val staff = read(staffLines(top), listOf(clef, head(100.0, top + 4 * space))).single().single()
+        assertEquals(Clef(Clef.Sign.G, 2), staff.clef)
+        assertEquals(listOf("E4"), staff.notes.map { it.pitch.toString() })
+    }
+
+    /**
+     * A clef with an octave under it or over it is taller than a plain one: its line is a smaller (or
+     * larger) share of the way down its box. A treble clef with an 8 under it, its line read where
+     * a plain one's is, was put on the first line (Groupie, a PDF printed without its fonts).
+     */
+    @Test
+    fun anOctaveClefIsOnItsLine() {
+        val top = 100.0
+        val g8vb = glyph("gClef8vb", 55.0, top + 3 * space, 8.0, 0.55, 2.7)
+        assertEquals(Clef(Clef.Sign.G, 2, -1), read(staffLines(top), listOf(g8vb, head(100.0, top + 4 * space))).single().single().clef)
+        val g8va = glyph("gClef8va", 55.0, top + 3 * space, 8.0, 0.67, 2.7)
+        assertEquals(Clef(Clef.Sign.G, 2, 1), read(staffLines(top), listOf(g8va, head(100.0, top + 4 * space))).single().single().clef)
+        val f8vb = glyph("fClef8vb", 55.0, top + space, 4.5, 0.25, 2.7)
+        assertEquals(Clef(Clef.Sign.F, 4, -1), read(staffLines(top), listOf(f8vb, head(100.0, top + 4 * space))).single().single().clef)
+    }
+
     @Test
     fun pitchesOnABassStaff() {
         val top = 100.0
@@ -110,6 +142,30 @@ class StaffNotesTest {
         val system = read(lines, glyphs).single()
         assertEquals(listOf(200.0, 350.0, 550.0), system[0].barlines)
         assertEquals(listOf(200.0, 350.0, 550.0), system[1].barlines)
+    }
+
+    /**
+     * A run of sixteenths beamed between a piano's staves, four from the bass staff and its last two
+     * on the treble one, their stems down to the bass notes' beam: all six are the bass staff's,
+     * the two keeping the pitches they have where they are drawn (Halleluya's scan, 105: a left
+     * hand's run of ten, its last two read in the right hand's time).
+     */
+    @Test
+    fun notesHangingFromAnotherStaffsBeamAreThatStaffs() {
+        val upper = 100.0
+        val lower = 150.0
+        val bottom = lower + 4 * space
+        val beamY = upper + 6 * space
+        val low = listOf(100.0, 115.0, 130.0, 145.0).map { head(it, lower + 2 * space) }
+        val high = listOf(160.0, 175.0).map { head(it, upper + 3 * space) }
+        val stems = low.map { DrawnLine(it.box.right, it.box.centerY, it.box.right, beamY, 0.5) } +
+            high.map { DrawnLine(it.box.left, it.box.centerY, it.box.left, beamY, 0.5) }
+        val beam = DrawnLine(low[0].box.right, beamY + 0.25 * space, high[1].box.left, beamY + 0.25 * space, 0.5 * space)
+        val lines = staffLines(upper) + staffLines(lower) + barline(50.0, upper, bottom) + barline(550.0, upper, bottom) + stems + beam
+        val system = read(lines, listOf(gClef(55.0, upper), fClef(55.0, lower)) + low + high).single()
+        assertEquals(emptyList<StaffNote>(), system[0].notes)
+        assertEquals(listOf(100.0, 115.0, 130.0, 145.0, 160.0, 175.0), system[1].notes.map { it.head.box.left })
+        assertEquals(listOf("G4", "G4"), system[1].notes.takeLast(2).map { it.pitch.toString() })
     }
 
     @Test

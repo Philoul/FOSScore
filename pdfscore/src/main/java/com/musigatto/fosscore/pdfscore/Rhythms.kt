@@ -25,7 +25,7 @@ data class MeasureReading(val index: Int, val events: List<PlacedEvent>, val lyr
  * Reads how long each note and rest of a staff lasts, and in which voice, from the symbols' names
  * and boxes and the page's lines and shapes only, so that a scan's blobs are read by the same code:
  * - a note's value from its head (whole, half, black), then the flags or beams at its stem's end;
- * - the augmentation dots after it, the staccato dots over or under it;
+ * - the augmentation dots after it, the staccato dots and accents over or under it;
  * - a rest's value from its symbol (a whole rest hangs from a line, a half rest sits on one);
  * - small notes are grace notes, unless struck with a normal note or rest (a cue line);
  * - two voices where notes with stems up and down are struck together, else one;
@@ -47,6 +47,12 @@ object Rhythms {
 
     /** A tie starts this far (in spaces) from its head's middle, towards the side it bulges to. */
     private const val TIE_SIDE = 0.25
+
+    /** How far past its head (its chord, its dot) a tie may begin when none begins within a space of it, in spaces. */
+    private const val TIE_PAST_STEM = 1.5
+
+    /** How far (in spaces) an accent is from the heads or the stem's end of its note, at most. */
+    private const val ACCENT_REACH = 2.5
 
     /** What leaving a tie of a chord out costs, against giving it a head farther off (in points). */
     private const val LEFT_OUT = 1000.0
@@ -113,6 +119,8 @@ object Rhythms {
         beamMarks(drafts)
         arpeggios(drafts, reading.symbols, space)
         fermatas(drafts, reading.symbols, space)
+        // the page's accents: one between a keyboard's staves may be named with the other staff's symbols
+        accents(drafts, page.glyphs, space)
         val tuplets = tuplets(reading, page.lines, beams, space)
 
         // the chords each head is a note of (two, for a head shared by two stems)
@@ -138,14 +146,14 @@ object Rhythms {
         val dots = page.glyphs.filter { it.name == "augmentationDot" }.map { it.box }
         fun chordOf(note: StaffNote) = chords.firstOrNull { chord -> chord.notes.any { it === note } }?.notes.orEmpty()
         // whether a curve from [left] may start from [note], and how far from it it begins
-        fun begins(left: Point, note: StaffNote): Boolean {
+        fun begins(left: Point, note: StaffNote, past: Double = 1.0): Boolean {
             val head = note.head.box
             // after its dot, when it has one (a dotted note's tie starts past the dot; a chord's dots
             // line up after its head set off right, by a second)
             // or right of its chord, past the head set off by a second
             val chordRight = chordOf(note).maxOfOrNull { it.head.box.right } ?: head.right
             val reach = dots.filter { it.left >= head.right - 0.2 * space && it.left <= head.right + 3.0 * space && abs(it.centerY - head.centerY) <= space }.maxOfOrNull { it.right } ?: chordRight
-            return left.x >= head.left + 0.2 * head.width && left.x <= reach + 1.0 * space && besideHead(left, head)
+            return left.x >= head.left + 0.2 * head.width && left.x <= reach + past * space && besideHead(left, head)
         }
         // the head at its height first: in a chord with a second, the head set off right is not it;
         // its height on the side the tie bulges to (ties under a chord of thirds begin halfway
@@ -181,19 +189,26 @@ object Rhythms {
             // 1 bulging down, -1 up: a tie bulging down starts from its head's lower half, one up from its upper half
             val middle = curve.points.minBy { abs(it.x - (left.x + right.x) / 2) }
             val bulge = Math.signum(middle.y - (left.y + right.y) / 2)
-            val start = notes.filter { begins(left, it) }.minByOrNull { cost(left, bulge, it) } ?: continue
+            // within a space of its head; or, when none is, within a space and a half: a scan's tie
+            // touching the stem beside the head left its first stretch with the note, the curve
+            // begun past the stem (Hallelujah's scan, 72). Always a space and a half took ties from
+            // the heads they began beside for heads before them (Bravura, Leipzig: five ties)
+            val start = (notes.filter { begins(left, it) }.ifEmpty { notes.filter { begins(left, it, TIE_PAST_STEM) } })
+                .minByOrNull { cost(left, bulge, it) } ?: continue
             ties += Tie(left, right, bulge, start)
         }
         // each tie's first note, and the note it ends on (null: over the line break)
         val starts = java.util.IdentityHashMap<StaffNote, StaffNote?>()
-        // the chord a tie starts from, and the way it bulges
-        fun side(tie: Tie) = chordOf(tie.start).ifEmpty { listOf(tie.start) }.first() to tie.bulge
-        val crowded = ties.filter { tie -> ties.any { it !== tie && it.start === tie.start && it.bulge == tie.bulge } }.map { side(it) }.toSet()
+        // the chord a tie starts from; two ties taken for one head, all the chord's ties are given its
+        // heads in their order, whichever way they bulge (one under a chord with a second, its lower
+        // head set off left, was taken for the head over it, tied already: Né en 17 à Leidenstadt, 15-19)
+        fun side(tie: Tie) = chordOf(tie.start).ifEmpty { listOf(tie.start) }.first()
+        val crowded = ties.filter { tie -> ties.any { it !== tie && it.start === tie.start } }.map { side(it) }.toSet()
         for (tie in ties.filter { side(it) !in crowded }) {
             val (ends, next) = ending(tie.right, tie.start)
             if (ends) starts[tie.start] = next
         }
-        // the ties of one chord bulging one way, given its heads in their order
+        // the ties of one chord, given its heads in their order
         for (group in ties.filter { side(it) in crowded }.groupBy { side(it) }.values) {
             val heads = chordOf(group.first().start).ifEmpty { listOf(group.first().start) }.sortedBy { it.head.box.centerY }
             val order = group.sortedBy { it.left.y }
@@ -246,6 +261,7 @@ object Rhythms {
         val grace: Boolean = false,
         var dots: Int = 0,
         var staccato: Boolean = false,
+        var accent: Boolean = false,
         /** The beams on its stem, from the outer one (at the stem's end) in. */
         val beams: List<Beam> = emptyList(),
         var beamMarks: List<BeamMark> = emptyList(),
@@ -399,10 +415,16 @@ object Rhythms {
         val x = stem.x1
         val end = if (chord.stem == Stem.UP) minOf(stem.y1, stem.y2) else maxOf(stem.y1, stem.y2)
         val beamCount = beams.size
+        // a flag starts at its stem's end; one pointing the stem's way may start further right and
+        // further from the end, its root left with the stem's piece on a scan (Halleluya's scan, 14)
+        val way = if (chord.stem == Stem.UP) "Up" else "Down"
         val flagCount = symbols.filter { it.name.orEmpty().startsWith("flag") }
             .filter { flag ->
-                abs(flag.box.left - x) < 0.5 * space &&
-                    flag.box.bottom >= end - 1.0 * space && flag.box.top <= end + 1.0 * space
+                val cut = flag.name.orEmpty().endsWith(way)
+                val reach = if (cut) FLAG_PAST_STEM * space else 0.5 * space
+                val off = if (cut) FLAG_PAST_END * space else 1.0 * space
+                flag.box.left - x > -0.5 * space && flag.box.left - x < reach &&
+                    flag.box.bottom >= end - off && flag.box.top <= end + off
             }
             .maxOfOrNull { FLAG.find(it.name.orEmpty())?.groupValues?.get(1)?.toIntOrNull()?.let(::flagsOf) ?: 0 } ?: 0
         return NoteType.withBeams(maxOf(beamCount, flagCount)) ?: NoteType.HUNDRED_TWENTY_EIGHTH
@@ -535,6 +557,31 @@ object Rhythms {
      * (pressed against the outer head, it can overlap its edge), and close: in the space next to
      * the outer head, or just past the stem's end.
      */
+    /**
+     * The accents (">") of the chords: each is the nearest chord's whose heads it stands over or
+     * under (its middle in their width) or by whose stem's end it stands, not far from them.
+     */
+    private fun accents(drafts: List<Draft>, glyphs: List<DrawnGlyph>, space: Double) {
+        val chords = drafts.filter { !it.rest }
+        for (accent in glyphs.filter { it.name?.startsWith("articAccent") == true }) {
+            val box = accent.box
+            fun gap(y: Double) = if (y < box.top) box.top - y else if (y > box.bottom) y - box.bottom else 0.0
+            chords.mapNotNull { chord ->
+                val heads = chord.box
+                // over or under the heads, not on them
+                val byHeads = (box.bottom <= heads.top + 0.25 * space || box.top >= heads.bottom - 0.25 * space) &&
+                    box.centerX >= heads.left - 0.5 * space && box.centerX <= heads.right + 0.5 * space
+                val stem = chord.stemLine
+                val byStem = stem != null && abs(box.centerX - stem.x1) <= 1.0 * space
+                val near = listOfNotNull(
+                    if (byHeads) minOf(gap(heads.top), gap(heads.bottom)) else null,
+                    if (byStem && stem != null) minOf(gap(stem.y1), gap(stem.y2)) else null,
+                ).minOrNull()
+                near?.takeIf { it <= ACCENT_REACH * space }?.let { chord to it }
+            }.minByOrNull { it.second }?.first?.accent = true
+        }
+    }
+
     private fun staccatoOf(dot: DrawnGlyph, chords: List<Draft>, space: Double): Draft? {
         val x = dot.box.centerX
         val y = dot.box.centerY
@@ -646,17 +693,37 @@ object Rhythms {
             !byStem -> if (draft.box.centerY > split) 2 else 1
             draft.stem == Stem.UP -> 1
             draft.stem == Stem.DOWN -> 2
+            // a rest on the middle line goes on the voice of the note before it, when that note is
+            // struck alone: a voice's rest is centred where the other voice is silent (Halleluya's
+            // scan, measure 76: the quarter rest after the lower voice's note, before the upper one shows)
+            draft.rest && abs(draft.box.centerY - middle) <= 0.5 * space ->
+                chords.filter { it.x < draft.x && it.stem != Stem.NONE }.maxByOrNull { it.x }
+                    ?.takeIf { before -> together.none { (a, b) -> a === before || b === before } }
+                    ?.let { before -> if (before.stem == Stem.UP) 1 else 2 } ?: 1
             else -> if (draft.box.centerY > middle + 0.5 * space) 2 else 1
         }
         val result = mutableListOf<PlacedEvent>()
-        // the voice with the most events first: the others start where they line up with it
+        // the voices that start the measure first, the one with the most events first: the others
+        // start where they line up with them (Halleluya's scan, 95: the lower voice's rests and
+        // eighths, more events, start under the upper voice's second note, an eighth in)
         val timedBefore = mutableListOf<Pair<Draft, Fraction>>()
-        for ((voice, inVoice) in items.groupBy(::voiceOf).entries.sortedByDescending { it.value.size }) {
+        val byVoice = items.groupBy(::voiceOf)
+        val firstDrafts = byVoice.values.map { inVoice -> inVoice.filter { !it.grace }.minByOrNull { it.x } }
+        fun late(inVoice: List<Draft>): Boolean {
+            val first = inVoice.filter { !it.grace }.minByOrNull { it.x } ?: return false
+            return firstDrafts.any { other -> other != null && other !== first && other.box.right < first.box.left - 0.3 * space }
+        }
+        for ((voice, inVoice) in byVoice.entries.sortedWith(compareBy({ late(it.value) }, { -it.value.size }))) {
             var time = Fraction.ZERO
             val sorted = inVoice.sortedBy { it.x }
             val ratios = java.util.IdentityHashMap<Draft, Fraction>()
             for (tuplet in tuplets) {
-                val under = sorted.filter { !it.grace && tuplet.holds(it, space) }
+                var under = sorted.filter { !it.grace && tuplet.holds(it, space) }
+                // notes making no tuplet together: the end further from the number is another
+                // tuplet's (Halleluya's scan, 113: a sixteenth and an eighth under the run's last "3")
+                while (under.size > 1 && !tuplet.fits(under)) {
+                    under = if (abs(under.first().box.centerX - tuplet.centre) > abs(under.last().box.centerX - tuplet.centre)) under.drop(1) else under.dropLast(1)
+                }
                 if (tuplet.fits(under)) under.forEach { ratios[it] = tuplet.ratio }
             }
             for (draft in sorted) {
@@ -671,7 +738,7 @@ object Rhythms {
                     val notes = draft.notes.sortedBy { it.step }
                     Chord(
                         notes.map { it.pitch }, duration, draft.stem, time, voice, draft.grace,
-                        if (draft.staccato) setOf(Articulation.STACCATO) else emptySet(),
+                        listOfNotNull(Articulation.STACCATO.takeIf { draft.staccato }, Articulation.ACCENT.takeIf { draft.accent }).toSet(),
                         draft.beamMarks,
                         draft.notes.firstOrNull()?.octaves ?: 0,
                         // a head shared by two stems ties in the voice whose stem the note it ends on has
@@ -701,9 +768,10 @@ object Rhythms {
 
     /**
      * A tuplet's number and the stretch of the staff it covers, from [left] to [right]: its notes
-     * last [ratio] of what they show (2/3 for a triplet).
+     * last [ratio] of what they show (2/3 for a triplet); its number stands at [centre], on [beam]
+     * when it has no bracket.
      */
-    private class Tuplet(val count: Int, val left: Double, val right: Double) {
+    private class Tuplet(val count: Int, val left: Double, val right: Double, val centre: Double = (left + right) / 2, val beam: Beam? = null) {
         val ratio: Fraction = Fraction.of(normal(count).toLong(), count.toLong())
 
         /**
@@ -712,6 +780,10 @@ object Rhythms {
          */
         fun holds(draft: Draft, space: Double): Boolean {
             if (draft.rest) return minOf(draft.box.right, right) - maxOf(draft.box.left, left) >= 0.25 * space
+            // a number on a beam is its notes' only: a note of another voice over them, on no beam
+            // or another, is not in it (Halleluya's scan, 107: a dotted quarter over a triplet's
+            // first sixteenth read a triplet's)
+            if (beam != null && draft.beams.none { it === beam }) return false
             val x = draft.stemLine?.x1 ?: draft.box.centerX
             return (x >= left - 0.1 * space && x <= right + 0.1 * space) || draft.box.centerX in left..right
         }
@@ -740,22 +812,108 @@ object Rhythms {
 
     /**
      * The tuplets of a staff: a number ("tuplet3"), and the notes it covers. Those are between the
-     * hooks of its bracket when it has one; else under the beam it sits on.
+     * hooks of its bracket when it has one; else under the beam it sits on, the [count] of them
+     * the number is centred on when the beam holds more (six sixteenths under one beam, a "3"
+     * under each three: Halleluya, measures 102 to 116).
      */
-    private fun tuplets(reading: StaffReading, lines: List<DrawnLine>, beams: List<Beam>, space: Double): List<Tuplet> =
-        reading.symbols.mapNotNull { glyph ->
-            val count = TUPLET.find(glyph.name.orEmpty())?.groupValues?.get(1)?.toInt() ?: return@mapNotNull null
-            val number = glyph.box
+    private fun tuplets(reading: StaffReading, lines: List<DrawnLine>, beams: List<Beam>, space: Double): List<Tuplet> {
+        val numbers = reading.symbols.mapNotNull { glyph ->
+            TUPLET.find(glyph.name.orEmpty())?.groupValues?.get(1)?.toInt()?.let { it to glyph.box }
+        }
+        // a number over the beam; or, over none, centred on the head at a beam's end, past the stem
+        // the beam stops at (Halleluya's scan, 113: the last "3" of a run, under its last head). A
+        // number between two groups, over no head, is neither's (Lettre à France, 43: a "3" for the
+        // whole run, after its first group)
+        fun spans(beam: Beam, x: Double) = x in beam.left..beam.right
+        fun onEndHead(beam: Beam, number: Box): Boolean {
+            val x = number.centerX
+            val end = if (x > beam.right) beam.right else beam.left
+            if (abs(x - end) > TUPLET_PAST_BEAM * space) return false
+            val head = reading.notes.minByOrNull { abs(it.head.box.centerX - x) }?.head?.box ?: return false
+            return x in head.left..head.right && head.left <= end + 0.2 * space && head.right >= end - 0.2 * space
+        }
+        fun nearest(number: Box, over: (Beam) -> Boolean) = beams.filter { over(it) && abs(it.yAt(number.centerX) - number.centerY) <= 2.5 * space }
+            .minByOrNull { abs(it.yAt(number.centerX) - number.centerY) }
+        // last, by no beam, beside its group (heads and beam), its bracket not read (Halleluya's
+        // scan, 118: the right hand's triplets numbered under their heads, their beam over them;
+        // under their beam, past the reach of a number on it)
+        // A beam out of its heads' reach (another system's, spanning it too: Halleluya's scan, 121)
+        // is none of theirs; of their beams the longest carries the whole group
+        fun beside(number: Box) = beams.filter { spans(it, number.centerX) }.mapNotNull { beam ->
+            val heads = reading.notes.map { it.head.box }.filter { it.centerX in beam.left..beam.right }
+            if (heads.isEmpty()) return@mapNotNull null
+            val y = beam.yAt(number.centerX)
+            if (heads.minOf { abs(it.centerY - y) } > TUPLET_BEAM_REACH * space) return@mapNotNull null
+            val top = minOf(y, heads.minOf { it.top })
+            val bottom = maxOf(y, heads.maxOf { it.bottom })
+            val gap = maxOf(number.top - bottom, top - number.bottom)
+            if (gap in 0.0..TUPLET_BESIDE * space) beam to gap else null
+        }.minWithOrNull(compareBy<Pair<Beam, Double>>({ it.second }, { -(it.first.right - it.first.left) }))?.first
+        fun beamOf(number: Box) = nearest(number) { spans(it, number.centerX) } ?: nearest(number) { onEndHead(it, number) }
+        val near = numbers.associate { (_, number) -> number to beamOf(number) }
+        return numbers.mapNotNull { (count, number) ->
             val hooks = lines.filter { it.isVertical && it.length <= 1.2 * space && abs((it.y1 + it.y2) / 2 - number.centerY) <= 1.5 * space }
             val left = hooks.filter { it.x1 < number.left && number.left - it.x1 <= 8 * space }.maxOfOrNull { it.x1 }
             val right = hooks.filter { it.x1 > number.right && it.x1 - number.right <= 8 * space }.minOfOrNull { it.x1 }
+            // numbers in a row at one height along a sloping beam: one far from it where it is takes
+            // a beam under it that is near a number of the row where that one stands (Halleluya's
+            // scan, 103: a run's last "3"s, four spaces from its rising beam)
+            val beam = near[number] ?: numbers.filter { (_, other) -> near[other] != null && abs(other.centerY - number.centerY) <= 0.5 * space }
+                .flatMap { (_, other) ->
+                    beams.filter { b ->
+                        spans(b, number.centerX) && spans(b, other.centerX) && abs(b.yAt(other.centerX) - other.centerY) <= 2.5 * space
+                    }
+                }.minByOrNull { abs(it.yAt(number.centerX) - number.centerY) }
+            // beside its group only, it stands over the middle of its notes: a digit off it (a page
+            // number under the heads: Né en 17 à Leidenstadt read without its font, page 4) is none
             left?.let { l -> right?.let { r -> Tuplet(count, l, r) } }
-                ?: beams.filter { number.centerX in it.left..it.right && abs(it.yAt(number.centerX) - number.centerY) <= 2.5 * space }
-                    .minByOrNull { abs(it.yAt(number.centerX) - number.centerY) }
-                    ?.let { Tuplet(count, it.left, it.right) }
+                ?: beam?.let { centred(count, number, it, reading, space) }
+                ?: beside(number)?.let { centred(count, number, it, reading, space) }
+                    ?.takeIf { abs((it.left + it.right) / 2 - number.centerX) <= TUPLET_OFF_MIDDLE * space }
         }
+    }
 
-    private val TUPLET = Regex("^tuplet([0-9])$")
+    /**
+     * The stretch of [beam] its tuplet [number] covers: all of it, or, when more than [count]
+     * columns of heads hang from it, the [count] next to each other the number stands nearest the
+     * middle of. A rest by the beam is a column too: a tuplet may start with it (Halleluya's scan,
+     * 105: a sixteenth rest and two sixteenths under a "3" whose bracket was lost).
+     */
+    private fun centred(count: Int, number: Box, beam: Beam, reading: StaffReading, space: Double): Tuplet {
+        val columns = mutableListOf<MutableList<Box>>()
+        val rests = reading.symbols.filter { it.name.orEmpty().startsWith("rest") }.map { it.box }
+            .filter { it.centerX in beam.left - TUPLET_REST_BEFORE * space..beam.right && abs(it.centerY - beam.yAt(it.centerX)) <= 4 * space }
+        for (head in (reading.notes.map { it.head.box }.filter { it.centerX in beam.left - space..beam.right + space } + rests).sortedBy { it.centerX }) {
+            columns.lastOrNull()?.takeIf { abs(it.first().centerX - head.centerX) < 0.5 * space }?.add(head) ?: columns.add(mutableListOf(head))
+        }
+        if (columns.size <= count) return Tuplet(count, beam.left, beam.right, number.centerX, beam)
+        val runs = (0..columns.size - count).map { columns.subList(it, it + count) }
+        val run = runs.minBy { run -> abs((run.first().minOf { it.left } + run.last().maxOf { it.right }) / 2 - number.centerX) }
+        return Tuplet(count, run.first().minOf { it.left } - 0.2 * space, run.last().maxOf { it.right } + 0.2 * space, number.centerX, beam)
+    }
+
+    private val TUPLET = Regex("^tuplet([0-9]+)$")
+
+    /** A number beside its group stands this far at most from the middle of its notes (spaces). */
+    private const val TUPLET_OFF_MIDDLE = 1.5
+
+    /** A beam stands this far at most from the nearest of its heads (spaces): a stem's length and more. */
+    private const val TUPLET_BEAM_REACH = 5.0
+
+    /** A tuplet's number beside its group (heads and beam) stands this far from it at most (spaces). */
+    private const val TUPLET_BESIDE = 3.0
+
+    /** A rest this far before a beam (spaces) may start its tuplet: a note's room. */
+    private const val TUPLET_REST_BEFORE = 3.5
+
+    /** A tuplet's number may stand this far past its beam's ends (spaces): on the head beside the end stem. */
+    private const val TUPLET_PAST_BEAM = 0.75
+
+    /** A flag pointing its stem's way may start this far right of the stem (spaces): its root cut off on a scan. */
+    private const val FLAG_PAST_STEM = 1.0
+
+    /** ... and stop this far from the stem's end (spaces). */
+    private const val FLAG_PAST_END = 1.5
 
     /**
      * The thin upright lines that may be stems, a stem drawn in pieces (one from the heads, one on

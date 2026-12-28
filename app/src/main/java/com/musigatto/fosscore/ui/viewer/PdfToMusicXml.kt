@@ -325,11 +325,48 @@ private fun containsImage(svg: ByteArray): Boolean {
  * in; lyrics stacked by verse, none between a piano's staves under a voice; the staves a system
  * leaves out hidden, around a keyboard too, a staff drawn resting kept by an invisible clef;
  * tuplet brackets; the room between staves written as the staff distance; 4: a small note set off
- * left against a chord a second under it struck with it, not a grace note; 5: where each measure
- * is drawn kept with the places, for the comparative view; 6: and where its music starts; 7: measures numbered as
- * the PDF prints them, a pickup 0 when it prints none).
+ * left against a chord a second under it struck with it, not a grace note; 5: measures numbered as
+ * the PDF prints them, a pickup 0 when it prints none; 6: tempo words between a voice and its
+ * piano, a chord symbol's 7 put back only where a raised mark was left unread, one chord read
+ * twice written once, a lone capital among chords no lyric, a chord's ties in the order of its
+ * heads, accents read and played; 7: a chord read twice, once guessed, as read; a raised 7 read as
+ * a flat its 7; a sus's 2 read "?" its 2; 8: a chord's altered note written with its sign; a
+ * resting staff's clef shown again on the lines after; two words read as one at an elision each on
+ * its note; 9: a chord written before a barline played there, at the middle of its text; a 7 read
+ * twice one 7; a 7 guessed after a flat read "P" what the notes say; raised marks off a chord's
+ * first letter; words read whole and in part once; a ">" after a root its flat; a held word placed
+ * by its start; 10: a chord with no note under it placed where it stands in its measure, a
+ * measure rest no mark of it; 11: a chord between two beats on the one whose notes are its own,
+ * never taken off the beat; 12: on scans, a digit named an octave sign a tuplet's number; a
+ * tuplet's number over part of a beam the notes it is centred on; 13: on scans, a staff whose
+ * line is blurred a pixel or two off found; 14: on scans, an octave sign far over its notes kept
+ * with its dashed line, the line read to where the octave ends, a "15" with it two octaves; 15: on
+ * scans, an arpeggio's wavy line found by its shape, whatever the classifier named it; 16: on
+ * scans, a flag's pieces a stem's gap apart joined, its hooks counted on the whole flag; 17: on
+ * scans, a beam's stub a beam, whatever it was named; 18: on scans, a tie touching a staff
+ * line, or over heads at a ledger line's height, no longer erased with the line; 19: on scans, a
+ * symbol cut along a staff line joined; 20: a tie begun a space and a half past its head, and on
+ * scans a tie's arc no time signature digit; 21: a rest on the middle line with the note before it,
+ * and on scans a beam piece named a composite a beam, a head on its stem into the staff its note,
+ * a component named only what it cannot be a composite; 22: tuplet numbers in a row along a sloping
+ * beam, or past its end, each take it, notes making no tuplet under a number lose the far end, and
+ * on scans a tuplet's number kept by its beamed group; 23: on scans, a flag whose root was cut off
+ * still its stem's; 24: on scans, a piece beside a stem past its head its flag, whatever it was
+ * named; 25: and one named a half head with no hole; 26: head-sized pieces stacked on a chord's
+ * heads heads, and a chord's flag hanging under its heads no head; 27: a head shared by a dotted
+ * and an undotted note written once, the dotted note's head hidden; 28: a clef on the line nearest
+ * where it is read (an octave clef's line read by its own shape), and on scans metronome marks read;
+ * 29: on scans, a head at a flag's tip a head of its own, a second's two heads on one stem no beam,
+ * a clef on a stem as tall as itself a chord; 30: on scans, a piece named nothing at a stem's end
+ * its flag, and a voice starting late timed after the voices that start; 31: a tuplet number on a
+ * beam its notes' only, and with the notes whose stems end by it; 32: notes hanging from another
+ * staff's beam that staff's, a rest by a beam in its tuplet, two-digit tuplet numbers on scans, a
+ * tuplet of five or more in the time that fills its measure; 33: a tempo mark from the music under
+ * its left edge, an octave line ending at a barline after its staff's last note, a tuplet number
+ * beside its group its tuplet's, crossed voices set right, on scans a slur-named beam a beam and a
+ * flag kept with its heads; 34: a tempo mark from where its text starts along the measure).
  */
-internal const val READER_VERSION = 7
+internal const val READER_VERSION = 34
 
 /**
  * What this reader stamps on what it reads, and reads again what another stamp is on: its version

@@ -82,15 +82,19 @@ object MusicXmlWriter {
             val pickup = score.measures.firstOrNull()?.let(::isPickup) == true
             score.measures.forEachIndexed { index, measure ->
                 val staves = (0 until part.staves).mapNotNull { measure.staves.getOrNull(firstStaff + it) }
-                // the staves the PDF draws on this line though they only rest there, at its first measure
-                val resting = lines.firstOrNull { it.first() == index }?.let { line ->
+                // the staves the PDF draws on this line though they only rest there, at its last
+                // measure: an invisible clef in a line's first measure hides the clef Verovio draws
+                // at its start
+                val line = lines.first { index in it }
+                val resting = line.takeIf { it.last() == index }?.let { line ->
                     staves.indices.filter { s ->
                         !staves[s].hidden && line.none { i -> score.measures[i].staves.getOrNull(firstStaff + s)?.events.orEmpty().any { it.event is Chord } }
                     }.toSet()
                 }.orEmpty()
+                val next = score.measures.getOrNull(index + 1)?.let { m -> (0 until part.staves).mapNotNull { m.staves.getOrNull(firstStaff + it) } }
                 writeMeasure(
-                    out, measure, staves, previous, firstStaff, part.staves, divisions, running,
-                    last = index == score.measures.lastIndex, resting = resting,
+                    out, measure, staves, previous, next, firstStaff, part.staves, divisions, running,
+                    last = index == score.measures.lastIndex, resting = resting, lineStart = line.first() == index,
                     number = measure.rank + shift, implicit = pickup && index == 0 && measure.rank + shift == 0,
                 )
                 previous = staves
@@ -136,12 +140,14 @@ object MusicXmlWriter {
         measure: ScoreMeasure,
         staves: List<MeasureStaff>,
         previous: List<MeasureStaff>?,
+        next: List<MeasureStaff>?,
         firstStaff: Int,
         staffCount: Int,
         divisions: Long,
         running: Array<Running>,
         last: Boolean,
         resting: Set<Int> = emptySet(),
+        lineStart: Boolean = false,
         number: Int = measure.rank,
         implicit: Boolean = false,
     ) {
@@ -168,7 +174,15 @@ object MusicXmlWriter {
         if (previous == null && staffCount > 1) attributes.append("        <staves>$staffCount</staves>\n")
         staves.forEachIndexed { s, staff ->
             val before = previous?.getOrNull(s)?.let { it.clefChanges.lastOrNull()?.value ?: it.clef }
-            staff.clef?.takeIf { previous == null || before != it }?.let { attributes.append(clef(it, s + 1, staffCount)) }
+            val changed = staff.clef?.takeIf { previous == null || before != it }
+            changed?.let { attributes.append(clef(it, s + 1, staffCount)) }
+            // after an invisible clef, Verovio draws none at the start of the lines that follow:
+            // stated again, shown, at the next one the staff is drawn on (a clef keeps a staff
+            // Verovio would hide)
+            if (lineStart && running[s].clefHidden && !staff.hidden) {
+                if (changed == null) (before ?: staff.clef)?.let { attributes.append(clef(it, s + 1, staffCount)) }
+                running[s].clefHidden = false
+            }
         }
         if (attributes.isNotEmpty()) out.append("      <attributes>\n").append(attributes).append("      </attributes>\n")
 
@@ -178,6 +192,26 @@ object MusicXmlWriter {
         // shifting the whole music after it, for the player)
         val fixed = staves.any { it.time != null }
         var cursor = Fraction.ZERO
+        // a tempo mark changes the tempo where its text starts along the measure, in any staff:
+        // with the first note or rest from its left edge on, or one it starts over (its head or
+        // stem: Halleluya's scan, 105, "♩. = 50" over the first chord's stem, written after that
+        // chord, half a measure late); past it, with the next, whatever note is still held (121,
+        // maintainer 2026-12-28: "♩. = 42" after the dotted chord's dots, the change after the left
+        // hand's eighth). It is written, for its own staff, where a staff's first voice has an
+        // event starting then
+        val firstVoices = staves.map { staff ->
+            val first = staff.events.minOfOrNull { it.event.voice }
+            staff.events.filter { it.event.voice == first && (it.event as? Chord)?.grace != true }
+        }
+        val tempos = staves.flatMapIndexed { s, staff ->
+            staff.directions.filterIsInstance<TempoMark>().map { tempo ->
+                val timed = staves.flatMap { it.events }.filter { (it.event as? Chord)?.grace != true }
+                val at = (timed.filter { it.box.left >= tempo.x - TEMPO_OVER * staff.box.space }.minByOrNull { it.box.left }
+                    ?: timed.maxByOrNull { it.box.left })?.event?.onset ?: Fraction.ZERO
+                val host = (listOf(s) + staves.indices).firstOrNull { h -> firstVoices[h].any { it.event.onset == at } } ?: s
+                Triple(tempo, s, at) to host
+            }
+        }
         staves.forEachIndexed { s, staff ->
             // the chord symbols over the staff, each where the music of the whole system is under it
             val harmonies = staff.directions.filterIsInstance<Harmony>()
@@ -185,13 +219,24 @@ object MusicXmlWriter {
                 if (cursor > Fraction.ZERO) out.append("      <backup><duration>${units(cursor, divisions)}</duration></backup>\n")
                 cursor = Fraction.ZERO
                 for (harmony in harmonies.sortedBy { it.x }) {
-                    val at = ChordFit.harmonyOnset(harmony.x, measure.staves, length)
+                    val at = ChordFit.harmonyOnset(harmony.x, measure.staves, length, harmony.chord)
                     if (at > cursor) out.append("      <forward><duration>${units(at - cursor, divisions)}</duration></forward>\n")
                     if (at < cursor) out.append("      <backup><duration>${units(cursor - at, divisions)}</duration></backup>\n")
                     cursor = at
                     out.append(direction(harmony, s + 1, staffCount))
                 }
             }
+            // an octave line ending at the barline stops right after the staff's last note: Verovio
+            // ends it on the note before the stop, at the next measure's start the other staff's
+            // last (Halleluya's scan, 115: the line ending before the right hand's last sixteenth)
+            val nextOttava = next?.getOrNull(s)?.events?.let { events ->
+                val first = events.minOfOrNull { it.event.voice }
+                events.filter { it.event.voice == first }.map { it.event }.filterIsInstance<Chord>().minByOrNull { it.onset }?.ottava
+            }
+            val shifted = staff.events.withIndex().filter { (_, placed) -> (placed.event as? Chord)?.let { !it.grace && it.ottava != 0 } == true }
+            val stopAfter = shifted.lastOrNull()?.takeIf { (_, last) -> nextOttava != null && nextOttava != (last.event as Chord).ottava }
+                ?.let { shifted.maxWith(compareBy<IndexedValue<PlacedEvent>>({ it.value.event.onset }, { it.value.box.left })).index }
+            val bare = sharedHeads(staff)
             val voices = staff.events.withIndex()
                 .mapNotNull { (index, placed) ->
                     (if (fixed) cut(placed.event, length) else placed.event)?.let { IndexedValue(index, placed.copy(event = it)) }
@@ -201,9 +246,24 @@ object MusicXmlWriter {
                 if (cursor > Fraction.ZERO) out.append("      <backup><duration>${units(cursor, divisions)}</duration></backup>\n")
                 cursor = Fraction.ZERO
                 val changes = if (voice == voices.firstKey()) staff.clefChanges.toMutableList() else mutableListOf()
-                val directions = if (voice == voices.firstKey()) staff.directions.filterNot { it is Harmony }.toMutableList() else mutableListOf()
+                val directions = if (voice == voices.firstKey()) staff.directions.filterNot { it is Harmony || it is TempoMark }.toMutableList() else mutableListOf()
+                val carried = if (voice == voices.firstKey()) tempos.filter { it.second == s }.map { it.first }.sortedBy { it.third }.toMutableList() else mutableListOf()
                 val ordered = events.sortedWith(compareBy({ it.value.event.onset }, { if ((it.value.event as? Chord)?.grace == true) 0 else 1 }))
                 val tuplets = tupletMarks(ordered.map { it.value.event })
+                // a tuplet starting with a rest before a beam running on past it: the rest opens the
+                // beam, the tuplet in it (across the beam's start, Verovio stretched the tuplet to the
+                // beam's end: Halleluya's scan, 121, the eighth after a triplet timed a triplet's)
+                val restBeams = mutableSetOf<Int>()
+                val reopened = mutableSetOf<Int>()
+                for (p in ordered.indices) {
+                    if (ordered[p].value.event !is Rest || tuplets[p]?.contains("type=\"start\"") != true) continue
+                    val first = ordered.getOrNull(p + 1)?.value?.event as? Chord ?: continue
+                    if (first.beams.firstOrNull() != BeamMark.BEGIN || first.duration.tuplet != ordered[p].value.event.duration.tuplet) continue
+                    val stop = (p + 1 until ordered.size).firstOrNull { tuplets[it]?.contains("type=\"stop\"") == true } ?: continue
+                    if ((ordered[stop].value.event as? Chord)?.beams?.firstOrNull() != BeamMark.CONTINUE) continue
+                    restBeams += p
+                    reopened += p + 1
+                }
                 for ((position, indexed) in ordered.withIndex()) {
                     val (index, placed) = indexed
                     val event = placed.event
@@ -215,6 +275,10 @@ object MusicXmlWriter {
                         cursor = event.onset
                     }
                     // what is written over the music, before the note it stands over
+                    while (carried.isNotEmpty() && carried.first().third <= event.onset && !(event is Chord && event.grace)) {
+                        val (tempo, own) = carried.removeAt(0)
+                        out.append(direction(tempo, own + 1, staffCount))
+                    }
                     while (directions.isNotEmpty() && directions.first().x <= placed.box.left + DIRECTION_REACH) {
                         out.append(direction(directions.removeAt(0), s + 1, staffCount))
                     }
@@ -226,11 +290,20 @@ object MusicXmlWriter {
                     }
                     val ids = { k: Int -> ScoreReading.noteId(measure.rank, firstStaff + s + 1, index, k) }
                     val musicXmlVoice = s * 4 + voice
-                    writeEvent(out, event, length, divisions, musicXmlVoice, if (staffCount > 1) s + 1 else null, staff.clef, ids, running[s].tied, tuplets[position].orEmpty())
+                    val written = if (position in reopened && event is Chord) event.copy(beams = listOf(BeamMark.CONTINUE) + event.beams.drop(1)) else event
+                    writeEvent(
+                        out, written, length, divisions, musicXmlVoice, if (staffCount > 1) s + 1 else null, staff.clef, ids, running[s].tied,
+                        tuplets[position].orEmpty(), bare[index].orEmpty(), restBeam = position in restBeams,
+                    )
                     if (!(event is Chord && event.grace)) cursor = event.onset + duration(event, length)
+                    if (index == stopAfter && running[s].ottava != 0) {
+                        out.append(octaveShift("stop", running[s].ottava, s + 1, staffCount))
+                        running[s].ottava = 0
+                    }
                 }
                 changes.forEach { out.append("      <attributes>\n").append(clef(it.value, s + 1, staffCount)).append("      </attributes>\n") }
                 directions.forEach { out.append(direction(it, s + 1, staffCount)) }
+                carried.forEach { (tempo, own) -> out.append(direction(tempo, own + 1, staffCount)) }
             }
             // a staff with nothing read fills its measure with a rest, so the parts keep in step
             if (voices.isEmpty()) {
@@ -245,6 +318,7 @@ object MusicXmlWriter {
             // ScoreDefOptimizeFunctor::VisitStaff)
             if (s in resting) (staff.clefChanges.lastOrNull()?.value ?: staff.clef)?.let { kept ->
                 out.append("      <attributes>\n").append(clef(kept, s + 1, staffCount, shown = false)).append("      </attributes>\n")
+                running[s].clefHidden = true
             }
             // the syllables sung where no note is drawn: on hidden, silent notes of a voice of their
             // own, when their place says (between the notes around them), on the sixteenth
@@ -310,6 +384,8 @@ object MusicXmlWriter {
         id: (Int) -> String,
         tied: MutableMap<Pitch, MutableList<Boolean>>,
         tuplet: String = "",
+        bare: Set<Int> = emptySet(),
+        restBeam: Boolean = false,
     ) {
         val tail = StringBuilder()
         val duration = event.duration
@@ -333,6 +409,7 @@ object MusicXmlWriter {
             is Rest -> {
                 out.append("      <note><rest/><duration>${units(duration.length, divisions)}</duration>").append(tail).append(after)
                 staff?.let { out.append("<staff>$it</staff>") }
+                if (restBeam) out.append("<beam number=\"1\">begin</beam>")
                 if (event.fermata || tuplet.isNotEmpty()) out.append("<notations>").append(tuplet).append(if (event.fermata) FERMATA else "").append("</notations>")
                 out.append("</note>\n")
             }
@@ -346,7 +423,8 @@ object MusicXmlWriter {
                 val onStaff = staff?.let { "<staff>$it</staff>" }.orEmpty()
                 // the beams once, on the chord's first note (as MuseScore writes them)
                 val beams = event.beams.withIndex().joinToString("") { (level, mark) -> "<beam number=\"${level + 1}\">${mark.musicXml}</beam>" }
-                val articulations = if (Articulation.STACCATO in event.articulations) "<articulations><staccato/></articulations>" else ""
+                val marks = listOfNotNull("<accent/>".takeIf { Articulation.ACCENT in event.articulations }, "<staccato/>".takeIf { Articulation.STACCATO in event.articulations })
+                val articulations = if (marks.isEmpty()) "" else marks.joinToString("", "<articulations>", "</articulations>")
                 event.pitches.forEachIndexed { k, pitch ->
                     // a tie stops on the note it was read to end on, else on the next note of its
                     // pitch (over a line break), and may start again there
@@ -378,10 +456,10 @@ object MusicXmlWriter {
                     out.append(tail)
                     event.accidentals[k]?.let { alter -> ACCIDENTALS[alter]?.let { out.append("<accidental>$it</accidental>") } }
                     out.append(after)
-                    if (cross) out.append("<notehead>x</notehead>")
+                    if (cross) out.append("<notehead>x</notehead>") else if (k in bare) out.append("<notehead>none</notehead>")
                     out.append(onStaff)
                     if (k == 0) out.append(beams)
-                    // the tuplet, the staccato and the fermata once, on the chord's first note: Verovio draws one per note
+                    // the tuplet, the staccato, the accent and the fermata once, on the chord's first note: Verovio draws one per note
                     val notations = ties.joinToString("") { "<tied type=\"$it\"/>" } + (if (k == 0) tuplet + articulations else "") +
                         (if (event.arpeggiate) "<arpeggiate/>" else "") + (if (event.fermata && k == 0) FERMATA else "")
                     if (notations.isNotEmpty()) out.append("<notations>").append(notations).append("</notations>")
@@ -400,6 +478,34 @@ object MusicXmlWriter {
      * closes when what is written in it makes its actual notes of its smallest value (three eighths
      * for a triplet of eighths, a quarter and an eighth too), or when the run ends.
      */
+    /**
+     * The heads drawn once for two voices that are written with no head on one of their notes, by
+     * the index of the event in [staff] and the place of the note in its chord: a stem up and a stem
+     * down struck together on one head (their heads drawn at one place), both black or both
+     * hollow, one note dotted more than the other. Verovio draws unisons of the same dots as one
+     * head, but those whose dots differ side by side, a double note with two stems where the PDF
+     * draws one head (Halleluya, scan, measures 39, 46, 55). The more dotted note keeps its stem
+     * and dot, the other one its head, drawn where the PDF draws it.
+     */
+    internal fun sharedHeads(staff: MeasureStaff): Map<Int, Set<Int>> {
+        val chords = staff.events.withIndex().mapNotNull { (i, placed) ->
+            (placed.event as? Chord)?.takeIf { !it.grace && it.stem != Stem.NONE }?.let { Triple(i, it, placed.box) }
+        }
+        val bare = HashMap<Int, MutableSet<Int>>()
+        for ((i, up, upBox) in chords.filter { it.second.stem == Stem.UP }) {
+            for ((j, down, downBox) in chords.filter { it.second.stem == Stem.DOWN }) {
+                if (up.voice == down.voice || up.onset != down.onset || up.duration.dots == down.duration.dots) continue
+                if ((up.duration.type == NoteType.HALF) != (down.duration.type == NoteType.HALF)) continue
+                if (kotlin.math.abs(upBox.left - downBox.left) > SHARED_HEAD * staff.box.space) continue
+                val (dotted, other) = if (up.duration.dots > down.duration.dots) (i to up) to down else (j to down) to up
+                dotted.second.pitches.forEachIndexed { k, pitch ->
+                    if (pitch != null && pitch in other.pitches) bare.getOrPut(dotted.first) { mutableSetOf() } += k
+                }
+            }
+        }
+        return bare
+    }
+
     internal fun tupletMarks(events: List<Event>): Map<Int, String> {
         val marks = HashMap<Int, String>()
         var start = -1
@@ -497,8 +603,14 @@ object MusicXmlWriter {
         return at.toSortedMap().map { (n, lyrics) -> Fraction.of(n.toLong(), 16) to lyrics.sortedBy { it.number } }
     }
 
+    /** How far right of a note's left edge (in spaces) a tempo mark's text may start and be over it: its head or stem. */
+    private const val TEMPO_OVER = 2.0
+
     /** How far right of a note (in points) a direction may start and still stand over it. */
     private const val DIRECTION_REACH = 5.0
+
+    /** How far apart (in spaces) the left of two notes may be and they still be drawn on one head. */
+    private const val SHARED_HEAD = 0.5
 
     /**
      * A direction over staff [staff]: words, or a metronome mark with the tempo it sets (MusicXML's
@@ -516,6 +628,13 @@ object MusicXmlWriter {
         }
     }
 
+    /**
+     * A chord's kind as written with the signs of its altered notes ("m7(♭5)", not "m7(b5)"): a
+     * letter "b" shown small reads as a 0 ("Cm709").
+     */
+    private fun withSigns(written: String): String =
+        written.replace(Regex("""b(?=\d)"""), "♭").replace(Regex("""#(?=\d)"""), "♯")
+
     private fun direction(direction: Direction, staff: Int, staffCount: Int): String {
         val on = if (staffCount > 1) "<staff>$staff</staff>" else ""
         return when (direction) {
@@ -527,7 +646,7 @@ object MusicXmlWriter {
             // a chord symbol: its root, its kind as written, its bass
             is Harmony -> with(direction.chord) {
                 "      <harmony placement=\"above\"><root><root-step>$step</root-step>" + (if (alter != 0) "<root-alter>$alter</root-alter>" else "") + "</root>" +
-                    "<kind text=\"${escape(written)}\">${kind.musicXml}</kind>" +
+                    "<kind text=\"${escape(withSigns(written))}\">${kind.musicXml}</kind>" +
                     (bassStep?.let { "<bass><bass-step>$it</bass-step>" + (if (bassAlter != 0) "<bass-alter>$bassAlter</bass-alter>" else "") + "</bass>" } ?: "") +
                     "$on</harmony>\n"
             }
@@ -547,6 +666,8 @@ object MusicXmlWriter {
     /** What runs on over barlines on a staff: the octave line in force, the pitches tied on to their next note. */
     private class Running {
         var ottava = 0
+        // an invisible clef written last: the next line states its clef again
+        var clefHidden = false
         val tied = mutableMapOf<Pitch, MutableList<Boolean>>()
     }
 

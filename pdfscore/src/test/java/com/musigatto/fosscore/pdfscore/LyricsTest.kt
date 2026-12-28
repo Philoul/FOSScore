@@ -19,8 +19,8 @@ class LyricsTest {
     private fun stem(head: DrawnGlyph) = DrawnLine(head.box.right, head.box.centerY, head.box.right, head.box.centerY - 3.5 * space, 0.5)
 
     /** Each note's lyric, left to right, null when it has none. */
-    private fun sung(heads: List<DrawnGlyph>, texts: List<DrawnText>): List<Lyric?> {
-        val page = PageDrawing(600.0, 800.0, listOf(clef) + heads, staffLines + heads.map { stem(it) }, emptyList(), texts)
+    private fun sung(heads: List<DrawnGlyph>, texts: List<DrawnText>, lines: List<DrawnLine> = emptyList()): List<Lyric?> {
+        val page = PageDrawing(600.0, 800.0, listOf(clef) + heads, staffLines + heads.map { stem(it) } + lines, emptyList(), texts)
         val reading = StaffNotes.read(page, Staves.find(page)).single().single()
         val attached = Lyrics.attach(page, listOf(reading to Rhythms.read(page, reading)))
         return attached.single().second.flatMap { m -> m.events.map { (it.event as Chord).lyrics.firstOrNull() } }
@@ -141,13 +141,43 @@ class LyricsTest {
         assertEquals(listOf(Lyric("Pour", Syllabic.BEGIN), Lyric("quoi", Syllabic.END)), sung(heads, listOf(read)))
     }
 
-    /** A chord symbol, a dynamic or a melisma's line read from the pixels is no syllable; a lone capital is a word. */
+    /**
+     * A word held over several notes, its line drawn after it ("croire___", J'ai encore rêvé d'elle,
+     * measure 63), is written from its first note, not centred under it: it goes to the note at its
+     * start (it went to the next sixteenth, under its middle). Without the line, its middle says.
+     */
+    @Test
+    fun aWordWithItsLineGoesToTheNoteAtItsStart() {
+        val y = top + 7 * space
+        val word = DrawnText("croire", DrawnText.READ_LYRICS_FONT, 131.0, y, 8.0, width = 25.0)
+        val line = DrawnLine(158.0, y + 0.5, 175.0, y + 0.5, 0.5)
+        assertEquals(listOf(Lyric("croire", Syllabic.SINGLE), null), sung(listOf(head(130.0), head(142.0)), listOf(word), listOf(line)))
+        assertEquals(listOf(null, Lyric("croire", Syllabic.SINGLE)), sung(listOf(head(130.0), head(142.0)), listOf(word)))
+    }
+
+    /**
+     * Two words printed tight, one of them elided, read as one ("Jet'aime" for "Je t'aime", J'ai
+     * encore rêvé d'elle, measure 64) under two free notes: each word on its note, the elided one
+     * from its letter before the apostrophe. Under one note, the word stays whole ("aujourd'hui").
+     */
+    @Test
+    fun twoWordsReadAsOneAtAnElisionGoToTheirNotes() {
+        val read = DrawnText("Jet'aime", DrawnText.READ_LYRICS_FONT, 128.0, top + 7 * space, 8.0, width = 32.0)
+        assertEquals(listOf(Lyric("Je", Syllabic.SINGLE), Lyric("t'aime", Syllabic.SINGLE)), sung(listOf(head(130.0), head(146.0)), listOf(read)))
+        val whole = DrawnText("aujourd'hui", DrawnText.READ_LYRICS_FONT, 128.0, top + 7 * space, 8.0, width = 44.0)
+        assertEquals(listOf(Lyric("aujourd'hui", Syllabic.SINGLE)), sung(listOf(head(148.0)), listOf(whole)))
+    }
+
+    /**
+     * A chord symbol, a dynamic or a melisma's line read from the pixels is no syllable; a lone
+     * capital on a line of words is a word.
+     */
     @Test
     fun chordsAndDynamicsReadAreNoLyrics() {
-        val heads = listOf(head(100.0), head(130.0), head(160.0), head(190.0))
+        val heads = listOf(head(100.0), head(130.0), head(160.0), head(190.0), head(220.0), head(250.0))
         val over = top - 2 * space
-        val texts = listOf("Gm", "mp", "___", "A").mapIndexed { i, w -> DrawnText(w, DrawnText.READ_LYRICS_FONT, 98.0 + 30 * i, over, 8.0, width = 8.0) }
-        assertEquals(listOf(null, null, null, Lyric("A", Syllabic.SINGLE)), sung(heads, texts))
+        val texts = listOf("Gm", "mp", "___", "A", "toi", "seul").mapIndexed { i, w -> DrawnText(w, DrawnText.READ_LYRICS_FONT, 98.0 + 30 * i, over, 8.0, width = 8.0) }
+        assertEquals(listOf(null, null, null, Lyric("A", Syllabic.SINGLE), Lyric("toi", Syllabic.SINGLE), Lyric("seul", Syllabic.SINGLE)), sung(heads, texts))
     }
 
     /**
@@ -287,6 +317,18 @@ class LyricsTest {
     }
 
     /**
+     * A lone capital on a row of chords read from the pixels is a chord too: the row is judged
+     * with the chords set aside as no syllable (Né en 17 à Leidenstadt, measure 10: the "G" after
+     * "G/B A/C# Bm7" was a chord and a lyric).
+     */
+    @Test
+    fun aLoneCapitalAmongChordsReadIsNoLyric() {
+        val heads = listOf(head(100.0), head(130.0), head(160.0), head(190.0))
+        val texts = listOf("G/B", "A/C#", "Bm7", "G").mapIndexed { i, w -> DrawnText(w, DrawnText.READ_LYRICS_FONT, 98.0 + 30 * i, top - 2 * space, 8.0, width = 8.0) }
+        assertEquals(listOf(emptyList<Lyric>(), emptyList(), emptyList(), emptyList()), lyricsOf(attached(heads, texts)))
+    }
+
+    /**
      * Lyrics a little more than five spaces under their staff, nearer it than the staff under
      * them, are its lyrics (Né en 17 à Leidenstadt, from page 3: the words were lost).
      */
@@ -319,6 +361,22 @@ class LyricsTest {
         assertEquals(3, readings.size)
         val attached = Lyrics.attach(page, readings.map { it to Rhythms.read(page, it) }, braces = listOf(1..2))
         assertEquals(emptyList<Lyric>(), attached[1].second.flatMap { m -> m.events.flatMap { (it.event as Chord).lyrics } + m.lyrics.map { it.lyric } })
+    }
+
+    /**
+     * "a tempo" read as two words under the staff (Né en 17 à Leidenstadt, measure 5: its "a"
+     * sung): the "a" is of the direction, no lyric.
+     */
+    @Test
+    fun theAOfATempoReadApartIsNoLyric() {
+        val heads = listOf(head(100.0), head(130.0))
+        val under = top + 4 * space + 3 * space
+        val texts = listOf(
+            DrawnText("Je", "ocr-lyrics", 99.0, under, 8.0, width = 8.0),
+            DrawnText("a", "ocr-lyrics", 130.0, under, 8.0, width = 4.0),
+            DrawnText("tempo", "ocr-lyrics", 137.0, under, 8.0, width = 22.0),
+        )
+        assertEquals(listOf(Lyric("Je", Syllabic.SINGLE), null), sung(heads, texts))
     }
 
     /**

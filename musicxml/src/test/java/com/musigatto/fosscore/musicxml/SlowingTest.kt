@@ -59,6 +59,22 @@ class SlowingTest {
         )
     }
 
+    /**
+     * A slowing down leading to a fermata ends with it: what follows is in time (J'ai encore rêvé
+     * d'elle, measure 41: "rit." over a fermata, the drum's lead-in to the next verse after it, and
+     * that verse were played slowed down).
+     */
+    @Test
+    fun aSlowingDownEndsWithTheFermataItLeadsTo() {
+        val held = score(fourQuarters).replace(
+            "<step>D</step><octave>4</octave></pitch><duration>2</duration><voice>1</voice><type>half</type></note>",
+            "<step>D</step><octave>4</octave></pitch><duration>2</duration><voice>1</voice><type>half</type><notations><fermata type=\"upright\"/></notations></note>",
+        )
+        check(held.contains("fermata"))
+        val doc = MusicXmlScore.parse(held.toByteArray())
+        assertEquals(mapOf(0 to listOf(Hold(2.0, 3.0, step(0, 2)), Hold(3.0, 4.0, step(1, 2)))), doc.slowings)
+    }
+
     /** Placed where they are played, after the fermatas, and kept in the cache with their steps. */
     @Test
     fun theSlowingsArePlayedAndKept() {

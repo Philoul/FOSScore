@@ -153,11 +153,122 @@ class DirectionsTest {
         )
     }
 
+    /**
+     * A chord read from the pixels with a raised mark right after its letters left it unread
+     * ("Bm" for Bm7); an "A" read whole, the hole in its letter (one fill with it) no mark, did
+     * not (Né en 17 à Leidenstadt: a 7 was put on such an "A"). An outline of another fill around
+     * a whole word hides nothing: the PDF draws one.
+     */
+    @Test
+    fun aRaisedMarkAfterAChordReadIsLeftUnread() {
+        val y = top - 2 * space
+        fun rect(l: Double, t: Double, r: Double, b: Double, fill: Int) = DrawnShape(listOf(Point(l, t), Point(r, t), Point(r, b), Point(l, b)), false, fill)
+        // around "Bm7"; "B", "m" and the raised 7; "A" and its hole
+        val shapes = listOf(
+            rect(99.0, y - 9.0, 114.0, y, 0),
+            rect(100.0, y - 8.0, 105.0, y, 1), rect(105.5, y - 5.5, 110.0, y, 2), rect(110.5, y - 9.0, 113.0, y - 4.0, 3),
+            rect(150.0, y - 8.0, 156.0, y, 4), rect(152.0, y - 5.0, 154.0, y - 3.0, 4),
+        )
+        val texts = listOf(DrawnText("Bm", "ocr-lyrics", 100.0, y, 8.0, width = 10.0), DrawnText("A", "ocr-lyrics", 150.0, y, 8.0, width = 6.0))
+        val page = PageDrawing(600.0, 800.0, listOf(clef, head), staffLines, shapes, texts)
+        assertEquals(listOf(true, false), Directions.read(page, Staves.find(page)).single().filterIsInstance<Harmony>().map { it.unread })
+    }
+
+    /**
+     * A chord's letters are no raised mark where the text reader puts their line lower than they
+     * are drawn (J'ai encore rêvé d'elle, measures 12 and 49: the line read with the measure's
+     * number, "Ab" shown Ab7): raised is off the bottom of its first letter.
+     */
+    @Test
+    fun aChordsOwnLettersAreNoRaisedMarkUnderALineReadLow() {
+        val y = top - 2 * space
+        fun rect(l: Double, t: Double, r: Double, b: Double, fill: Int) = DrawnShape(listOf(Point(l, t), Point(r, t), Point(r, b), Point(l, b)), false, fill)
+        // "Ab" and "Ab7", drawn 2.5 over the line read: "A", the flat, the raised 7
+        val shapes = listOf(
+            rect(100.0, y - 10.5, 105.0, y - 2.5, 1), rect(105.5, y - 10.0, 108.5, y - 2.5, 2),
+            rect(150.0, y - 10.5, 155.0, y - 2.5, 3), rect(155.5, y - 10.0, 158.5, y - 2.5, 4), rect(160.5, y - 11.0, 163.0, y - 6.5, 5),
+        )
+        val texts = listOf(DrawnText("Ab Ab", "ocr-lyrics", 100.0, y, 8.0, width = 55.0))
+        val page = PageDrawing(600.0, 800.0, listOf(clef, head), staffLines, shapes, texts)
+        assertEquals(listOf(false, true), Directions.read(page, Staves.find(page)).single().filterIsInstance<Harmony>().map { it.unread })
+    }
+
+    /**
+     * A chord read twice, as a word alone (no width: its end guessed short) and in its line (with
+     * its width), left its raised mark unread if either reading saw it (Né en 17 à Leidenstadt,
+     * measure 9: "Bm" for Bm7 kept the word's reading, the 7 unseen).
+     */
+    @Test
+    fun aChordReadTwiceKeepsTheMarkEitherReadingLeftUnread() {
+        val y = top - 2 * space
+        fun rect(l: Double, t: Double, r: Double, b: Double, fill: Int) = DrawnShape(listOf(Point(l, t), Point(r, t), Point(r, b), Point(l, b)), false, fill)
+        val shapes = listOf(rect(100.0, y - 8.0, 105.0, y, 1), rect(105.5, y - 5.5, 111.0, y, 2), rect(112.0, y - 9.0, 114.5, y - 4.0, 3))
+        val texts = listOf(DrawnText("Bm", "ocr", 100.0, y, 6.0), DrawnText("Bm", "ocr-lyrics", 100.0, y, 8.0, width = 12.0))
+        val page = PageDrawing(600.0, 800.0, listOf(clef, head), staffLines, shapes, texts)
+        assertEquals(listOf(true), Directions.read(page, Staves.find(page)).single().filterIsInstance<Harmony>().map { it.unread })
+    }
+
+    /**
+     * A raised 7 named as a symbol by its look (a tuplet's 7) is a mark left unread all the same
+     * (Né en 17 à Leidenstadt, measure 26: "Bm" for Bm7).
+     */
+    @Test
+    fun aRaisedMarkNamedAsASymbolIsLeftUnreadToo() {
+        val y = top - 2 * space
+        fun rect(l: Double, t: Double, r: Double, b: Double, fill: Int) = DrawnShape(listOf(Point(l, t), Point(r, t), Point(r, b), Point(l, b)), false, fill)
+        val shapes = listOf(rect(99.0, y - 9.0, 114.0, y, 0), rect(105.5, y - 5.5, 110.0, y, 2))
+        val glyphs = listOf(DrawnGlyph("tuplet9", Box(100.0, y - 8.0, 105.0, y)), DrawnGlyph("tuplet7", Box(110.5, y - 9.0, 113.0, y - 4.0)))
+        val texts = listOf(DrawnText("Bm", "ocr-lyrics", 100.0, y, 8.0, width = 10.0))
+        val page = PageDrawing(600.0, 800.0, listOf(clef, head) + glyphs, staffLines, shapes, texts)
+        assertEquals(listOf(true), Directions.read(page, Staves.find(page)).single().filterIsInstance<Harmony>().map { it.unread })
+    }
+
+    /**
+     * One chord read twice at one place, once with its raised 7 ("Bm’") and once without ("Bm"),
+     * is one chord, as read with more of its signs (Né en 17 à Leidenstadt: "Bm7 Bm" over one beat).
+     */
+    @Test
+    fun aChordReadTwiceIsOneAsReadWithMoreOfItsSigns() {
+        val y = top - 2 * space
+        val texts = listOf(DrawnText("Bm’", "ocr", 100.0, y, 8.0), DrawnText("Bm", "ocr-lyrics", 100.0, y, 8.0, width = 12.0), DrawnText("G", "ocr-lyrics", 160.0, y, 8.0, width = 6.0))
+        assertEquals(listOf("m7", ""), read(emptyList(), texts).filterIsInstance<Harmony>().map { it.chord.written })
+    }
+
+    /**
+     * One chord read twice at one place, once with a mark guessed a sign ("A’", its "’" a flat)
+     * and once with that sign read ("A4"), is the chord as read: the guess was its 4 (Né en 17 à
+     * Leidenstadt, measure 23: "A4 A A" for "A4 A"). Read once with no sign there ("B"), the guess
+     * stays ("B’", a B♭).
+     */
+    @Test
+    fun aChordReadTwiceIsOneAsReadRatherThanGuessed() {
+        val y = top - 2 * space
+        fun named(texts: List<DrawnText>) = read(emptyList(), texts).filterIsInstance<Harmony>().map { h ->
+            h.chord.step.toString() + (if (h.chord.alter == -1) "b" else "") + h.chord.written
+        }
+        val guessed = DrawnText("A’ A G", "ocr-lyrics", 100.0, y, 8.0, width = 60.0)
+        assertEquals(listOf("A4", "A", "G"), named(listOf(DrawnText("A4", "ocr", 100.0, y, 8.0), guessed)))
+        val flat = DrawnText("B’ A G", "ocr-lyrics", 100.0, y, 8.0, width = 60.0)
+        assertEquals(listOf("Bb", "A", "G"), named(listOf(DrawnText("B", "ocr", 100.0, y, 8.0), flat)))
+    }
+
+    /**
+     * A 7 that is only a mark right after a flat read "P" ("GP?" for Gb, J'ai encore rêvé d'elle) is
+     * a guess; one read as itself is not, nor one read as a mark after the chord's kind ("Bm’" for
+     * Bm7, Né en 17 à Leidenstadt, measure 12).
+     */
+    @Test
+    fun aSeventhReadAsAMarkIsAGuess() {
+        val y = top - 2 * space
+        val texts = listOf(DrawnText("GP?", "ocr", 100.0, y, 8.0), DrawnText("Gb7", "ocr", 200.0, y, 8.0), DrawnText("Bm’", "ocr", 300.0, y, 8.0))
+        assertEquals(listOf(true, false, false), read(emptyList(), texts).map { (it as Harmony).guessedSeven })
+    }
+
     /** A run of chords read as one text, with its width: each chord at its share of it. */
     @Test
     fun aRunOfChordsIsSplitWhereEachIsWritten() {
         val text = DrawnText("Ebm  Gb/Ab", "ocr-lyrics", 100.0, top - 2 * space, 8.0, width = 100.0)
-        assertEquals(listOf("E" to 105.0, "G" to 155.0), read(emptyList(), listOf(text)).map { (it as Harmony).chord.step.toString() to it.x })
+        assertEquals(listOf("E" to 115.0, "G" to 175.0), read(emptyList(), listOf(text)).map { (it as Harmony).chord.step.toString() to it.x })
     }
 
     /** A line of lyrics over the staff gives no chord, its lone capital "A" no more than the rest. */
@@ -176,19 +287,24 @@ class DirectionsTest {
     fun wordsReadTwiceAreOneDirection() {
         val texts = listOf(DrawnText("rall.", "ocr", 200.0, top - 2 * space, 8.0), DrawnText("rall.", "ocr-lyrics", 200.5, top - 2.2 * space, 8.0, width = 15.0))
         assertEquals(listOf(Words(200.0, "rall.")), read(emptyList(), texts))
+        // read whole once and its first word alone once (measure 63: "To Coda" shown "To CodaTo")
+        val coda = listOf(DrawnText("To Coda", "ocr-lyrics", 200.0, top - 2 * space, 8.0, width = 30.0), DrawnText("To", "ocr", 200.2, top - 2 * space, 8.0))
+        assertEquals(listOf(Words(200.0, "To Coda")), read(emptyList(), coda))
+        val first = listOf(coda[1], coda[0])
+        assertEquals(listOf(Words(200.0, "To Coda")), read(emptyList(), first))
     }
 
     /**
-     * A chord stands a little into its text, up to its middle: written centred over its beat it
-     * may start left of the barline of its measure (Gb/Ab over measure 53 of J'ai encore rêvé
-     * d'elle, 3 points before it, went into measure 52, 2026-12-03).
+     * A chord stands at the middle of its text: written centred over its beat it may start left of
+     * the barline of its measure (Gb/Ab over measure 53 of J'ai encore rêvé d'elle, 3 points before
+     * it, went into measure 52, 2026-12-03).
      */
     @Test
-    fun aChordStandsALittleIntoItsText() {
+    fun aChordStandsAtTheMiddleOfItsText() {
         val y = top - 2 * space
         val texts = listOf(DrawnText("Ebm", "ocr", 100.0, y, 8.0), DrawnText("Gb/Ab", "ocr", 197.0, y, 8.0))
-        // over a barline at 200: one space into it, past the barline
-        assertEquals(listOf(105.0, 202.0), read(emptyList(), texts).map { it.x })
+        // over a barline at 200: its middle past the barline
+        assertEquals(listOf(106.0, 207.0), read(emptyList(), texts).map { it.x })
     }
 
     /** A row of chords may say how to play as well ("a tempo"): still a row of chords, its words a direction. */
@@ -223,5 +339,24 @@ class DirectionsTest {
         // a piano alone: what is between its staves may be sung
         val piano = StaffSystem(listOf(staff(150.0), staff(200.0)), listOf(0..1))
         assertEquals(listOf(emptyList<Direction>(), emptyList()), Directions.between(page, piano))
+    }
+
+    /**
+     * Words between a voice and the keyboard under it ("rall.", "a tempo": Né en 17 à Leidenstadt,
+     * measures 4-5, lost but for the "a" sung) say how to play the keyboard: over its upper staff.
+     * The words read apart ("a", "tempo") are one; a lyric on their line is none of them.
+     */
+    @Test
+    fun wordsBetweenAVoiceAndTheKeyboardUnderItAreTheKeyboards() {
+        fun staff(top: Double) = Staff((0..4).map { top + it * space }, 50.0, 550.0)
+        val system = StaffSystem(listOf(staff(100.0), staff(150.0), staff(200.0)), listOf(1..2))
+        val y = 136.0
+        val texts = listOf(
+            DrawnText("Ber-", "ocr-lyrics", 120.0, 128.0, 6.0, width = 15.0),
+            DrawnText("rall.", "ocr-lyrics", 300.0, y, 6.0, width = 15.0),
+            DrawnText("a", "ocr-lyrics", 380.0, y, 6.0, width = 4.0), DrawnText("tempo", "ocr-lyrics", 387.0, y, 6.0, width = 22.0),
+        )
+        val page = PageDrawing(600.0, 800.0, emptyList(), emptyList(), emptyList(), texts)
+        assertEquals(listOf(Words(300.0, "rall."), Words(380.0, "a tempo")), Directions.between(page, system)[1])
     }
 }

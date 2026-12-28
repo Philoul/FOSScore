@@ -27,6 +27,11 @@ class ChordSymbolsTest {
     fun aChordReadFromThePixelsHasItsSignsBack() {
         assertEquals(ChordSymbol('A', 0, "", ChordSymbol.Kind.MAJOR, 'C', 1), ChordSymbols.parse("A/C*"))
         assertEquals(ChordSymbol('B', -1, "m", ChordSymbol.Kind.MINOR), ChordSymbols.parse("B’m"))
+        // a flat read "P" (B♭ read "BP" in Né en 17 à Leidenstadt, A♭ "AP" in J'ai encore rêvé d'elle)
+        assertEquals(ChordSymbol('B', -1, "", ChordSymbol.Kind.MAJOR), ChordSymbols.parse("BP"))
+        assertEquals(ChordSymbol('A', -1, "m", ChordSymbol.Kind.MINOR), ChordSymbols.parse("APm"))
+        // the raised 2 of a sus read "?", much like it (Gsus2 read "Gsus?" in Né en 17 à Leidenstadt)
+        assertEquals("sus2", ChordSymbols.parse("Gsus?")?.written)
     }
 
     /**
@@ -55,6 +60,12 @@ class ChordSymbolsTest {
         // a flat right after the root is still one ("B’m"), and a 6 chord stays one
         assertEquals(ChordSymbol('A', 0, "6", ChordSymbol.Kind.MAJOR_SIXTH), ChordSymbols.parse("A6"))
         assertEquals(ChordSymbol('C', 0, "7b9", ChordSymbol.Kind.DOMINANT), ChordSymbols.parse("C769"))
+        // its 7 read twice, once as a mark, once as itself (J'ai encore rêvé d'elle, measure 14:
+        // "BPm?7" shown Bbm77): one 7
+        assertEquals(ChordSymbol('B', -1, "m7", ChordSymbol.Kind.MINOR_SEVENTH), ChordSymbols.parse("BPm?7"))
+        assertEquals(ChordSymbol('A', -1, "7", ChordSymbol.Kind.DOMINANT), ChordSymbols.parse("Ab’7"))
+        // a flat read ">" right after the root (measure 74: "D>", no chord)
+        assertEquals(ChordSymbol('D', -1, "", ChordSymbol.Kind.MAJOR), ChordSymbols.parse("D>"))
     }
 
     @Test

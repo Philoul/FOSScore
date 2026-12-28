@@ -192,18 +192,22 @@ object MusicXmlWriter {
         // shifting the whole music after it, for the player)
         val fixed = staves.any { it.time != null }
         var cursor = Fraction.ZERO
-        // a tempo mark's text is left aligned on the music it starts at, in any staff: it starts
-        // with the last note or rest under or before its left edge (Halleluya's scan, 105: "♩. = 50"
-        // over the first chord's stem, written after that chord, half a measure late). It is
-        // written, for its own staff, where a staff's first voice has an event starting then
+        // a tempo mark changes the tempo where its text starts along the measure, in any staff:
+        // with the first note or rest from its left edge on, or one it starts over (its head or
+        // stem: Halleluya's scan, 105, "♩. = 50" over the first chord's stem, written after that
+        // chord, half a measure late); past it, with the next, whatever note is still held (121,
+        // maintainer 2026-12-28: "♩. = 42" after the dotted chord's dots, the change after the left
+        // hand's eighth). It is written, for its own staff, where a staff's first voice has an
+        // event starting then
         val firstVoices = staves.map { staff ->
             val first = staff.events.minOfOrNull { it.event.voice }
             staff.events.filter { it.event.voice == first && (it.event as? Chord)?.grace != true }
         }
         val tempos = staves.flatMapIndexed { s, staff ->
             staff.directions.filterIsInstance<TempoMark>().map { tempo ->
-                val at = staves.flatMap { it.events }.filter { (it.event as? Chord)?.grace != true && it.box.left <= tempo.x + TEMPO_ALIGN }
-                    .maxByOrNull { it.box.left }?.event?.onset ?: Fraction.ZERO
+                val timed = staves.flatMap { it.events }.filter { (it.event as? Chord)?.grace != true }
+                val at = (timed.filter { it.box.left >= tempo.x - TEMPO_OVER * staff.box.space }.minByOrNull { it.box.left }
+                    ?: timed.maxByOrNull { it.box.left })?.event?.onset ?: Fraction.ZERO
                 val host = (listOf(s) + staves.indices).firstOrNull { h -> firstVoices[h].any { it.event.onset == at } } ?: s
                 Triple(tempo, s, at) to host
             }
@@ -579,8 +583,8 @@ object MusicXmlWriter {
         return at.toSortedMap().map { (n, lyrics) -> Fraction.of(n.toLong(), 16) to lyrics.sortedBy { it.number } }
     }
 
-    /** How far left of a note (in points) a tempo mark's text may start and still be aligned on it. */
-    private const val TEMPO_ALIGN = 0.5
+    /** How far right of a note's left edge (in spaces) a tempo mark's text may start and be over it: its head or stem. */
+    private const val TEMPO_OVER = 2.0
 
     /** How far right of a note (in points) a direction may start and still stand over it. */
     private const val DIRECTION_REACH = 5.0

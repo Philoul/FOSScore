@@ -276,6 +276,32 @@ class MusicXmlWriterTest {
     }
 
     /**
+     * Past the first chord's head and dots, between the left hand's eighth and its next note, a
+     * tempo mark starts with that next note: where its text starts along the measure says when,
+     * not the dotted quarter the right hand holds (Halleluya's scan, 121, maintainer 2026-12-28:
+     * "♩. = 42" after the dotted chord's dots, the change right after the left hand's eighth).
+     */
+    @Test
+    fun aTempoMarkPastTheFirstChordStartsWithTheNextNoteOfAnyStaff() {
+        val upper = listOf(
+            placed(Chord(listOf(Pitch(0, 5)), Duration(NoteType.QUARTER, dots = 1), Stem.UP, Fraction.ZERO, 1), 70.0),
+            placed(Chord(listOf(Pitch(0, 4)), Duration(NoteType.EIGHTH), Stem.DOWN, Fraction.ZERO, 2), 70.0),
+            placed(Chord(listOf(Pitch(0, 4)), Duration(NoteType.QUARTER), Stem.DOWN, Fraction.of(1, 8), 2), 100.0),
+        )
+        val lower = listOf(
+            placed(chord(Pitch(0, 3), type = NoteType.EIGHTH, onset = Fraction.ZERO), 70.0),
+            placed(chord(Pitch(2, 3), type = NoteType.QUARTER, onset = Fraction.of(1, 8)), 100.0),
+        )
+        val directions = listOf(TempoMark(83.0, NoteType.QUARTER, 1, 42))
+        val score = ScoreReading(
+            listOf(Part(2)),
+            listOf(ScoreMeasure(1, 0, true, true, listOf(staff(1, upper).copy(directions = directions), staff(2, lower, clef = bass)))),
+        )
+        val order = Regex("<note[ >]|<metronome|<backup").findAll(MusicXmlWriter.write(score)).map { it.value }.toList()
+        assertEquals(listOf("<note ", "<backup", "<note ", "<note ", "<backup", "<note ", "<metronome", "<note "), order)
+    }
+
+    /**
      * An octave line ending at a barline stops right after its staff's last note there, not at the
      * next measure's start: Verovio ends the line on the note before the stop, which was then the
      * other staff's last (Halleluya's scan, 115: the line ending before the right hand's last

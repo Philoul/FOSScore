@@ -55,6 +55,20 @@ class ScanPageTest {
         org.junit.Assert.assertEquals(2480.0, scanDpi(842.0) * 842.0 / 72, 1e-6)
     }
 
+    /**
+     * The page is drawn again at the dpi its staff space asks for (staves twice the size: half the
+     * dpi), but never into more pixels than a tablet can hold (staves a third of the size).
+     */
+    @Test
+    fun aScanIsReadAtTheDpiItsStavesAskForWithinAPixelBudget() {
+        val a4 = 595.0 to 842.0
+        org.junit.Assert.assertEquals(150.0, scanReadDpi(a4.first, a4.second, 300.0, 41.0), 1e-9)
+        org.junit.Assert.assertEquals(300.0, scanReadDpi(a4.first, a4.second, 300.0, 20.0), 0.0)
+        val small = scanReadDpi(a4.first, a4.second, 300.0, 7.0)
+        org.junit.Assert.assertTrue(small < 300.0 * 20.5 / 7.0)
+        org.junit.Assert.assertEquals(SCAN_MAX_PIXELS, (a4.first * small / 72) * (a4.second * small / 72), 1.0)
+    }
+
     @Test
     fun aPageWithoutAnyPictureIsNoScan() {
         val page = PageDrawing(595.0, 842.0, emptyList(), emptyList(), emptyList(), emptyList())

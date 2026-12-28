@@ -134,7 +134,7 @@ class ScoreEngine(
     @Volatile private var music: Deferred<Music>? = null
 
     // the music played: its MIDI, when which notes start ([Playback.onsetsOf]) and its measures
-    private class Music(val midi: ByteArray, val onsets: List<Onset>, val bars: List<Double>, val holds: List<Hold>)
+    private class Music(val midi: ByteArray, val onsets: List<Onset>, val bars: List<Double>, val holds: List<Hold>, val tempos: List<PlayedTempo>)
 
     private var resourcePath: String? = null
 
@@ -182,14 +182,15 @@ class ScoreEngine(
             val cache = cacheDir?.let { File(it, "music.$CACHE_VERSION-$SOUND_VERSION.mid") }
             val timemap = cacheDir?.let { File(it, "timemap.$CACHE_VERSION-$SOUND_VERSION.json") }
             val holds = cacheDir?.let { File(it, "holds.$CACHE_VERSION-$SOUND_VERSION.json") }
-            if (cache?.isFile != true || timemap?.isFile != true || holds?.isFile != true) {
+            val tempos = cacheDir?.let { File(it, "tempos.$CACHE_VERSION-$SOUND_VERSION.json") }
+            if (cache?.isFile != true || timemap?.isFile != true || holds?.isFile != true || tempos?.isFile != true) {
                 var waited = 0L
                 while ((!drawn || busy.get() > 0) && waited < MAX_SOUND_WAIT_MS) {
                     delay(IDLE_POLL_MS)
                     waited += IDLE_POLL_MS
                 }
             }
-            musicOf(doc.await(), cache, timemap, holds)
+            musicOf(doc.await(), cache, timemap, holds, tempos)
         }
     }
 
@@ -292,7 +293,7 @@ class ScoreEngine(
         val key = listOf(sound, spec, played, doc)
         lastPlayback?.takeIf { it.first == key }?.let { return it.second }
         return withContext(Dispatchers.Default) {
-            Playback.of(MidiEdit.edit(midi, tempo, silent, spec.semitones, programs), played.onsets, played.bars, partTracks, played.holds)
+            Playback.of(MidiEdit.edit(midi, tempo, silent, spec.semitones, programs), played.onsets, played.bars, partTracks, played.holds, played.tempos)
         }.also { lastPlayback = key to it }
     }
 
@@ -369,11 +370,14 @@ class ScoreEngine(
     // score in the order it is played (Unfold: Verovio's own expansion missed endings of several
     // passes and jumps), laid out as cheaply as possible. The notes keep their ids (MusicXmlScore
     // names them), so the cursor finds them on the pages drawn.
-    private fun musicOf(doc: MusicXmlScore, cache: File?, timemapCache: File?, holdsCache: File?): Music {
+    private fun musicOf(doc: MusicXmlScore, cache: File?, timemapCache: File?, holdsCache: File?, temposCache: File?): Music {
         runCatching {
-            if (cache?.isFile == true && timemapCache?.isFile == true && holdsCache?.isFile == true) {
+            if (cache?.isFile == true && timemapCache?.isFile == true && holdsCache?.isFile == true && temposCache?.isFile == true) {
                 val timemap = timemapCache.readText()
-                return Music(cache.readBytes(), Playback.onsetsOf(timemap), Playback.barsOf(timemap), Playback.holdsFromJson(holdsCache.readText()))
+                return Music(
+                    cache.readBytes(), Playback.onsetsOf(timemap), Playback.barsOf(timemap),
+                    Playback.holdsFromJson(holdsCache.readText()), Playback.temposFromJson(temposCache.readText()),
+                )
             }
         }
         val t = Verovio(resources())
@@ -388,10 +392,13 @@ class ScoreEngine(
             // the fermatas where they are played: the score's own order when it could not be unrolled
             val order = unrolled?.second ?: bars.indices.toList()
             val holds = synchronized(doc) { Playback.holdsOf(order, bars, doc.fermatas, doc.slowings) }
+            // the tempos as written, where they are played: for the band
+            val tempos = synchronized(doc) { Playback.temposOf(order, bars, doc.tempos) }
             cache?.let { keep(it, midi) }
             timemapCache?.let { keep(it, timemap.toByteArray()) }
             holdsCache?.let { keep(it, Playback.holdsJson(holds).toByteArray()) }
-            return Music(midi, Playback.onsetsOf(timemap), bars, holds)
+            temposCache?.let { keep(it, Playback.temposJson(tempos).toByteArray()) }
+            return Music(midi, Playback.onsetsOf(timemap), bars, holds, tempos)
         } finally {
             t.close()
         }

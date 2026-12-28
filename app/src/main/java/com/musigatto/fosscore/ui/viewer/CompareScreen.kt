@@ -172,14 +172,18 @@ private fun CompareBand(pdf: File, playback: PlaybackViewModel, written: Double?
     val tick by playback.tick.collectAsState()
     val bar by playback.bar.collectAsState()
     val writtenBpm = written ?: DEFAULT_BPM
+    // the tempo written where the music is, in its own beat ("♩. = 42"), as the viewer's band shows it
+    val writtenTempo by playback.writtenTempo.collectAsState()
+    val beatBpm = writtenTempo?.perMinute ?: writtenBpm
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).navigationBarsPadding()) {
         PlaybackBand(
             barText = bar?.let { stringResource(R.string.playback_bar, it + 1) },
             state = state,
             loop = loop,
-            bpm = bpmOf(tempo, writtenBpm),
-            minBpm = bpmOf(MIN_TEMPO_FACTOR, writtenBpm),
-            maxBpm = bpmOf(MAX_TEMPO_FACTOR, writtenBpm),
+            bpm = bpmOf(tempo, beatBpm),
+            beat = writtenTempo?.symbol,
+            minBpm = bpmOf(MIN_TEMPO_FACTOR, beatBpm),
+            maxBpm = bpmOf(MAX_TEMPO_FACTOR, beatBpm),
             clicking = clicking,
             tick = tick,
             pulses = metronome.meter.pulses,
@@ -188,10 +192,10 @@ private fun CompareBand(pdf: File, playback: PlaybackViewModel, written: Double?
             onLoop = playback::toggleLoop,
             onA = playback::tapA,
             onB = playback::tapB,
-            onTempo = { playback.setTempo(factorOf(it, writtenBpm)) },
+            onTempo = { playback.setTempo(factorOf(it, beatBpm)) },
             onOptions = null,
             onMetronome = playback::toggleClicks,
-            onTap = { metronomeVm.tap()?.let { bpm -> playback.setTempo(factorOf(bpm, writtenBpm)) } },
+            onTap = { metronomeVm.tap()?.let { bpm -> playback.setTempo(factorOf(bpm, beatBpm)) } },
         )
     }
 }

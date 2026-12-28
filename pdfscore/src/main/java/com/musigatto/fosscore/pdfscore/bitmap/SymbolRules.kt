@@ -294,9 +294,12 @@ class SymbolRules(
      * of the staves, then "=" (two short strokes one over the other) and digits on the line. The
      * classifier has no class for them: the note was a head over the staff, the "=" two tenutos and
      * the digits text, left out, and the music was played at the default tempo (Halleluya, scan:
-     * "♩. = 56" over the first system). Each digit is read by the digit classifier ([read]).
+     * "♩. = 56" over the first system). The digits are read as text by [readText] when it is given
+     * (their picture, cut from the page): the digit classifier, made for time signatures, reads text
+     * digits badly (Halleluya m121, "♩. = 42": its 4 no digit, the mark lost). Without it, or when it
+     * reads no number, each digit is read by the digit classifier ([read]).
      */
-    internal fun metronomeMarks(symbols: List<BitmapSymbol>, read: (Blob) -> Classified = readDigit): List<MetronomeMark> =
+    internal fun metronomeMarks(symbols: List<BitmapSymbol>, read: (Blob) -> Classified = readDigit, readText: ((InkMask) -> String?)? = null): List<MetronomeMark> =
         symbols.filter { it.name == "noteheadBlack" || it.name == "noteheadHalf" }.mapNotNull { head ->
             val b = blobs[head.blob]
             val parent = blobs.getOrNull(b.parent) ?: return@mapNotNull null
@@ -318,8 +321,11 @@ class SymbolRules(
                 digits += d
                 right = d.x1
             }
-            val number = digits.takeIf { it.size in 1..3 }?.map { digit(it, read) }?.takeIf { all -> all.all { it.length == 1 && it[0].isDigit() } }
-                ?.joinToString("")?.toInt()?.takeIf { it in 20..300 } ?: return@mapNotNull null
+            if (digits.size !in 1..3) return@mapNotNull null
+            // read as text when a reader is given, else (or when it reads no number) digit by digit
+            val number = readText?.let { r -> r(picture(digits))?.takeIf { it.isNotEmpty() && it.all(Char::isDigit) && it.length <= 3 }?.toInt()?.takeIf { it in 20..300 } }
+                ?: digits.map { digit(it, read) }.takeIf { all -> all.all { it.length == 1 && it[0].isDigit() } }
+                    ?.joinToString("")?.toInt()?.takeIf { it in 20..300 } ?: return@mapNotNull null
             // a dot between the note and "=": a speck of ink, a third of a space or less
             val x0 = head.x1 + 1
             val x1 = minOf(equals.first.x0, equals.second.x0) - 1
@@ -338,6 +344,16 @@ class SymbolRules(
             }
             MetronomeMark(head.copy(name = name), dot, number, minOf(equals.first.x0, equals.second.x0), digits.maxOf { it.y1 }, digits.maxOf { it.y1 } - digits.minOf { it.y0 } + 1)
         }
+
+    /** The page's ink around [digits] (deskewed, staff lines kept), with a margin, to be read as text. */
+    private fun picture(digits: List<Blob>): InkMask {
+        val margin = (TEXT_MARGIN * (digits.maxOf { it.y1 } - digits.minOf { it.y0 } + 1)).toInt()
+        val x0 = (digits.minOf { it.x0 } - margin).coerceAtLeast(0)
+        val y0 = (digits.minOf { it.y0 } - margin).coerceAtLeast(0)
+        val x1 = (digits.maxOf { it.x1 } + margin).coerceAtMost(db.width - 1)
+        val y1 = (digits.maxOf { it.y1 } + margin).coerceAtMost(db.height - 1)
+        return InkMask(x1 - x0 + 1, y1 - y0 + 1).also { out -> for (y in y0..y1) for (x in x0..x1) out[x - x0, y - y0] = db[x, y] }
+    }
 
     /**
      * The digit [b] is, read by [read]: the digit classifier, made for time signatures, has no 0 and
@@ -1024,6 +1040,9 @@ class SymbolRules(
         /** A stroke of a metronome mark's "=" is at most this thick (in spaces), and starts at most this far right of the note. */
         private const val EQUALS_STROKE = 0.35
         private const val EQUALS_REACH = 2.5
+
+        /** Around a metronome mark's digits, the white kept in their picture read as text, in their height. */
+        private const val TEXT_MARGIN = 0.3
 
         /** A 0's hole starts at most this share of its height down (a 6's, halfway down or lower). */
         private const val ZERO_HOLE_TOP = 0.35

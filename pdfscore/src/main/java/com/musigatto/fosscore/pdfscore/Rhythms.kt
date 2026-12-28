@@ -837,15 +837,18 @@ object Rhythms {
         // last, by no beam, beside its group (heads and beam), its bracket not read (Halleluya's
         // scan, 118: the right hand's triplets numbered under their heads, their beam over them;
         // under their beam, past the reach of a number on it)
+        // A beam out of its heads' reach (another system's, spanning it too: Halleluya's scan, 121)
+        // is none of theirs; of their beams the longest carries the whole group
         fun beside(number: Box) = beams.filter { spans(it, number.centerX) }.mapNotNull { beam ->
             val heads = reading.notes.map { it.head.box }.filter { it.centerX in beam.left..beam.right }
             if (heads.isEmpty()) return@mapNotNull null
             val y = beam.yAt(number.centerX)
+            if (heads.minOf { abs(it.centerY - y) } > TUPLET_BEAM_REACH * space) return@mapNotNull null
             val top = minOf(y, heads.minOf { it.top })
             val bottom = maxOf(y, heads.maxOf { it.bottom })
             val gap = maxOf(number.top - bottom, top - number.bottom)
             if (gap in 0.0..TUPLET_BESIDE * space) beam to gap else null
-        }.minByOrNull { it.second }?.first
+        }.minWithOrNull(compareBy<Pair<Beam, Double>>({ it.second }, { -(it.first.right - it.first.left) }))?.first
         fun beamOf(number: Box) = nearest(number) { spans(it, number.centerX) } ?: nearest(number) { onEndHead(it, number) }
         val near = numbers.associate { (_, number) -> number to beamOf(number) }
         return numbers.mapNotNull { (count, number) ->
@@ -886,6 +889,9 @@ object Rhythms {
     }
 
     private val TUPLET = Regex("^tuplet([0-9]+)$")
+
+    /** A beam stands this far at most from the nearest of its heads (spaces): a stem's length and more. */
+    private const val TUPLET_BEAM_REACH = 5.0
 
     /** A tuplet's number beside its group (heads and beam) stands this far from it at most (spaces). */
     private const val TUPLET_BESIDE = 3.0
